@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-labelledby="title" xmlns:c2pa="http://c2pa.org/manifest">
+  <title id="title">Workload</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1BC6FB"/>
+      <stop offset="1" stop-color="#1A73F0"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
+  <polyline points="24,52 44,92 64,62 82,84 104,32" fill="none" stroke="#FFFFFF" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="104" cy="32" r="10" fill="#FFFFFF"/>
+</svg>

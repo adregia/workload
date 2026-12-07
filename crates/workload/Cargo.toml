@@ -1,0 +1,13 @@
+[package]
+name = "workload"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description.workspace = true
+
+# The core library has zero dependencies by design (see the Parser Design Notes in Linear).
+[dependencies]
+
+[lints]
+workspace = true

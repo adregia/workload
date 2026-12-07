@@ -1,0 +1,19 @@
+name: Release checks
+
+# Run by hand before publishing a release. cargo-semver-checks compares the
+# public API of `workload` with its latest release on crates.io, so it can
+# only run once a version has been published.
+on:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  semver:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: obi1kenobi/cargo-semver-checks-action@v2
+        with:
+          package: workload

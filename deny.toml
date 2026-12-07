@@ -1,0 +1,27 @@
+# cargo-deny configuration: https://embarkstudios.github.io/cargo-deny/
+# Run with `cargo deny check`.
+
+[graph]
+all-features = true
+
+[advisories]
+# Fail on any crate with a RustSec security advisory, and on unmaintained
+# or yanked crates.
+unmaintained = "all"
+yanked = "deny"
+
+[licenses]
+# Every dependency, including dev-dependencies, must use a license that is
+# compatible with shipping Workload as MIT OR Apache-2.0.
+# Kept to the licenses in use. Add one only after checking that it's
+# compatible; cargo-deny fails on any license not listed here.
+allow = ["MIT", "Apache-2.0"]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

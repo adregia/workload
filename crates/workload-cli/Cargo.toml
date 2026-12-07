@@ -1,0 +1,21 @@
+[package]
+name = "workload-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Command-line tool for the Workload language"
+
+[[bin]]
+name = "workload"
+path = "src/main.rs"
+
+[dependencies]
+workload = { path = "../workload", version = "0.0.0" }
+
+[dev-dependencies]
+insta = "1"
+proptest = "1"
+
+[lints]
+workspace = true

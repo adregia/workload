@@ -1,0 +1,5 @@
+# rustup reads this file and installs the toolchain and components below the
+# first time `cargo` runs in this repository.
+[toolchain]
+channel = "stable"
+components = ["rustfmt", "clippy", "llvm-tools-preview"]

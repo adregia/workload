@@ -1,0 +1,5 @@
+---
+source: crates/workload-cli/tests/cli.rs
+expression: text(&out.stderr)
+---
+usage: workload --version

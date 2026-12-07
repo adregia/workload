@@ -1,0 +1,20 @@
+[workspace]
+resolver = "3"
+members = ["crates/workload", "crates/workload-cli"]
+# The fuzz crate needs a nightly compiler, so it is built separately.
+exclude = ["fuzz"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+description = "Workload: a language for training programs, compatible with Liftoscript"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
