@@ -55,8 +55,9 @@ deny:
 fuzz seconds="60":
     #!/bin/sh
     set -eu
+    host=$(rustc +nightly -vV | sed -n 's/^host: //p')
     for target in $(cargo +nightly fuzz list); do
-        cargo +nightly fuzz run "$target" -- -max_total_time={{seconds}}
+        cargo +nightly fuzz run --target "$host" "$target" -- -max_total_time={{seconds}}
     done
 
 # Review changed snapshots and accept or reject each one.
