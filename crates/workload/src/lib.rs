@@ -4,6 +4,12 @@
 //! public Liftoscript documentation and from behavior observed in an
 //! unmodified Liftosaur build. See the clean-implementation rule in the README.
 
+mod diagnostic;
+mod line;
+
+pub use diagnostic::{Diagnostic, Expected};
+pub use line::{Line, LineEnding, LineKind, Parse, Tree, parse};
+
 /// The version of this crate.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
