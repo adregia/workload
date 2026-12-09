@@ -20,6 +20,8 @@
 //!   `\` and the line break stay in the logical line's text.
 //!   **(observed)** Whitespace may follow the `\`, and a `\` with no
 //!   following line is not an error.
+//!   **(observed)** A heading on the next line is joined like any other
+//!   line, and an empty next line is accepted.
 //! - **(doc)** In an exercise line, `{~` opens a script block and the first
 //!   following `~}` closes it. Every line break inside the block belongs to
 //!   the same logical line, and a trailing `\` inside the block has no
@@ -29,16 +31,17 @@
 //!   **(pending)** `~}` closes a block even inside a script comment or string.
 //! - An unclosed script block runs to the end of the input and gives exactly
 //!   one [`Diagnostic`], at its `{~`. (Our own choice.)
-//! - A diagnostic's line is the 1-based physical line number, and its column
-//!   counts Unicode scalar values from 1 at the start of that physical line.
-//!   (Our own choice.)
+//! - **(observed)** A diagnostic's line is the physical line number,
+//!   counted from 1, and its column is counted from 0 at the start of that
+//!   physical line.
+//!   **(pending)** The column counts Unicode scalar values.
 
 use std::fmt;
 
 use crate::diagnostic::{Diagnostic, Expected};
 
-/// Splits `source` into classified logical lines. Problems go to
-/// [`Parse::errors`], and the tree still covers the whole input.
+/// Splits `source` into classified logical lines. Problems logged in
+/// [`Parse::errors`].
 pub fn parse(source: &str) -> Parse {
     let mut lines = Vec::new();
     let mut errors = Vec::new();
@@ -96,8 +99,9 @@ fn exercise_line_end(source: &str, start: usize) -> Result<usize, UnclosedBlock>
                 2
             }
             (State::Text, [b'\n', ..]) => {
-                let (text, _) = split_ending(&source[start..=i]);
-                if !text.trim_end().ends_with('\\') {
+                let joined = &source[start..i];
+                let physical = joined.rsplit_once('\n').map_or(joined, |(_, last)| last);
+                if !physical.trim_end().ends_with('\\') {
                     return Ok(i + 1);
                 }
                 1
@@ -131,12 +135,12 @@ fn split_ending(segment: &str) -> (&str, LineEnding) {
     }
 }
 
-/// The result of [`parse`]: the tree and every problem found.
+/// Returns the tree and every problem found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Parse {
     /// The logical lines, covering the whole input.
     pub tree: Tree,
-    /// Problems in source order. Empty when the input is valid.
+    /// Problems in source order.
     pub errors: Vec<Diagnostic>,
 }
 
@@ -149,7 +153,7 @@ pub struct Tree {
 }
 
 impl Tree {
-    /// The logical lines. An empty source has none.
+    /// The logical lines.
     pub fn lines(&self) -> &[Line] {
         &self.lines
     }
@@ -163,8 +167,8 @@ impl fmt::Display for Tree {
     }
 }
 
-/// One logical line: one or more physical lines joined by continuations or
-/// script blocks.
+/// One or more physical lines joined by continuations or
+/// script blocks (a logical line).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
     kind: LineKind,
@@ -328,6 +332,19 @@ mod tests {
     }
 
     #[test]
+    fn a_blank_continued_line_ends_the_logical_line() {
+        assert_lines(
+            "Row \\\n\n# Base\nLunge \\\r\n \t\r\n## Pull\n",
+            &[
+                (Exercise, "Row \\\n", Lf),
+                (Week, "# Base", Lf),
+                (Exercise, "Lunge \\\r\n \t", CrLf),
+                (Day, "## Pull", Lf),
+            ],
+        );
+    }
+
+    #[test]
     fn backslash_with_no_following_line_is_not_an_error() {
         assert_lines("Plank \\", &[(Exercise, "Plank \\", Eof)]);
         assert_lines("Plank \\\n", &[(Exercise, "Plank \\", Lf)]);
@@ -382,7 +399,7 @@ mod tests {
     #[test]
     fn a_block_needs_a_close_after_its_open() {
         let parse = parse("Plank {~}\nSit-up");
-        assert_eq!(parse.errors, [unclosed_at(1, 7)]);
+        assert_eq!(parse.errors, [unclosed_at(1, 6)]);
         assert_eq!(parse.tree.lines().len(), 1);
     }
 
@@ -460,7 +477,7 @@ mod tests {
     fn unclosed_block_is_one_error_at_its_opening() {
         let source = "# Base\nPlank\n  Sit-up {~ a\nb {~ ~ }\n// c\n";
         let parse = parse(source);
-        assert_eq!(parse.errors, [unclosed_at(3, 10)]);
+        assert_eq!(parse.errors, [unclosed_at(3, 9)]);
         let kinds: Vec<_> = parse.tree.lines().iter().map(Line::kind).collect();
         assert_eq!(kinds, [Week, Exercise, Exercise]);
         assert_eq!(
@@ -473,7 +490,7 @@ mod tests {
     #[test]
     fn error_column_counts_characters_after_crlf() {
         let parse = parse("Plank\r\nDéveloppé {~ x");
-        assert_eq!(parse.errors, [unclosed_at(2, 11)]);
+        assert_eq!(parse.errors, [unclosed_at(2, 10)]);
     }
 
     const ALPHABET: [char; 11] = ['\\', '\n', '\r', '{', '~', '}', '/', '#', ' ', 'a', 'é'];
@@ -518,7 +535,7 @@ mod tests {
         assert!(parse.errors.len() <= 1, "{source:?}");
         for error in &parse.errors {
             let physical = source.split('\n').nth(error.line - 1).unwrap();
-            let (at, _) = physical.char_indices().nth(error.column - 1).unwrap();
+            let (at, _) = physical.char_indices().nth(error.column).unwrap();
             assert!(physical[at..].starts_with("{~"), "{source:?}");
         }
     }

@@ -7,7 +7,7 @@ use std::fmt;
 pub struct Diagnostic {
     /// The physical line, counted from 1.
     pub line: usize,
-    /// The column, counted from 1 in Unicode scalar values.
+    /// The column, counted from 0 in Unicode scalar values.
     pub column: usize,
     /// The offending source text.
     pub found: String,
@@ -22,7 +22,7 @@ impl Diagnostic {
         let line_start = before.rfind('\n').map_or(0, |at| at + 1);
         Self {
             line: before.matches('\n').count() + 1,
-            column: before[line_start..].chars().count() + 1,
+            column: before[line_start..].chars().count(),
             found: found.to_owned(),
             expected,
         }
@@ -64,7 +64,7 @@ mod tests {
         let diagnostic = Diagnostic::at("Plank\nRow {~", 10, "{~", Expected::ScriptBlockClose);
         assert_eq!(
             diagnostic.to_string(),
-            "line 2, column 5: expected `~}` to close the script block, found `{~`"
+            "line 2, column 4: expected `~}` to close the script block, found `{~`"
         );
     }
 }
