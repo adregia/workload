@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/status-setup-orange" alt="Status: setup">
+  <img src="https://img.shields.io/badge/status-early-orange" alt="Status: early">
   <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue" alt="License: MIT OR Apache-2.0"></a>
   <img src="https://img.shields.io/badge/rust-1.85%2B-informational" alt="Rust 1.85 or later">
 </p>
@@ -32,7 +32,8 @@ being reimplemented from the ground up without leveraging any of Liftosaur's sou
 The v0.1 release will include a specification, JSON schemas, a conformance suite, a Rust crate, a command-line
 tool, and a browser package.
 
-> Status: setup. Nothing works yet beyond `workload --version`.
+> Status: early. The library splits program text into lines and parses exercise
+> headers and set lists. The command-line tool only prints its version.
 
 ## Contribution
 

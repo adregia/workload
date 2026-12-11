@@ -23,8 +23,13 @@ Workload must stay a clean implementation. No tool checks this.
 - Every new or changed language rule is marked **(doc)**, **(observed)**,
   **(pending)** or "(Our own choice.)" in its module's `# Rules` doc comment.
   An unmarked rule is blocking.
-- Every **(observed)** rule has an entry in Liftosaur Findings with its date
-  and upstream commit. If the change doesn't name the entry, ask for it.
+- Every **(observed)** rule has a dated entry in Liftosaur Findings. If no
+  entry covers a rule, ask for it. The change doesn't need to cite the entry
+  next to each rule.
+- The upstream commit of each session is recorded in Liftosaur Findings
+  before the work is merged. When reviewing a pull request that is ready to
+  merge, a session with no commit is blocking. When reviewing uncommitted or
+  interim work, don't report it.
 - Test inputs, examples, type names, identifiers and error messages are
   original. Flag anything that looks like it might've been copied from the Liftoscript
   documentation, or code that seems to know upstream behavior that no cited
