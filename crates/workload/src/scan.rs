@@ -65,7 +65,7 @@ pub(crate) struct Cursor<'a> {
     text: &'a str,
     pos: usize,
     end: usize,
-    /// What the last `skip_trivia` skipped.
+    /// What the last `skip_trivia` that moved the cursor skipped.
     trivia: Range<usize>,
 }
 
@@ -117,7 +117,9 @@ impl<'a> Cursor<'a> {
                 .rest()
                 .trim_start_matches(|c: char| c.is_whitespace() || c == '\\')
                 .len();
-        self.trivia = start..self.pos;
+        if start != self.pos {
+            self.trivia = start..self.pos;
+        }
     }
 
     /// Reads a `(` at the cursor through the `)` that matches it, by the

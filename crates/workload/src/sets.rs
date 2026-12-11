@@ -671,14 +671,15 @@ mod tests {
             (1, 12, String::new(), rpe)
         );
         assert_eq!(error("Drag / 3x8 @ \\\n/ 60s"), (1, 13, String::new(), rpe));
+        let count = Expected::Sets(SetsExpected::CountAndReps);
+        assert_eq!(error("Drag / 3x8, \\ \n"), (1, 12, String::new(), count));
         assert_eq!(
-            error("Drag / 3x8, \\ \n"),
-            (
-                1,
-                12,
-                String::new(),
-                Expected::Sets(SetsExpected::CountAndReps)
-            )
+            error("Drag / 1x1, @8 \\\n/ 60s"),
+            (1, 15, String::new(), count)
+        );
+        assert_eq!(
+            error("Drag / 1x1, 60s \\\n/ 40s"),
+            (1, 16, String::new(), count)
         );
     }
 
