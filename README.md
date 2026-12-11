@@ -53,8 +53,8 @@ source code.
 4. **Traceability:** every language rule is marked **(doc)** or
    **(observed)**. Observations are to be recorded against a locally running build of Liftosaur to ensure compliance with licensing and Liftosaur's own terms of use.
 5. **Record:** the documentation pages consulted are listed, with their dates,
-   in the project's [Parser Design Notes](https://linear.app/overload-apps/document/parser-design-notes-3c5a0b80e5b8). Each oracle session is logged, with its date and
-   the upstream commit, in [Liftosaur Findings](https://linear.app/overload-apps/document/liftosaur-findings-c1c4081901e2) before work that depends on it is merged.
+   in the project's [Parser Design Notes](https://linear.app/overload-apps/document/parser-design-notes-3c5a0b80e5b8). Each oracle session is logged, with its date,
+   in [Liftosaur Findings](https://linear.app/overload-apps/document/liftosaur-findings-c1c4081901e2) before work that depends on it is merged.
 
 If you have read an upstream source, please disclose this. Unless you have written consent from the maintainers of Liftosaur, avoid modifying any part of this project which you have intimate awareness of so that this project remains in compliance with Liftosaur's AGPL-3.0 licensing.
 
