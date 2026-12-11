@@ -63,12 +63,12 @@ pub enum SetsExpected {
     CountOrUnit,
     /// The count `x` reps that every set group needs.
     CountAndReps,
-    /// A `,` before a second count `x` reps.
+    /// A `,` before a third count `x` reps.
     NextSetGroup,
     /// An RPE number after `@`.
     RpeValue,
     /// A `+` after `?`.
-    AskWeight,
+    AskLoad,
     /// A `)` closing a set label.
     SetLabelEnd,
     /// A `|` after a count-up `+`.
@@ -87,7 +87,7 @@ impl fmt::Display for SetsExpected {
             Self::CountAndReps => "count `x` reps in the set group",
             Self::NextSetGroup => "`,` before another count `x` reps",
             Self::RpeValue => "an RPE number after `@`",
-            Self::AskWeight => "`+` after `?`",
+            Self::AskLoad => "`+` after `?`",
             Self::SetLabelEnd => "`)` to close the set label",
             Self::RestAfterCountUp => "`|` and a rest time after the count-up `+`",
             Self::TimerRest => "a rest time or `?` after `|`",
@@ -354,7 +354,7 @@ fn item(c: &mut Cursor<'_>) -> Result<Option<Item>, SyntaxError> {
     } else if c.eat("?") {
         c.skip_trivia();
         if !c.eat("+") {
-            return Err(c.error(SetsExpected::AskWeight));
+            return Err(c.error(SetsExpected::AskLoad));
         }
         Modifier::AskLoad
     } else if c.peek() == Some('(') {
@@ -432,6 +432,7 @@ fn timer(c: &mut Cursor<'_>, seconds: u32) -> Result<Modifier, SyntaxError> {
             return Err(c.error(SetsExpected::TimerRest));
         };
         if !c.eat("s") {
+            c.skip_trivia();
             return Err(c.error(SetsExpected::Seconds));
         }
         Some(rest.whole()?)
@@ -684,6 +685,25 @@ mod tests {
     }
 
     #[test]
+    fn a_missing_seconds_unit_reports_the_next_token_or_the_continuation() {
+        let seconds = Expected::Sets(SetsExpected::Seconds);
+        let cases = [
+            ("Drag / 3x8 30s|60 s", 18, "s"),
+            ("Drag / 3x8 30s|60 / 40s", 18, "/"),
+            ("Drag / 3x8 30s|60   ", 20, ""),
+            ("Drag / 3x8 30s|60\\\n/ 40s", 17, ""),
+            ("Drag / 3x8 30s|60 \\\n/ 40s", 18, ""),
+        ];
+        for (source, column, found) in cases {
+            assert_eq!(
+                error(source),
+                (1, column, found.to_owned(), seconds),
+                "{source:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_word_that_starts_with_auto_is_an_error_at_its_start() {
         assert_eq!(
             error("Drag / 3x8 automatic"),
@@ -806,7 +826,7 @@ mod tests {
                 "Drag / 3x8 ? 60kg",
                 13,
                 "60kg",
-                Expected::Sets(SetsExpected::AskWeight),
+                Expected::Sets(SetsExpected::AskLoad),
             ),
             (
                 "Drag / 3x8 (top / 60s",

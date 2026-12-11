@@ -71,7 +71,7 @@ pub enum ExerciseExpected {
 impl fmt::Display for ExerciseExpected {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::SectionBeforeContinuation => "a `/` and a section before the `\\` continuation",
+            Self::SectionBeforeContinuation => "a section before the `\\` continuation",
             Self::LineBreakAfterContinuation => "a line break after the `\\` continuation",
             Self::ContinuationOutsideBrackets => "`)` or `}` before the `\\` continuation",
             Self::SectionAfterContinuation => "`/` at the start of the continued line",
@@ -337,7 +337,7 @@ pub(crate) mod tests {
     #[test]
     fn a_section_with_count_x_reps_is_a_set_list_and_others_are_unclassified() {
         let line = exercise(
-            "Sled Push / 40s / ...Drag / warmup: 1x5 / progress : none / 2x9 / 3X4 / (a 2x9) / {~ 3x4 ~}",
+            "Sled Push / 40s / ...Drag 1x5 / warmup: 1x5 / progress : 1x5 / 2x9 / 3X4 / (a 2x9) / {~ 3x4 ~} / { a 2x9 }",
         );
         let kinds: Vec<_> = line
             .sections()
@@ -346,12 +346,35 @@ pub(crate) mod tests {
             .collect();
         assert_eq!(
             kinds,
-            [false, false, false, false, true, false, false, false]
+            [false, false, false, false, true, false, false, false, false]
         );
         assert!(matches!(
             line.sections()[0].kind(),
             SectionKind::Unclassified
         ));
+    }
+
+    #[test]
+    fn the_missing_section_message_fits_a_header_and_an_empty_section() {
+        for source in ["Pendlay Row \\", "Drag / 2x9 /\\\n/ 40s"] {
+            let message = parse(source).errors[0].to_string();
+            assert!(
+                message.ends_with("expected a section before the `\\` continuation, found `\\`"),
+                "{message}"
+            );
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "no character starts at this column")]
+    fn byte_at_column_rejects_a_column_past_the_end() {
+        byte_at_column("Row", 4);
+    }
+
+    #[test]
+    #[should_panic(expected = "no character starts at this column")]
+    fn byte_at_column_rejects_a_column_inside_a_surrogate_pair() {
+        byte_at_column("🛷", 1);
     }
 
     #[test]
@@ -607,6 +630,10 @@ pub(crate) mod tests {
             }
             units += c.len_utf16();
         }
+        assert_eq!(
+            units, column,
+            "no character starts at this column of {physical:?}"
+        );
         physical.len()
     }
 

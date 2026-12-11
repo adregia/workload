@@ -200,7 +200,7 @@ mod tests {
             Expected::Sets(SetsExpected::CountAndReps),
             Expected::Sets(SetsExpected::NextSetGroup),
             Expected::Sets(SetsExpected::RpeValue),
-            Expected::Sets(SetsExpected::AskWeight),
+            Expected::Sets(SetsExpected::AskLoad),
             Expected::Sets(SetsExpected::SetLabelEnd),
             Expected::Sets(SetsExpected::RestAfterCountUp),
             Expected::Sets(SetsExpected::TimerRest),
