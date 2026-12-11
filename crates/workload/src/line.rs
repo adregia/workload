@@ -10,11 +10,12 @@
 //!   `///` is [`LineKind::Note`], `//` is [`LineKind::Description`], `##` is
 //!   [`LineKind::Day`], `#` is [`LineKind::Week`], and anything else is
 //!   [`LineKind::Exercise`]. No space is needed after a marker.
-//!   **(observed)** Whitespace may come before a marker.
-//!   **(pending)** Whitespace means Unicode `White_Space`.
-//! - **(observed)** Week, day and description lines are one physical line
-//!   each: a `\` or `{~` in them is ordinary text.
-//!   **(pending)** The same holds for note lines.
+//!   **(observed)** Whitespace may come before a marker, and `###` starts a
+//!   day (just like `##`). A line holding only tabs, spaces or non-breaking spaces is blank.
+//!   Whitespace means Unicode `White_Space`. (Our own choice beyond the
+//!   characters observed.)
+//! - **(observed)** Week, day, description, and note lines are one physical
+//!   line each: a `\` or `{~` in them is treated like ordinary text.
 //! - **(doc)** An exercise line whose last character before its line break is
 //!   `\` joins the next physical line, whatever that line starts with. The
 //!   `\` and the line break stay in the logical line's text.
@@ -23,52 +24,86 @@
 //!   **(observed)** A heading on the next line is joined like any other
 //!   line, and an empty next line is accepted.
 //! - **(doc)** In an exercise line, `{~` opens a script block and the first
-//!   following `~}` closes it. Every line break inside the block belongs to
+//!   following `~}` closes it.
+//!   **(observed)** `{~}` is not closed while `{~~}` is. A `~}` inside of a
+//!   script comment still closes the block, so a later `~}` is stray text
+//!   with an error at its `}`. Every line break inside the block belongs to
 //!   the same logical line, and a trailing `\` inside the block has no
 //!   special meaning. One logical line may hold several blocks. After a
 //!   block closes, the rest of the physical line follows the continuation
 //!   and script block rules again.
-//!   **(pending)** `~}` closes a block even inside a script comment or string.
 //! - An unclosed script block runs to the end of the input and gives exactly
-//!   one [`Diagnostic`], at its `{~`. (Our own choice.)
+//!   one [`Diagnostic`]. (Our own choice.) **(observed)** The diagnostic is
+//!   at the `{` of its `{~`.
 //! - **(observed)** A diagnostic's line is the physical line number,
 //!   counted from 1, and its column is counted from 0 at the start of that
-//!   physical line.
-//!   **(pending)** The column counts Unicode scalar values.
+//!   physical line. **(observed)** The column counts UTF-16 code units, so
+//!   a character outside the Basic Multilingual Plane, such as an emoji,
+//!   may count as 2 characters.
+//! - Each exercise line is parsed into an [`ExerciseLine`]. An unclosed `{~`
+//!   swallows the rest of its header or section, so the errors of that
+//!   header or section are dropped and the unclosed block is reported
+//!   once. Errors in the parts before it are kept. (Our own choice.)
 
 use std::fmt;
 
-use crate::diagnostic::{Diagnostic, Expected};
+use crate::diagnostic::{Diagnostic, Locator};
+use crate::exercise::{self, ExerciseLine};
+use crate::scan::script_block_end;
 
-/// Splits `source` into classified logical lines. Problems logged in
-/// [`Parse::errors`].
+/// What the line layer expected where it found a problem.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineExpected {
+    /// A `~}` closing a script block that was opened but never closed.
+    ScriptBlockClose,
+}
+
+impl fmt::Display for LineExpected {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::ScriptBlockClose => "`~}` to close the script block",
+        })
+    }
+}
+
+/// Splits `source` into classified logical lines and parses each exercise
+/// line. Problems are logged in [`Parse::errors`].
 pub fn parse(source: &str) -> Parse {
     let mut lines = Vec::new();
     let mut errors = Vec::new();
+    let mut locator = Locator::new(source);
     let mut start = 0;
     while start < source.len() {
         let physical_end = physical_line_end(source, start);
         let kind = classify(split_ending(&source[start..physical_end]).0);
-        let end = match kind {
+        let (end, unclosed) = match kind {
             LineKind::Exercise => match exercise_line_end(source, start) {
-                Ok(end) => end,
-                Err(UnclosedBlock { open }) => {
-                    errors.push(Diagnostic::at(
-                        source,
-                        open,
-                        "{~",
-                        Expected::ScriptBlockClose,
-                    ));
-                    source.len()
-                }
+                Ok(end) => (end, None),
+                Err(UnclosedBlock { open }) => (source.len(), Some(open)),
             },
-            _ => physical_end,
+            _ => (physical_end, None),
         };
         let (text, ending) = split_ending(&source[start..end]);
+        let exercise = (kind == LineKind::Exercise).then(|| {
+            let (exercise, line_errors) = exercise::parse(text, unclosed.is_some());
+            for error in line_errors {
+                errors.push(locator.diagnostic(
+                    start + error.start,
+                    start + error.end,
+                    error.expected,
+                ));
+            }
+            exercise
+        });
+        if let Some(open) = unclosed {
+            errors.push(locator.diagnostic(open, open + 2, LineExpected::ScriptBlockClose.into()));
+        }
         lines.push(Line {
             kind,
             text: text.to_owned(),
             ending,
+            exercise,
         });
         start = end;
     }
@@ -86,43 +121,29 @@ fn physical_line_end(source: &str, start: usize) -> usize {
 
 fn exercise_line_end(source: &str, start: usize) -> Result<usize, UnclosedBlock> {
     let bytes = source.as_bytes();
-    let mut state = State::Text;
     let mut i = start;
     while i < bytes.len() {
-        i += match (state, &bytes[i..]) {
-            (State::Text, [b'{', b'~', ..]) => {
-                state = State::Script { open: i };
-                2
+        match &bytes[i..] {
+            [b'{', b'~', ..] => {
+                i = script_block_end(source, i + 2).ok_or(UnclosedBlock { open: i })?;
+                continue;
             }
-            (State::Script { .. }, [b'~', b'}', ..]) => {
-                state = State::Text;
-                2
-            }
-            (State::Text, [b'\n', ..]) => {
+            [b'\n', ..] => {
                 let joined = &source[start..i];
                 let physical = joined.rsplit_once('\n').map_or(joined, |(_, last)| last);
                 if !physical.trim_end().ends_with('\\') {
                     return Ok(i + 1);
                 }
-                1
             }
-            _ => 1,
-        };
+            _ => {}
+        }
+        i += 1;
     }
-    match state {
-        State::Text => Ok(source.len()),
-        State::Script { open } => Err(UnclosedBlock { open }),
-    }
+    Ok(source.len())
 }
 
 struct UnclosedBlock {
     open: usize,
-}
-
-#[derive(Clone, Copy)]
-enum State {
-    Text,
-    Script { open: usize },
 }
 
 fn split_ending(segment: &str) -> (&str, LineEnding) {
@@ -174,6 +195,7 @@ pub struct Line {
     kind: LineKind,
     text: String,
     ending: LineEnding,
+    exercise: Option<ExerciseLine>,
 }
 
 impl Line {
@@ -191,6 +213,11 @@ impl Line {
     /// The line break that ends the line.
     pub fn ending(&self) -> LineEnding {
         self.ending
+    }
+
+    /// The parsed parts of an exercise line. `None` for other kinds.
+    pub fn exercise(&self) -> Option<&ExerciseLine> {
+        self.exercise.as_ref()
     }
 }
 
@@ -256,10 +283,25 @@ mod tests {
     use super::LineEnding::{CrLf, Eof, Lf};
     use super::LineKind::*;
     use super::*;
+    use crate::{ExerciseExpected, Expected, HeaderExpected};
 
     fn assert_lines(source: &str, expected: &[(LineKind, &str, LineEnding)]) {
+        assert_lines_and_errors(source, expected, &[]);
+    }
+
+    /// Checks the lines and every diagnostic, as `(line, column, expected)`.
+    fn assert_lines_and_errors(
+        source: &str,
+        expected: &[(LineKind, &str, LineEnding)],
+        errors: &[(usize, usize, Expected)],
+    ) {
         let parse = parse(source);
-        assert_eq!(parse.errors, []);
+        let actual_errors: Vec<_> = parse
+            .errors
+            .iter()
+            .map(|error| (error.line, error.column, error.expected))
+            .collect();
+        assert_eq!(actual_errors, errors, "{source:?}");
         let actual: Vec<_> = parse
             .tree
             .lines()
@@ -270,12 +312,20 @@ mod tests {
         assert_eq!(parse.tree.to_string(), source);
     }
 
+    fn unclosed_blocks(parse: &Parse) -> Vec<&Diagnostic> {
+        parse
+            .errors
+            .iter()
+            .filter(|error| error.expected == Expected::Line(LineExpected::ScriptBlockClose))
+            .collect()
+    }
+
     fn unclosed_at(line: usize, column: usize) -> Diagnostic {
         Diagnostic {
             line,
             column,
             found: "{~".to_owned(),
-            expected: Expected::ScriptBlockClose,
+            expected: Expected::Line(LineExpected::ScriptBlockClose),
         }
     }
 
@@ -312,9 +362,9 @@ mod tests {
     #[test]
     fn continuation_chain_joins_into_one_line() {
         assert_lines(
-            "Sled Push \\\n  far \\\r\n  slow\nPlank",
+            "Sled Push / 2x9 \\\n  / 40s \\\r\n  / @8\nPlank",
             &[
-                (Exercise, "Sled Push \\\n  far \\\r\n  slow", Lf),
+                (Exercise, "Sled Push / 2x9 \\\n  / 40s \\\r\n  / @8", Lf),
                 (Exercise, "Plank", Eof),
             ],
         );
@@ -323,9 +373,13 @@ mod tests {
     #[test]
     fn whitespace_after_backslash_still_continues() {
         assert_lines(
-            "Sled Push \\ \t\n  far \\  \r\n  slow\nPlank",
+            "Sled Push / 2x9 \\ \t\n  / 40s \\  \r\n  / @8\nPlank",
             &[
-                (Exercise, "Sled Push \\ \t\n  far \\  \r\n  slow", Lf),
+                (
+                    Exercise,
+                    "Sled Push / 2x9 \\ \t\n  / 40s \\  \r\n  / @8",
+                    Lf,
+                ),
                 (Exercise, "Plank", Eof),
             ],
         );
@@ -334,11 +388,11 @@ mod tests {
     #[test]
     fn a_blank_continued_line_ends_the_logical_line() {
         assert_lines(
-            "Row \\\n\n# Base\nLunge \\\r\n \t\r\n## Pull\n",
+            "Row / 2x9 \\\n\n# Base\nLunge / 2x9 \\\r\n \t\r\n## Pull\n",
             &[
-                (Exercise, "Row \\\n", Lf),
+                (Exercise, "Row / 2x9 \\\n", Lf),
                 (Week, "# Base", Lf),
-                (Exercise, "Lunge \\\r\n \t", CrLf),
+                (Exercise, "Lunge / 2x9 \\\r\n \t", CrLf),
                 (Day, "## Pull", Lf),
             ],
         );
@@ -346,17 +400,21 @@ mod tests {
 
     #[test]
     fn backslash_with_no_following_line_is_not_an_error() {
-        assert_lines("Plank \\", &[(Exercise, "Plank \\", Eof)]);
-        assert_lines("Plank \\\n", &[(Exercise, "Plank \\", Lf)]);
-        assert_lines("Plank \\\r\n", &[(Exercise, "Plank \\", CrLf)]);
+        assert_lines("Plank / 1x1 \\", &[(Exercise, "Plank / 1x1 \\", Eof)]);
+        assert_lines("Plank / 1x1 \\\n", &[(Exercise, "Plank / 1x1 \\", Lf)]);
+        assert_lines("Plank / 1x1 \\\r\n", &[(Exercise, "Plank / 1x1 \\", CrLf)]);
     }
 
     #[test]
     fn script_block_spans_lines() {
         assert_lines(
-            "Farmer Walk {~\n  laps += 1\r\n~} done\nPlank\n",
+            "Farmer Walk / update: custom() {~\n  laps += 1\r\n~} / 2x9\nPlank\n",
             &[
-                (Exercise, "Farmer Walk {~\n  laps += 1\r\n~} done", Lf),
+                (
+                    Exercise,
+                    "Farmer Walk / update: custom() {~\n  laps += 1\r\n~} / 2x9",
+                    Lf,
+                ),
                 (Exercise, "Plank", Lf),
             ],
         );
@@ -365,9 +423,13 @@ mod tests {
     #[test]
     fn two_script_blocks_on_one_line() {
         assert_lines(
-            "Farmer Walk {~ a\n~} then {~\nb ~}\nPlank",
+            "Farmer Walk / update: custom() {~ a\n~} {~\nb ~}\nPlank",
             &[
-                (Exercise, "Farmer Walk {~ a\n~} then {~\nb ~}", Lf),
+                (
+                    Exercise,
+                    "Farmer Walk / update: custom() {~ a\n~} {~\nb ~}",
+                    Lf,
+                ),
                 (Exercise, "Plank", Eof),
             ],
         );
@@ -376,9 +438,13 @@ mod tests {
     #[test]
     fn continuation_after_a_block_closes() {
         assert_lines(
-            "Farmer Walk {~\n~} \\\nheavy\nPlank",
+            "Farmer Walk / update: custom() {~\n~} \\\n/ 2x9\nPlank",
             &[
-                (Exercise, "Farmer Walk {~\n~} \\\nheavy", Lf),
+                (
+                    Exercise,
+                    "Farmer Walk / update: custom() {~\n~} \\\n/ 2x9",
+                    Lf,
+                ),
                 (Exercise, "Plank", Eof),
             ],
         );
@@ -387,10 +453,10 @@ mod tests {
     #[test]
     fn backslash_inside_a_block_has_no_special_meaning() {
         assert_lines(
-            "Farmer Walk {~ a \\\n~}\nPlank {~ b \\~}\nSit-up",
+            "Farmer Walk / update: custom() {~ a \\\n~}\nPlank / update: custom() {~ b \\~}\nSit-up",
             &[
-                (Exercise, "Farmer Walk {~ a \\\n~}", Lf),
-                (Exercise, "Plank {~ b \\~}", Lf),
+                (Exercise, "Farmer Walk / update: custom() {~ a \\\n~}", Lf),
+                (Exercise, "Plank / update: custom() {~ b \\~}", Lf),
                 (Exercise, "Sit-up", Eof),
             ],
         );
@@ -401,19 +467,48 @@ mod tests {
         let parse = parse("Plank {~}\nSit-up");
         assert_eq!(parse.errors, [unclosed_at(1, 6)]);
         assert_eq!(parse.tree.lines().len(), 1);
+        assert_lines(
+            "Plank / update: custom() {~~}\nSit-up",
+            &[
+                (Exercise, "Plank / update: custom() {~~}", Lf),
+                (Exercise, "Sit-up", Eof),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_close_inside_a_script_comment_still_ends_the_block() {
+        let source = "Plank / update: custom() {~\n// hold ~}\n~}";
+        let parse = parse(source);
+        let texts: Vec<_> = parse.tree.lines().iter().map(Line::text).collect();
+        assert_eq!(texts, ["Plank / update: custom() {~\n// hold ~}", "~}"]);
+        assert_eq!(
+            parse.errors,
+            [Diagnostic {
+                line: 3,
+                column: 1,
+                found: "}".to_owned(),
+                expected: Expected::Header(HeaderExpected::NameText),
+            }]
+        );
     }
 
     #[test]
     fn markers_need_no_space_and_longer_markers_win() {
-        assert_lines(
-            "///n\n//d\n##D\n#W\n/x\nx#\n",
+        assert_lines_and_errors(
+            "///n\n//d\n###D\n##D\n#W\n/x\nx#\n",
             &[
                 (Note, "///n", Lf),
                 (Description, "//d", Lf),
+                (Day, "###D", Lf),
                 (Day, "##D", Lf),
                 (Week, "#W", Lf),
                 (Exercise, "/x", Lf),
                 (Exercise, "x#", Lf),
+            ],
+            &[
+                (6, 0, Expected::Header(HeaderExpected::ExerciseName)),
+                (7, 1, Expected::Header(HeaderExpected::NameText)),
             ],
         );
     }
@@ -435,11 +530,12 @@ mod tests {
     #[test]
     fn whitespace_only_lines_are_blank() {
         assert_lines(
-            "\n  \n\t \r\n# Base",
+            "\n  \n\t \r\n\u{a0}\n# Base",
             &[
                 (Blank, "", Lf),
                 (Blank, "  ", Lf),
                 (Blank, "\t ", CrLf),
+                (Blank, "\u{a0}", Lf),
                 (Week, "# Base", Eof),
             ],
         );
@@ -463,13 +559,18 @@ mod tests {
 
     #[test]
     fn an_exercise_line_joins_whatever_follows() {
-        assert_lines(
-            "Row \\\n# Base\nLunge {~\n// c\n~}\n# Peak",
+        assert_lines_and_errors(
+            "Row / 2x9 \\\n# Base\nLunge / update: custom() {~\n// c\n~}\n# Peak",
             &[
-                (Exercise, "Row \\\n# Base", Lf),
-                (Exercise, "Lunge {~\n// c\n~}", Lf),
+                (Exercise, "Row / 2x9 \\\n# Base", Lf),
+                (Exercise, "Lunge / update: custom() {~\n// c\n~}", Lf),
                 (Week, "# Peak", Eof),
             ],
+            &[(
+                2,
+                0,
+                Expected::Exercise(ExerciseExpected::SectionAfterContinuation),
+            )],
         );
     }
 
@@ -488,9 +589,9 @@ mod tests {
     }
 
     #[test]
-    fn error_column_counts_characters_after_crlf() {
-        let parse = parse("Plank\r\nDéveloppé {~ x");
-        assert_eq!(parse.errors, [unclosed_at(2, 10)]);
+    fn error_column_counts_utf16_units_after_crlf() {
+        let parse = parse("Plank\r\nDéveloppé 🛷 {~ x");
+        assert_eq!(parse.errors, [unclosed_at(2, 13)]);
     }
 
     const ALPHABET: [char; 11] = ['\\', '\n', '\r', '{', '~', '}', '/', '#', ' ', 'a', 'é'];
@@ -532,10 +633,11 @@ mod tests {
         }
         assert_eq!(rest, "");
 
-        assert!(parse.errors.len() <= 1, "{source:?}");
-        for error in &parse.errors {
+        let unclosed = unclosed_blocks(&parse);
+        assert!(unclosed.len() <= 1, "{source:?}");
+        for error in unclosed {
             let physical = source.split('\n').nth(error.line - 1).unwrap();
-            let (at, _) = physical.char_indices().nth(error.column).unwrap();
+            let at = crate::exercise::tests::byte_at_column(physical, error.column);
             assert!(physical[at..].starts_with("{~"), "{source:?}");
         }
     }

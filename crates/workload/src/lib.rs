@@ -5,10 +5,20 @@
 //! unmodified Liftosaur build. See the clean-implementation rule in the README.
 
 mod diagnostic;
+mod exercise;
+mod header;
 mod line;
+mod scan;
+mod sets;
 
 pub use diagnostic::{Diagnostic, Expected};
-pub use line::{Line, LineEnding, LineKind, Parse, Tree, parse};
+pub use exercise::{ExerciseExpected, ExerciseLine, Section, SectionKind};
+pub use header::{Header, HeaderExpected, Position, Variant, WeekRange};
+pub use line::{Line, LineEnding, LineExpected, LineKind, Parse, Tree, parse};
+pub use scan::NumberExpected;
+pub use sets::{
+    Decimal, Load, LoadUnit, Modifier, Reps, Rpe, SetGroup, SetList, SetsExpected, Timer,
+};
 
 /// The version of this crate.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
