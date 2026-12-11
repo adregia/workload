@@ -25,14 +25,18 @@
   <img src="https://img.shields.io/badge/rust-1.85%2B-informational" alt="Rust 1.85 or later">
 </p>
 
-**An independent implementation of a language compatible with Liftoscript,**
-the training program syntax used by Liftosaur. The v0.1 release will include a
-specification, JSON schemas, a conformance suite, a Rust crate, a command-line
+**An independent implementation of a scripting language designed to encode training programs.**
+It's designed to be compatible with Liftoscript, the training program syntax used by Liftosaur, while
+being reimplemented from the ground up without leveraging any of Liftosaur's source code.
+
+The v0.1 release will include a specification, JSON schemas, a conformance suite, a Rust crate, a command-line
 tool, and a browser package.
 
 > Status: setup. Nothing works yet beyond `workload --version`.
 
-## Clean-implementation rule
+## Contribution
+
+### Clean-implementation rule
 
 Workload is an independent implementation. It is not derived from Liftosaur's
 source code.
@@ -46,31 +50,31 @@ source code.
 3. **Original work:** spec text, grammar notation, type names, examples, test
    inputs, and error messages are written from scratch for this project.
 4. **Traceability:** every language rule is marked **(doc)** or
-   **(observed)**. Observations are to be recorded against a locally running build of Liftosaur to ensure compliance with licensing and Liftosaur's own terms of use. 
+   **(observed)**. Observations are to be recorded against a locally running build of Liftosaur to ensure compliance with licensing and Liftosaur's own terms of use.
 5. **Record:** the documentation pages consulted are listed, with their dates,
    in the project's [Parser Design Notes](https://linear.app/overload-apps/document/parser-design-notes-3c5a0b80e5b8). Each oracle session is logged, with its date and
    the upstream commit, in [Liftosaur Findings](https://linear.app/overload-apps/document/liftosaur-findings-c1c4081901e2) before work that depends on it is merged.
 
-If you have read an upstream source, please disclose this. Unless you have written consent from the maintainers of Liftosaur, avoid modifying any part of this project which you have intimate awareness of so that this project remains in compliance with Liftosaur's AGPL-3.0 licensing. 
+If you have read an upstream source, please disclose this. Unless you have written consent from the maintainers of Liftosaur, avoid modifying any part of this project which you have intimate awareness of so that this project remains in compliance with Liftosaur's AGPL-3.0 licensing.
 
-## Undocumented input
+### Undocumented input
 
 Liftosaur accepts some input that the documentation doesn't explicitly describe. When an
-oracle session demonstrates such a case, Workload is modified to behave the same way. The case is
-recorded in the [Parser Design Notes](https://linear.app/overload-apps/document/parser-design-notes-3c5a0b80e5b8) as a rule marked **(observed)**, like any other observed
-behavior.
+a session testing against Liftosur demonstrates such a case, Workload is modified to behave the same way. The case is
+recorded in the [Parser Design Notes](https://linear.app/overload-apps/document/parser-design-notes-3c5a0b80e5b8) as a rule marked **(observed)**, like any other observed behavior.
 
-## Layout
+### Layout
 
-| Path | Contents |
-| -- | -- |
-| `crates/workload` | Core library, with no dependencies |
-| `crates/workload-cli` | The `workload` command-line tool |
-| `justfile` | Setup and check recipes |
+| Path                  | Contents                                                 |
+| --------------------- | -------------------------------------------------------- |
+| `crates/workload`     | Core library, with no dependencies                       |
+| `crates/workload-cli` | The `workload` command-line tool                         |
+| `justfile`            | Setup and check recipes                                  |
 | `rust-toolchain.toml` | The Rust toolchain and components that `rustup` installs |
-| `AGENTS.md` | Rules for coding agents |
+| `AGENTS.md`           | Rules for coding agents                                  |
+| `REVIEW.md`           | What to check when reviewing a change                    |
 
-## Building
+### Building
 
 You need [rustup](https://rustup.rs). The first `cargo` command in this
 repository installs the right Rust toolchain, as listed in
@@ -93,7 +97,7 @@ just setup
 This installs `cargo-llvm-cov`, `cargo-deny`, `cargo-insta` and `cargo-fuzz`
 for your user account, plus a nightly toolchain that only the fuzzer uses.
 
-## Checks
+### Checks
 
 CI runs all of these on every push and pull request, using the same recipes
 from the `justfile`. Run `just` to list them.
@@ -102,16 +106,16 @@ from the `justfile`. Run `just` to list them.
 just check   # every check below except the minimum Rust version and fuzzing
 ```
 
-| Check | Command | Catches |
-| -- | -- | -- |
-| Format | `just fmt-check` (`just fmt` fixes it) | Formatting differences |
-| Lint | `just lint` | Clippy and compiler warnings, including missing docs and needlessly public items |
-| Tests | `just test` | Unit, integration, snapshot (`insta`) and property (`proptest`) tests |
-| Coverage | `just coverage` | Any line, region or function the tests don't run. The threshold is 100% |
-| No core dependencies | `just core-deps` | Any dependency added to `crates/workload` |
-| Dependencies | `just deny` | Security advisories, disallowed licenses, unknown sources |
-| Fuzzing | `just fuzz` | Crashes on generated input. Runs each target for 60 seconds; `just fuzz 600` runs longer |
-| Minimum Rust version | `cargo +1.85 build --workspace` (CI only) | Code that needs a newer compiler than the crate declares |
+| Check                | Command                                   | Catches                                                                                  |
+| -------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Format               | `just fmt-check` (`just fmt` fixes it)    | Formatting differences                                                                   |
+| Lint                 | `just lint`                               | Clippy and compiler warnings, including missing docs and needlessly public items         |
+| Tests                | `just test`                               | Unit, integration, snapshot (`insta`) and property (`proptest`) tests                    |
+| Coverage             | `just coverage`                           | Any line, region or function the tests don't run. The threshold is 100%                  |
+| No core dependencies | `just core-deps`                          | Any dependency added to `crates/workload`                                                |
+| Dependencies         | `just deny`                               | Security advisories, disallowed licenses, unknown sources                                |
+| Fuzzing              | `just fuzz`                               | Crashes on generated input. Runs each target for 60 seconds; `just fuzz 600` runs longer |
+| Minimum Rust version | `cargo +1.85 build --workspace` (CI only) | Code that needs a newer compiler than the crate declares                                 |
 
 When a snapshot test fails because the output changed, `just review` shows
 each change and lets you accept or reject it.

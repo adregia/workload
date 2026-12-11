@@ -59,3 +59,6 @@ tell the user. Tests may be run against a locally running build of Liftosaur.
 - Coverage must stay at 100%. Cover new code with a test; don't lower the
   threshold or exclude files to get past it. If some code really can't be
   tested, ask the user.
+
+## Miscellaneous
+- Avoid staging and committing changes without explicit consent from the user.
