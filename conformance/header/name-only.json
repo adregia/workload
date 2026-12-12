@@ -1,0 +1,26 @@
+{
+  "rules": ["header.name-only"],
+  "diagnostics": [],
+  "tree": {
+    "lines": [
+      {
+        "kind": "exercise",
+        "header": {
+          "label": null,
+          "variants": [{ "name": "Couch Stretch", "current": false }],
+          "weeks": null
+        },
+        "sections": []
+      },
+      { "kind": "exercise", "sections": [{ "kind": "sets" }] },
+      {
+        "kind": "exercise",
+        "header": {
+          "label": "cooldown",
+          "variants": [{ "name": "Pigeon Pose", "current": false }]
+        },
+        "sections": []
+      }
+    ]
+  }
+}

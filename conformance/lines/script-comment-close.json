@@ -1,0 +1,13 @@
+{
+  "rules": ["lines.script-comment-close"],
+  "diagnostics": [],
+  "tree": {
+    "lines": [
+      {
+        "kind": "exercise",
+        "text": "Overhead Press / 3x5 / progress: custom() {~\n  // add 2.5lb after a clean week ~}"
+      },
+      { "kind": "exercise", "text": "Lateral Raise / 3x15" }
+    ]
+  }
+}

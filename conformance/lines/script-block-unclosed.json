@@ -1,0 +1,9 @@
+{
+  "rules": ["lines.script-block-unclosed"],
+  "diagnostics": [
+    { "line": 3, "column": 48, "expected": "line.script-block-close" }
+  ],
+  "tree": {
+    "lines": [{ "kind": "week" }, { "kind": "day" }, { "kind": "exercise" }]
+  }
+}

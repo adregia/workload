@@ -1,0 +1,16 @@
+{
+  "rules": ["lines.script-comment-close"],
+  "diagnostics": [
+    { "line": 3, "column": 1, "found": "}", "expected": "header.name-text" }
+  ],
+  "tree": {
+    "lines": [
+      {
+        "kind": "exercise",
+        "text": "Overhead Press / 3x5 / progress: custom() {~\n  // hold the weight if form slips ~}"
+      },
+      { "kind": "exercise", "text": "~}" },
+      { "kind": "exercise", "text": "Lateral Raise / 3x15" }
+    ]
+  }
+}

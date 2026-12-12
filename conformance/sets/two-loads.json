@@ -1,0 +1,40 @@
+{
+  "rules": ["sets.two-loads"],
+  "diagnostics": [],
+  "tree": {
+    "lines": [
+      {
+        "kind": "exercise",
+        "sections": [
+          {
+            "kind": "sets",
+            "groups": [
+              {
+                "modifiers": [
+                  { "kind": "load", "amount": "140", "unit": "kg" },
+                  { "kind": "load", "amount": "70", "unit": "%" }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "exercise",
+        "sections": [
+          {
+            "kind": "sets",
+            "groups": [
+              {
+                "modifiers": [
+                  { "kind": "load", "amount": "65", "unit": "%" },
+                  { "kind": "load", "amount": "90", "unit": "kg" }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

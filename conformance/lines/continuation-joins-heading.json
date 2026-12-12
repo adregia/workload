@@ -1,0 +1,14 @@
+{
+  "rules": ["lines.continuation-joins-heading"],
+  "diagnostics": [
+    { "line": 4, "column": 0, "expected": "exercise.section-after-continuation" }
+  ],
+  "tree": {
+    "lines": [
+      { "kind": "week" },
+      { "kind": "day" },
+      { "kind": "exercise", "text": "Hip Thrust / 3x10 \\\n## Day 2" },
+      { "kind": "exercise", "text": "Glute Bridge / 3x12" }
+    ]
+  }
+}

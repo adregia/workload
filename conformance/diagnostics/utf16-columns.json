@@ -1,0 +1,14 @@
+{
+  "rules": ["diagnostics.utf16-columns"],
+  "diagnostics": [
+    {
+      "line": 2,
+      "column": 17,
+      "found": "\\",
+      "expected": "exercise.section-before-continuation"
+    }
+  ],
+  "tree": {
+    "lines": [{ "kind": "day" }, { "kind": "exercise" }]
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "rules": ["sets.decimals"],
+  "diagnostics": [
+    { "line": 3, "column": 13, "found": "2.5", "expected": "number.whole-number" },
+    { "line": 4, "column": 15, "found": "7.5", "expected": "number.whole-number" },
+    { "line": 5, "column": 15, "found": "22.5", "expected": "number.whole-number" },
+    { "line": 6, "column": 21, "found": "75.5", "expected": "number.whole-number" }
+  ],
+  "tree": {
+    "lines": [
+      {
+        "kind": "exercise",
+        "sections": [
+          {
+            "kind": "sets",
+            "groups": [
+              {
+                "modifiers": [
+                  { "kind": "load", "amount": "102.5", "unit": "kg" },
+                  { "kind": "rpe", "value": "7.5" }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "exercise",
+        "sections": [
+          {
+            "kind": "sets",
+            "groups": [
+              { "modifiers": [{ "kind": "load", "amount": "67.5", "unit": "%" }] }
+            ]
+          }
+        ]
+      },
+      { "kind": "exercise" },
+      { "kind": "exercise" },
+      { "kind": "exercise" },
+      { "kind": "exercise" }
+    ]
+  }
+}

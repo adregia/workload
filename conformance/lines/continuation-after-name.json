@@ -1,0 +1,25 @@
+{
+  "rules": ["lines.continuation-misplaced"],
+  "diagnostics": [
+    {
+      "line": 2,
+      "column": 11,
+      "found": "\\",
+      "expected": "exercise.section-before-continuation"
+    },
+    {
+      "line": 4,
+      "column": 12,
+      "found": "\\",
+      "expected": "exercise.section-before-continuation"
+    }
+  ],
+  "tree": {
+    "lines": [
+      { "kind": "day" },
+      { "kind": "exercise", "text": "Hack Squat \\\n/ 3x8" },
+      { "kind": "exercise", "text": "Sissy Squat \\\n" },
+      { "kind": "exercise", "text": "Leg Extension / 3x12" }
+    ]
+  }
+}

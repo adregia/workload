@@ -1,0 +1,28 @@
+{
+  "rules": ["sets.syntax-case-sensitive"],
+  "diagnostics": [
+    { "line": 2, "column": 16, "found": "X10", "expected": "sets.unit" },
+    { "line": 3, "column": 18, "found": "S", "expected": "sets.count-or-unit" }
+  ],
+  "tree": {
+    "lines": [
+      {
+        "kind": "exercise",
+        "sections": [
+          {
+            "kind": "sets",
+            "groups": [
+              {
+                "count": 3,
+                "reps": { "min": 10 },
+                "modifiers": [{ "kind": "rest", "seconds": 90 }]
+              }
+            ]
+          }
+        ]
+      },
+      { "kind": "exercise" },
+      { "kind": "exercise" }
+    ]
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "rules": ["descriptions.reuse-is-whole-description"],
+  "note": "Upstream stops reusing the description. Whether it reports an error is a pending test. The diagnostic and the `invalid` content are Workload's own choice until then.",
+  "diagnostics": [
+    { "line": 7, "column": 22, "expected": "description.reuse-end" }
+  ],
+  "tree": {
+    "lines": [
+      { "kind": "week" },
+      { "kind": "day" },
+      { "kind": "description" },
+      { "kind": "exercise" },
+      { "kind": "description" },
+      {
+        "kind": "exercise",
+        "descriptions": [
+          {
+            "content": {
+              "kind": "reuse",
+              "label": null,
+              "name": "Sled Push",
+              "week": null,
+              "day": null
+            }
+          }
+        ]
+      },
+      { "kind": "description" },
+      {
+        "kind": "exercise",
+        "descriptions": [{ "content": { "kind": "invalid" } }]
+      }
+    ]
+  }
+}

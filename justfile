@@ -12,7 +12,7 @@ setup:
     cargo install --locked cargo-llvm-cov cargo-deny cargo-insta cargo-fuzz
 
 # Run every CI check except the minimum-Rust-version build and fuzzing.
-check: fmt-check lint coverage core-deps deny
+check: fmt-check lint coverage conformance core-deps deny
 
 # Format the code.
 fmt:
@@ -29,6 +29,10 @@ lint:
 # Run tests.
 test:
     cargo test --workspace --locked
+
+# Run the conformance cases in `conformance/`.
+conformance:
+    cargo test -p workload --test conformance --locked
 
 # Run tests and fail if coverage is below 100%.
 coverage:
@@ -51,13 +55,15 @@ core-deps:
 deny:
     cargo deny check
 
-# Run each fuzz target for the given number of seconds.
+# Run each fuzz target for the given number of seconds, seeded with the conformance inputs.
 fuzz seconds="60":
     #!/bin/sh
     set -eu
     host=$(rustc +nightly -vV | sed -n 's/^host: //p')
     for target in $(cargo +nightly fuzz list); do
-        cargo +nightly fuzz run --target "$host" "$target" -- -max_total_time={{seconds}}
+        mkdir -p "fuzz/corpus/$target"
+        cargo +nightly fuzz run --target "$host" "$target" "fuzz/corpus/$target" conformance \
+            -- -max_total_time={{seconds}}
     done
 
 # Review changed snapshots and accept or reject each one.

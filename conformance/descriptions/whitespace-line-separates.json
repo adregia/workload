@@ -1,0 +1,26 @@
+{
+  "rules": ["descriptions.whitespace-line-separates"],
+  "diagnostics": [],
+  "tree": {
+    "lines": [
+      { "kind": "description" },
+      { "kind": "blank" },
+      { "kind": "description" },
+      {
+        "kind": "exercise",
+        "descriptions": [
+          {
+            "lines": { "start": 0, "end": 1 },
+            "current": false,
+            "content": { "kind": "text", "text": "Brace before each rep." }
+          },
+          {
+            "lines": { "start": 2, "end": 3 },
+            "current": false,
+            "content": { "kind": "text", "text": "Use straps on the last set." }
+          }
+        ]
+      }
+    ]
+  }
+}

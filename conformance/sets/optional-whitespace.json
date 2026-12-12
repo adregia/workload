@@ -1,0 +1,70 @@
+{
+  "rules": ["sets.optional-whitespace"],
+  "diagnostics": [],
+  "tree": {
+    "lines": [
+      {
+        "kind": "exercise",
+        "header": { "variants": [{ "name": "Lat Pulldown", "current": false }] },
+        "sections": [
+          {
+            "kind": "sets",
+            "groups": [
+              {
+                "count": 3,
+                "reps": { "min": 8, "max": 12, "amrap": false },
+                "second": null,
+                "modifiers": [
+                  { "kind": "load", "amount": "65", "unit": "kg" },
+                  { "kind": "rpe", "value": "8" },
+                  { "kind": "timer", "seconds": 45, "countsUp": false, "rest": 90 }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "exercise",
+        "header": {
+          "variants": [{ "name": "Seated Cable Row", "current": false }]
+        },
+        "sections": [
+          {
+            "kind": "sets",
+            "groups": [
+              {
+                "count": 3,
+                "reps": { "min": 8, "max": 12, "amrap": false },
+                "second": null,
+                "modifiers": [
+                  { "kind": "load", "amount": "65", "unit": "kg" },
+                  { "kind": "rpe", "value": "8" },
+                  { "kind": "timer", "seconds": 45, "countsUp": false, "rest": 90 }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "exercise",
+        "sections": [
+          {
+            "kind": "sets",
+            "groups": [
+              {
+                "count": 3,
+                "reps": { "min": 5, "amrap": true },
+                "second": null,
+                "modifiers": [
+                  { "kind": "timer", "seconds": 30, "countsUp": true, "rest": 120 }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

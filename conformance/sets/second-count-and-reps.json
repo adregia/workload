@@ -1,0 +1,40 @@
+{
+  "rules": ["sets.second-count-and-reps"],
+  "diagnostics": [],
+  "tree": {
+    "lines": [
+      {
+        "kind": "exercise",
+        "sections": [
+          {
+            "kind": "sets",
+            "groups": [
+              {
+                "count": 3,
+                "reps": { "min": 3, "amrap": false },
+                "second": { "count": 2, "reps": { "min": 4, "amrap": false } },
+                "modifiers": [{ "kind": "rpe", "value": "8" }]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "exercise",
+        "sections": [
+          {
+            "kind": "sets",
+            "groups": [
+              {
+                "count": 2,
+                "reps": { "min": 6, "amrap": false },
+                "second": { "count": 1, "reps": { "min": 8, "amrap": true } },
+                "modifiers": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

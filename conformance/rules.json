@@ -1,0 +1,172 @@
+[
+  {
+    "id": "lines.heading-name-verbatim",
+    "rule": "The rest of a week or day line is its name, taken verbatim. Punctuation is allowed.",
+    "source": "observed, sessions 1, 4 and 6"
+  },
+  {
+    "id": "lines.marker-indent",
+    "rule": "Whitespace may come before `#`, `##`, `//` and `///`.",
+    "source": "observed, sessions 5 and 6"
+  },
+  {
+    "id": "lines.marker-no-space",
+    "rule": "No space is needed after `#`, `##`, `//` or `///`, and `###` also starts a day.",
+    "source": "observed, sessions 8 and 10"
+  },
+  {
+    "id": "lines.whitespace-only-blank",
+    "rule": "A line holding only whitespace, including a tab, a lone carriage return or a non-breaking space, is blank.",
+    "source": "observed, session 8"
+  },
+  {
+    "id": "lines.heading-one-physical-line",
+    "rule": "A week or day line is one physical line. A `\\` or `{~` in it is part of the name.",
+    "source": "observed, sessions 5 and 6"
+  },
+  {
+    "id": "lines.comment-one-physical-line",
+    "rule": "A `//` or `///` line is one physical line. A `\\` in it is an ordinary character, and `{~` in it does not open a script block.",
+    "source": "observed, sessions 5 and 8"
+  },
+  {
+    "id": "lines.continuation",
+    "rule": "A `\\` that follows section text and ends its physical line joins the next physical line. Whitespace may follow the `\\`, the next line may be empty, and a `\\` on the last line is not an error.",
+    "source": "observed, sessions 5 and 6"
+  },
+  {
+    "id": "lines.continuation-joins-heading",
+    "rule": "The line after a continuation is always joined, so a heading there becomes part of the exercise line and is an error.",
+    "source": "observed, session 6"
+  },
+  {
+    "id": "lines.continuation-misplaced",
+    "rule": "A `\\` outside script blocks is an error when it comes straight after the name, in the middle of a line, straight after a `/`, or before a line that does not start with `/`.",
+    "source": "observed, sessions 6 and 8"
+  },
+  {
+    "id": "lines.script-block-bounds",
+    "rule": "`{~}` is an unclosed script block and `{~~}` is a closed one.",
+    "source": "observed, session 8"
+  },
+  {
+    "id": "lines.script-block-unclosed",
+    "rule": "An unclosed `{~` is one error, reported at its `{`.",
+    "source": "observed, session 8"
+  },
+  {
+    "id": "lines.script-comment-close",
+    "rule": "A `~}` inside a script comment still closes the block, so a later `~}` is stray text with an error at its `}`.",
+    "source": "observed, session 8"
+  },
+  {
+    "id": "diagnostics.position",
+    "rule": "Diagnostic lines count from 1 and columns count from 0.",
+    "source": "observed, session 6"
+  },
+  {
+    "id": "diagnostics.utf16-columns",
+    "rule": "Diagnostic columns count UTF-16 code units, so a character outside the Basic Multilingual Plane counts as two.",
+    "source": "observed, session 8"
+  },
+  {
+    "id": "header.name-only",
+    "rule": "An exercise line with a name and no sections is valid.",
+    "source": "observed, session 3"
+  },
+  {
+    "id": "header.name-characters",
+    "rule": "An exercise name cannot contain `/` `{` `}` `(` `)` `#` `[` `]` `|` `!` or `:`, apart from the leading `!` that marks the current variant. Digits, `-`, `'` and non-ASCII letters are accepted.",
+    "source": "observed, sessions 4 and 7"
+  },
+  {
+    "id": "header.bar-in-label",
+    "rule": "A `|` before the label's `:` is an error.",
+    "source": "observed, session 7"
+  },
+  {
+    "id": "header.week-range-both-ends",
+    "rule": "A week range needs both ends: `[2-]` is an error.",
+    "source": "observed, session 2"
+  },
+  {
+    "id": "header.second-week-range-ignored",
+    "rule": "A second week range in the bracket is accepted and ignored, with or without an order before it.",
+    "source": "observed, sessions 3 and 7"
+  },
+  {
+    "id": "header.bracket-whitespace",
+    "rule": "Whitespace inside the position bracket is ignored.",
+    "source": "observed, session 7"
+  },
+  {
+    "id": "header.bracket-whole-numbers",
+    "rule": "Order and week numbers are whole numbers.",
+    "source": "observed, session 7"
+  },
+  {
+    "id": "header.text-after-bracket",
+    "rule": "Only whitespace may follow the position bracket.",
+    "source": "observed, session 7"
+  },
+  {
+    "id": "sets.modifiers-either-side",
+    "rule": "A set group is one count-`x`-reps item with modifiers before or after it, in any order.",
+    "source": "observed, session 4"
+  },
+  {
+    "id": "sets.optional-whitespace",
+    "rule": "Whitespace around `/`, `x`, `|`, `+` and `-` and after `@` is ignored, and whitespace between modifiers is optional.",
+    "source": "observed, sessions 1 and 7"
+  },
+  {
+    "id": "sets.number-and-unit-one-token",
+    "rule": "A number and its unit are one token, so whitespace between them is an error.",
+    "source": "observed, session 7"
+  },
+  {
+    "id": "sets.decimals",
+    "rule": "Decimals are allowed in weights, percentages and RPE, and rejected in counts, reps and durations.",
+    "source": "observed, sessions 1 and 7"
+  },
+  {
+    "id": "sets.syntax-case-sensitive",
+    "rule": "Syntax characters such as `x` and `s` are case-sensitive.",
+    "source": "observed, session 1"
+  },
+  {
+    "id": "sets.timed-set",
+    "rule": "Any set can be timed by adding a duration to it.",
+    "source": "observed, session 1"
+  },
+  {
+    "id": "sets.two-loads",
+    "rule": "A set group with both a weight and a percentage is accepted. The parser keeps both loads in the order written.",
+    "source": "observed, sessions 4 and 7"
+  },
+  {
+    "id": "sets.second-count-and-reps",
+    "rule": "A second count-`x`-reps item in a set group without a `,` is accepted, and the parser keeps it as written.",
+    "source": "observed, session 7"
+  },
+  {
+    "id": "reuse.label",
+    "rule": "A reuse names its target by an optional label and colon, then the name.",
+    "source": "observed, session 4"
+  },
+  {
+    "id": "descriptions.whitespace-line-separates",
+    "rule": "Above an exercise line, a whitespace-only line separates two descriptions as an empty line does.",
+    "source": "observed, session 8"
+  },
+  {
+    "id": "descriptions.heading-blocks-joined",
+    "rule": "Above a week or day line, `//` blocks separated by an empty line are one description.",
+    "source": "observed, session 9"
+  },
+  {
+    "id": "descriptions.reuse-is-whole-description",
+    "rule": "Text after a description reuse stops it being a reuse.",
+    "source": "observed, session 9"
+  }
+]

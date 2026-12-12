@@ -1,0 +1,14 @@
+{
+  "rules": ["diagnostics.position"],
+  "diagnostics": [
+    {
+      "line": 3,
+      "column": 10,
+      "found": "\\",
+      "expected": "exercise.section-before-continuation"
+    }
+  ],
+  "tree": {
+    "lines": [{ "kind": "week" }, { "kind": "day" }, { "kind": "exercise" }]
+  }
+}

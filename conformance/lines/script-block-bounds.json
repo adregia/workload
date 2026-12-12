@@ -1,0 +1,18 @@
+{
+  "rules": ["lines.script-block-bounds", "lines.script-block-unclosed"],
+  "diagnostics": [
+    { "line": 2, "column": 35, "expected": "line.script-block-close" }
+  ],
+  "tree": {
+    "lines": [
+      {
+        "kind": "exercise",
+        "text": "Pendlay Row / 3x5 / progress: custom() {~~}"
+      },
+      {
+        "kind": "exercise",
+        "text": "Pull Up / 3x6 / progress: custom() {~}\nFace Pull / 3x15"
+      }
+    ]
+  }
+}

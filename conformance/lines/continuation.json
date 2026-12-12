@@ -1,0 +1,30 @@
+{
+  "rules": ["lines.continuation"],
+  "diagnostics": [],
+  "tree": {
+    "lines": [
+      {
+        "kind": "exercise",
+        "text": "Front Squat / 3x5 \\\n  / 120s",
+        "sections": [{ "kind": "sets" }, { "kind": "overrides" }]
+      },
+      {
+        "kind": "exercise",
+        "text": "Romanian Deadlift / 3x8 \\  \t\n/ @8",
+        "sections": [{ "kind": "sets" }, { "kind": "overrides" }]
+      },
+      {
+        "kind": "exercise",
+        "text": "Leg Curl / 3x12 \\\n",
+        "ending": "lf",
+        "sections": [{ "kind": "sets" }]
+      },
+      {
+        "kind": "exercise",
+        "text": "Calf Raise / 4x15 \\",
+        "ending": "eof",
+        "sections": [{ "kind": "sets" }]
+      }
+    ]
+  }
+}
