@@ -1,0 +1,24 @@
+{
+  "rules": ["header.second-week-range-ignored"],
+  "diagnostics": [],
+  "tree": {
+    "lines": [
+      {
+        "kind": "exercise",
+        "header": {
+          "variants": [{ "name": "Pallof Press", "current": false }],
+          "order": 2,
+          "weeks": { "first": 1, "last": 3 }
+        }
+      },
+      {
+        "kind": "exercise",
+        "header": {
+          "variants": [{ "name": "Dead Bug", "current": false }],
+          "order": null,
+          "weeks": { "first": 1, "last": 4 }
+        }
+      }
+    ]
+  }
+}

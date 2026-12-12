@@ -1,0 +1,26 @@
+{
+  "rules": ["lines.comment-one-physical-line"],
+  "diagnostics": [],
+  "tree": {
+    "lines": [
+      { "kind": "description", "text": "// Slow on the way down \\" },
+      {
+        "kind": "exercise",
+        "text": "Nordic Curl / 3x5",
+        "descriptions": [
+          { "content": { "kind": "text", "text": "Slow on the way down \\" } }
+        ]
+      },
+      { "kind": "note", "text": "/// Check the left knee {~" },
+      { "kind": "description", "text": "// Hold {~ for time" },
+      { "kind": "note", "text": "/// Bring a mat \\" },
+      {
+        "kind": "exercise",
+        "text": "Copenhagen Plank / 3x20",
+        "descriptions": [
+          { "content": { "kind": "text", "text": "Hold {~ for time" } }
+        ]
+      }
+    ]
+  }
+}

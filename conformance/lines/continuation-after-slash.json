@@ -1,0 +1,18 @@
+{
+  "rules": ["lines.continuation-misplaced"],
+  "note": "Upstream reports an error. Where it reports it is a pending test. The position is Workload's own choice until then.",
+  "diagnostics": [
+    {
+      "line": 2,
+      "column": 16,
+      "found": "\\",
+      "expected": "exercise.section-before-continuation"
+    }
+  ],
+  "tree": {
+    "lines": [
+      { "kind": "day" },
+      { "kind": "exercise", "text": "Box Jump / 3x5 /\\\n  / 90s" }
+    ]
+  }
+}

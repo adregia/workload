@@ -1,0 +1,338 @@
+//! Tests of the runner itself: what it reports for a suite on disk, and how
+//! it matches an expectation.
+
+use std::fs;
+use std::path::Path;
+
+use crate::json;
+
+const RULES: &str =
+    r#"[{"id": "lines.blank", "rule": "An empty line is blank.", "source": "doc"}]"#;
+const CASE: &str = r#"{"rules": ["lines.blank"], "diagnostics": []}"#;
+
+fn suite_failures(name: &str, files: &[(&str, &str)]) -> Vec<String> {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("conformance-selftest")
+        .join(name);
+    if root.exists() {
+        fs::remove_dir_all(&root).expect("the old suite folder can be removed");
+    }
+    for (file, content) in files {
+        let path = root.join(file);
+        let folder = path.parent().expect("a suite file has a parent folder");
+        fs::create_dir_all(folder).expect("the suite folder can be created");
+        fs::write(path, content).expect("the suite file can be written");
+    }
+    crate::suite_failures(&root)
+}
+
+fn case_failures(name: &str, input: &str, expectation: &str) -> Vec<String> {
+    let files = [
+        ("rules.json", RULES),
+        ("lines/case.wkl", input),
+        ("lines/case.json", expectation),
+    ];
+    suite_failures(name, &files)
+}
+
+fn mismatches(expected: &str, actual: &str) -> Vec<String> {
+    let expected = json::parse(expected).expect("the expectation is valid JSON");
+    let actual = json::parse(actual).expect("the output is valid JSON");
+    let mut messages = Vec::new();
+    crate::match_expectation(&expected, &actual, "", &mut messages);
+    messages
+}
+
+#[track_caller]
+fn assert_one(failures: &[String], expected: &str) {
+    assert_eq!(failures, [expected]);
+}
+
+#[test]
+fn a_suite_whose_cases_pass_and_cite_every_rule_has_no_failures() {
+    let failures = case_failures("passes", "\n", CASE);
+    assert_eq!(failures, [""; 0]);
+}
+
+#[test]
+fn a_case_name_may_hold_a_dot() {
+    let files = [
+        ("rules.json", RULES),
+        ("sets/2.5kg.wkl", "\n"),
+        ("sets/2.5kg.json", CASE),
+        ("sets/7.5kg.wkl", "\n"),
+    ];
+    assert_one(
+        &suite_failures("dotted-names", &files),
+        "conformance/sets/7.5kg.wkl: no `conformance/sets/7.5kg.json` beside it",
+    );
+}
+
+#[test]
+fn an_expectation_without_its_input_is_reported() {
+    let files = [
+        ("rules.json", RULES),
+        ("a.wkl", "\n"),
+        ("a.json", CASE),
+        ("b.json", CASE),
+    ];
+    assert_one(
+        &suite_failures("orphan-json", &files),
+        "conformance/b.json: no `conformance/b.wkl` beside it",
+    );
+}
+
+#[test]
+fn a_file_that_is_no_part_of_a_case_is_reported_unless_hidden() {
+    let files = [
+        ("rules.json", RULES),
+        ("a.wkl", "\n"),
+        ("a.json", CASE),
+        ("a/rules.json", CASE),
+        ("a/rules.wkl", "\n"),
+        ("a/.DS_Store", ""),
+        ("notes.txt", ""),
+    ];
+    assert_one(
+        &suite_failures("stray-file", &files),
+        "conformance/notes.txt: not a case file; a case is a `.wkl` input and a `.json` expectation with the same name",
+    );
+}
+
+#[test]
+fn a_rule_that_no_case_cites_is_reported() {
+    let rules = r#"[
+        {"id": "lines.blank", "rule": "An empty line is blank.", "source": "doc"},
+        {"id": "lines.other", "rule": "Another rule.", "source": "doc"},
+        {"id": "lines.third", "rule": "A third rule.", "source": "doc"}
+    ]"#;
+    let files = [("rules.json", rules), ("a.wkl", "\n"), ("a.json", CASE)];
+    assert_one(
+        &suite_failures("uncovered-rule", &files),
+        "conformance/rules.json: 2 rules are not cited by any case:\n  lines.other\n  lines.third",
+    );
+}
+
+#[test]
+fn a_malformed_rules_file_is_reported() {
+    let cases = [
+        (
+            "not-json",
+            "[",
+            "conformance/rules.json: invalid JSON at line 1, column 2: expected a JSON value, found the end of the input",
+        ),
+        (
+            "not-an-array",
+            "{}",
+            "conformance/rules.json: expected an array of rules",
+        ),
+    ];
+    for (name, rules, expected) in cases {
+        let failures = suite_failures(&format!("rules-{name}"), &[("rules.json", rules)]);
+        assert_one(&failures, expected);
+    }
+}
+
+#[test]
+fn a_malformed_rule_is_reported() {
+    let cases = [
+        (
+            "not-an-object",
+            r#""lines.blank""#,
+            "[1]: expected an object with `id`, `rule` and `source`",
+        ),
+        (
+            "no-id",
+            r#"{"rule": "A rule.", "source": "doc"}"#,
+            "[1]: expected a non-empty string `id`",
+        ),
+        (
+            "empty-id",
+            r#"{"id": " ", "rule": "A rule.", "source": "doc"}"#,
+            "[1]: expected a non-empty string `id`",
+        ),
+        (
+            "no-rule",
+            r#"{"id": "lines.b", "source": "doc"}"#,
+            "[1]: expected a non-empty string `rule`",
+        ),
+        (
+            "no-source",
+            r#"{"id": "lines.b", "rule": "A rule."}"#,
+            "[1]: expected a non-empty string `source`",
+        ),
+        (
+            "source-not-a-string",
+            r#"{"id": "lines.b", "rule": "A rule.", "source": 7}"#,
+            "[1]: expected a non-empty string `source`",
+        ),
+        (
+            "unknown-key",
+            r#"{"id": "lines.b", "rule": "A rule.", "source": "doc", "sauce": "doc"}"#,
+            "[1]: unknown key `sauce`; a rule has `id`, `rule` and `source`",
+        ),
+        (
+            "duplicate-id",
+            r#"{"id": "lines.blank", "rule": "A rule.", "source": "doc"}"#,
+            "[1]: duplicate id `lines.blank`",
+        ),
+    ];
+    for (name, rule, expected) in cases {
+        let rules =
+            format!(r#"[{{"id": "lines.blank", "rule": "A rule.", "source": "doc"}}, {rule}]"#);
+        let files = [
+            ("rules.json", rules.as_str()),
+            ("a.wkl", "\n"),
+            ("a.json", CASE),
+        ];
+        let failures = suite_failures(&format!("rule-{name}"), &files);
+        assert_one(&failures, &format!("conformance/rules.json: {expected}"));
+    }
+}
+
+#[test]
+fn a_malformed_expectation_is_reported() {
+    let cases = [
+        (
+            "no-diagnostics",
+            r#"{"rules": ["lines.blank"]}"#,
+            "missing the required key `diagnostics`",
+        ),
+        (
+            "unknown-key",
+            r#"{"rules": ["lines.blank"], "diagnostics": [], "three": {}}"#,
+            "unknown key `three`; a case has `rules`, `diagnostics`, an optional `tree` and an optional `note`",
+        ),
+        (
+            "model",
+            r#"{"rules": ["lines.blank"], "diagnostics": [], "model": {}}"#,
+            "`model` is not supported yet",
+        ),
+        (
+            "resolved",
+            r#"{"rules": ["lines.blank"], "diagnostics": [], "resolved": {}}"#,
+            "`resolved` is not supported yet",
+        ),
+        (
+            "note-not-a-string",
+            r#"{"rules": ["lines.blank"], "diagnostics": [], "note": 3}"#,
+            "note: expected a string, found 3",
+        ),
+        (
+            "rule-id-not-a-string",
+            r#"{"rules": ["lines.blank", 3], "diagnostics": []}"#,
+            "rules: expected a rule id, found 3",
+        ),
+    ];
+    for (name, expectation, expected) in cases {
+        let failures = case_failures(&format!("expectation-{name}"), "\n", expectation);
+        assert_one(
+            &failures,
+            &format!("conformance/lines/case.json: {expected}"),
+        );
+    }
+}
+
+#[test]
+fn a_case_that_cites_no_known_rule_is_reported_and_covers_nothing() {
+    let uncovered = "conformance/rules.json: 1 rule is not cited by any case:\n  lines.blank";
+    let cases = [
+        (
+            "not-json",
+            r#"{"rules": }"#,
+            "invalid JSON at line 1, column 11: expected a JSON value, found `}`",
+        ),
+        ("not-an-object", "[]", "expected a JSON object"),
+        (
+            "no-rules",
+            r#"{"diagnostics": []}"#,
+            "missing the required key `rules`",
+        ),
+        (
+            "empty-rules",
+            r#"{"rules": [], "diagnostics": []}"#,
+            "rules: expected a non-empty array of rule ids, found []",
+        ),
+        (
+            "unknown-rule",
+            r#"{"rules": ["lines.blunk"], "diagnostics": []}"#,
+            "rules: `lines.blunk` is not an id in conformance/rules.json",
+        ),
+    ];
+    for (name, expectation, expected) in cases {
+        let failures = case_failures(&format!("rules-key-{name}"), "\n", expectation);
+        let expected = format!("conformance/lines/case.json: {expected}");
+        assert_eq!(failures, [expected.as_str(), uncovered]);
+    }
+}
+
+#[test]
+fn a_note_is_accepted() {
+    let expectation = r#"{"rules": ["lines.blank"], "note": "The position is our own choice.", "diagnostics": []}"#;
+    assert_eq!(case_failures("note", "\n", expectation), [""; 0]);
+}
+
+#[test]
+fn a_case_whose_output_differs_is_reported_with_the_path_of_each_difference() {
+    let expectation = r##"{
+        "rules": ["lines.blank"],
+        "diagnostics": [{"line": 2}],
+        "tree": {"lines": [{"kind": "week", "text": "# Base", "name": "Base"}, {"kind": "exercise"}]}
+    }"##;
+    let failures = case_failures("mismatch", "# Base\n\n", expectation);
+    let expected = [
+        "conformance/lines/case.json: diagnostics: expected length 1, actual length 0\n  expected: [{\"line\":2}]\n  actual:   []",
+        "conformance/lines/case.json: tree.lines[0].name: no such key in the output; the keys here are kind, text, ending, descriptions, notes",
+        "conformance/lines/case.json: tree.lines[1].kind: values differ\n  expected: \"exercise\"\n  actual:   \"blank\"",
+    ];
+    assert_eq!(failures, expected);
+}
+
+#[test]
+fn an_object_matches_when_its_keys_are_a_subset_of_the_output() {
+    assert_eq!(mismatches(r#"{"a": 1}"#, r#"{"b": 2, "a": 1}"#), [""; 0]);
+    assert_eq!(mismatches("{}", r#"{"a": {"b": [1, 2]}}"#), [""; 0]);
+    assert_one(
+        &mismatches(r#"{"a": {"c": 1}}"#, r#"{"a": {"b": 1, "d": 2}}"#),
+        "a.c: no such key in the output; the keys here are b, d",
+    );
+}
+
+#[test]
+fn an_array_matches_only_at_the_same_length() {
+    assert_eq!(
+        mismatches(r#"[{}, {"a": 1}]"#, r#"[{"z": 0}, {"a": 1, "b": 2}]"#),
+        [""; 0]
+    );
+    assert_one(
+        &mismatches(r#"{"a": [1]}"#, r#"{"a": [1, 2]}"#),
+        "a: expected length 1, actual length 2\n  expected: [1]\n  actual:   [1,2]",
+    );
+    assert_one(
+        &mismatches(r#"{"a": [1, [3]]}"#, r#"{"a": [1, [4]]}"#),
+        "a[1][0]: values differ\n  expected: 3\n  actual:   4",
+    );
+}
+
+#[test]
+fn any_other_value_matches_only_when_equal() {
+    assert_eq!(
+        mismatches(r#"[null, true, 1, "a"]"#, r#"[null, true, 1, "a"]"#),
+        [""; 0]
+    );
+    let cases = [
+        ("null", "0"),
+        ("3", "4"),
+        ("9007199254740993", "9007199254740992"),
+        ("null", "{}"),
+        ("{}", "[]"),
+        ("[]", "{}"),
+        ("true", "false"),
+        (r#""1""#, "1"),
+        (r#""Row""#, r#""Row ""#),
+    ];
+    for (expected, actual) in cases {
+        let message = format!(": values differ\n  expected: {expected}\n  actual:   {actual}");
+        assert_one(&mismatches(expected, actual), &message);
+    }
+}

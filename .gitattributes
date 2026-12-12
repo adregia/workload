@@ -1,0 +1,2 @@
+# Conformance inputs are parsed byte for byte, so keep their line endings.
+conformance/**/*.wkl -text

@@ -1,0 +1,37 @@
+{
+  "rules": ["header.name-characters"],
+  "diagnostics": [],
+  "tree": {
+    "lines": [
+      {
+        "kind": "exercise",
+        "header": {
+          "variants": [{ "name": "45-Degree Hyperextension", "current": false }]
+        }
+      },
+      {
+        "kind": "exercise",
+        "header": { "variants": [{ "name": "Farmer's Carry", "current": false }] }
+      },
+      {
+        "kind": "exercise",
+        "header": {
+          "variants": [{ "name": "Sentadilla Búlgara", "current": false }]
+        }
+      },
+      {
+        "kind": "exercise",
+        "header": { "variants": [{ "name": "Жим гантелей", "current": false }] }
+      },
+      {
+        "kind": "exercise",
+        "header": {
+          "variants": [
+            { "name": "Reverse Lunge", "current": true },
+            { "name": "Step-Up 2", "current": false }
+          ]
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "rules": ["lines.marker-no-space"],
+  "diagnostics": [],
+  "tree": {
+    "lines": [
+      { "kind": "week", "text": "#Week 1" },
+      { "kind": "day", "text": "##Day 1" },
+      { "kind": "description", "text": "//Pause at the chest." },
+      { "kind": "note", "text": "///Straps allowed." },
+      {
+        "kind": "exercise",
+        "descriptions": [
+          { "content": { "kind": "text", "text": "Pause at the chest." } }
+        ],
+        "notes": [{ "text": "Straps allowed." }]
+      },
+      { "kind": "day", "text": "###Day 2" },
+      { "kind": "exercise" }
+    ]
+  }
+}

@@ -11,7 +11,8 @@
 //!   [`LineKind::Day`], `#` is [`LineKind::Week`], and anything else is
 //!   [`LineKind::Exercise`]. No space is needed after a marker.
 //!   **(observed)** Whitespace may come before a marker, and `###` starts a
-//!   day (just like `##`). A line holding only tabs, spaces or non-breaking spaces is blank.
+//!   day (just like `##`). A line holding only tabs, spaces, non-breaking
+//!   spaces or a lone carriage return is blank.
 //!   Whitespace means Unicode `White_Space`. (Our own choice beyond the
 //!   characters observed.)
 //! - **(observed)** Week, day, description, and note lines are one physical

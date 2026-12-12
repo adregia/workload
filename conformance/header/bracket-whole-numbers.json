@@ -1,0 +1,17 @@
+{
+  "rules": ["header.bracket-whole-numbers"],
+  "diagnostics": [
+    { "line": 2, "column": 17, "found": "1.5", "expected": "number.whole-number" },
+    { "line": 3, "column": 18, "found": "3.5", "expected": "number.whole-number" }
+  ],
+  "tree": {
+    "lines": [
+      {
+        "kind": "exercise",
+        "header": { "order": 2, "weeks": { "first": 1, "last": 4 } }
+      },
+      { "kind": "exercise" },
+      { "kind": "exercise" }
+    ]
+  }
+}

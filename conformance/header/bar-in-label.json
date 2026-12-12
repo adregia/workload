@@ -1,0 +1,26 @@
+{
+  "rules": ["header.bar-in-label"],
+  "note": "Upstream reports an error. Its position was not recorded, so the position is Workload's own choice.",
+  "diagnostics": [
+    { "line": 3, "column": 4, "found": "|", "expected": "header.name-text" }
+  ],
+  "tree": {
+    "lines": [
+      {
+        "kind": "exercise",
+        "header": {
+          "label": "heavy",
+          "variants": [{ "name": "Romanian Deadlift", "current": false }]
+        }
+      },
+      {
+        "kind": "exercise",
+        "header": {
+          "label": "light",
+          "variants": [{ "name": "Good Morning", "current": false }]
+        }
+      },
+      { "kind": "exercise" }
+    ]
+  }
+}

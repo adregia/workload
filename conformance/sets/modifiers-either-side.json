@@ -1,0 +1,63 @@
+{
+  "rules": ["sets.modifiers-either-side"],
+  "diagnostics": [],
+  "tree": {
+    "lines": [
+      {
+        "kind": "exercise",
+        "sections": [
+          {
+            "kind": "sets",
+            "groups": [
+              {
+                "count": 5,
+                "reps": { "min": 3, "amrap": false },
+                "second": null,
+                "modifiers": [{ "kind": "load", "amount": "72.5", "unit": "%" }]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "exercise",
+        "sections": [
+          {
+            "kind": "sets",
+            "groups": [
+              {
+                "count": 3,
+                "reps": { "min": 6, "amrap": false },
+                "second": null,
+                "modifiers": [
+                  { "kind": "rpe", "value": "8" },
+                  { "kind": "load", "amount": "60", "unit": "kg" }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "exercise",
+        "sections": [
+          {
+            "kind": "sets",
+            "groups": [
+              {
+                "count": 4,
+                "reps": { "min": 6, "amrap": false },
+                "second": null,
+                "modifiers": [
+                  { "kind": "rest", "seconds": 90 },
+                  { "kind": "rpe", "value": "7" },
+                  { "kind": "load", "amount": "70", "unit": "kg" }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "rules": ["lines.heading-one-physical-line"],
+  "diagnostics": [],
+  "tree": {
+    "lines": [
+      { "kind": "week", "text": "# Week 2 {~ deload", "ending": "lf" },
+      { "kind": "day", "text": "## Pull day \\", "ending": "lf" },
+      { "kind": "exercise", "text": "Chin Up / 3x5" }
+    ]
+  }
+}

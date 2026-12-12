@@ -1,0 +1,37 @@
+{
+  "rules": ["reuse.label"],
+  "diagnostics": [
+    { "line": 5, "column": 20, "found": "", "expected": "reuse.exercise-name" }
+  ],
+  "tree": {
+    "lines": [
+      { "kind": "exercise", "header": { "label": "main" } },
+      { "kind": "exercise", "header": { "label": null } },
+      {
+        "kind": "exercise",
+        "sections": [
+          {
+            "kind": "reuse",
+            "label": "main",
+            "name": "Front Squat",
+            "week": null,
+            "day": null
+          }
+        ]
+      },
+      {
+        "kind": "exercise",
+        "sections": [
+          {
+            "kind": "reuse",
+            "label": null,
+            "name": "Front Squat",
+            "week": null,
+            "day": null
+          }
+        ]
+      },
+      { "kind": "exercise" }
+    ]
+  }
+}

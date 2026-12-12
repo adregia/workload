@@ -18,6 +18,7 @@
 //!   character is name text, including digits, `-`, `'` and non-ASCII
 //!   letters. The label and the equipment follow the same rule. (Our own
 //!   choice for those two.)
+//!   **(observed)** A `|` before the label's `:` is an error.
 //! - **(doc)** The position bracket holds an order number, a week range
 //!   `first-last`, or both as `order, first-last`.
 //!   **(observed)** A second range after the first

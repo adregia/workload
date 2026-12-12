@@ -1,0 +1,34 @@
+{
+  "rules": ["descriptions.heading-blocks-joined"],
+  "note": "How upstream joins the text of the two blocks is a pending test, so the text is not asserted.",
+  "diagnostics": [],
+  "tree": {
+    "lines": [
+      { "kind": "description" },
+      { "kind": "blank" },
+      { "kind": "description" },
+      {
+        "kind": "week",
+        "descriptions": [
+          {
+            "lines": { "start": 0, "end": 3 },
+            "content": { "kind": "text" }
+          }
+        ]
+      },
+      { "kind": "description" },
+      { "kind": "blank" },
+      { "kind": "description" },
+      {
+        "kind": "day",
+        "descriptions": [
+          {
+            "lines": { "start": 4, "end": 7 },
+            "content": { "kind": "text" }
+          }
+        ]
+      },
+      { "kind": "exercise", "descriptions": [] }
+    ]
+  }
+}

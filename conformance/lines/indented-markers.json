@@ -1,0 +1,13 @@
+{
+  "rules": ["lines.marker-indent"],
+  "diagnostics": [],
+  "tree": {
+    "lines": [
+      { "kind": "week", "text": "  # Week 1" },
+      { "kind": "day", "text": "\t## Monday" },
+      { "kind": "description", "text": "   // Keep the chest up." },
+      { "kind": "note", "text": "  /// Felt easy last time." },
+      { "kind": "exercise" }
+    ]
+  }
+}

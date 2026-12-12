@@ -1,0 +1,13 @@
+{
+  "rules": ["header.name-characters"],
+  "diagnostics": [
+    { "line": 1, "column": 10, "found": "(", "expected": "header.name-text" },
+    { "line": 2, "column": 11, "found": "{", "expected": "header.name-text" },
+    { "line": 3, "column": 6, "found": "}", "expected": "header.name-text" },
+    { "line": 4, "column": 6, "found": ")", "expected": "header.name-text" },
+    { "line": 5, "column": 4, "found": "#", "expected": "header.name-text" },
+    { "line": 6, "column": 7, "found": "!", "expected": "header.name-text" },
+    { "line": 7, "column": 12, "found": "]", "expected": "header.name-text" },
+    { "line": 8, "column": 12, "found": ":", "expected": "header.name-text" }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "rules": ["header.bracket-whitespace"],
+  "diagnostics": [],
+  "tree": {
+    "lines": [
+      {
+        "kind": "exercise",
+        "header": {
+          "variants": [{ "name": "Hanging Leg Raise", "current": false }],
+          "order": 3,
+          "weeks": { "first": 2, "last": 6 }
+        }
+      },
+      {
+        "kind": "exercise",
+        "header": {
+          "variants": [{ "name": "Ab Wheel", "current": false }],
+          "order": 4,
+          "weeks": null
+        }
+      },
+      {
+        "kind": "exercise",
+        "header": {
+          "variants": [{ "name": "Cable Crunch", "current": false }],
+          "order": null,
+          "weeks": { "first": 1, "last": 3 }
+        },
+        "sections": [{ "kind": "sets" }]
+      }
+    ]
+  }
+}

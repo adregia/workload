@@ -1,0 +1,27 @@
+{
+  "rules": ["header.text-after-bracket"],
+  "diagnostics": [
+    { "line": 3, "column": 19, "expected": "header.header-end" }
+  ],
+  "tree": {
+    "lines": [
+      {
+        "kind": "exercise",
+        "header": {
+          "variants": [{ "name": "Seated Calf Raise", "current": false }],
+          "order": 3
+        },
+        "sections": [{ "kind": "sets" }]
+      },
+      {
+        "kind": "exercise",
+        "header": {
+          "variants": [{ "name": "Standing Calf Raise", "current": false }],
+          "weeks": { "first": 1, "last": 2 }
+        },
+        "sections": []
+      },
+      { "kind": "exercise" }
+    ]
+  }
+}

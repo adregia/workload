@@ -1,0 +1,17 @@
+{
+  "rules": ["header.week-range-both-ends"],
+  "diagnostics": [
+    { "line": 2, "column": 20, "found": "]", "expected": "number.whole-number" },
+    { "line": 3, "column": 13, "found": "-", "expected": "header.position" }
+  ],
+  "tree": {
+    "lines": [
+      {
+        "kind": "exercise",
+        "header": { "order": null, "weeks": { "first": 2, "last": 5 } }
+      },
+      { "kind": "exercise" },
+      { "kind": "exercise" }
+    ]
+  }
+}

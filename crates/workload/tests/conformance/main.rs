@@ -1,0 +1,281 @@
+//! Runs the conformance cases in the repository's `conformance` folder and
+//! checks that they cite every rule in `conformance/rules.json`. The case
+//! format is described in the repository README.
+
+mod actual;
+mod json;
+mod selftest;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use json::Json;
+
+#[test]
+fn conformance_cases_pass() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance");
+    let failures = suite_failures(&root);
+    assert!(
+        failures.is_empty(),
+        "conformance failures: {}\n\n{}\n",
+        failures.len(),
+        failures.join("\n\n")
+    );
+}
+
+fn suite_failures(root: &Path) -> Vec<String> {
+    let mut failures = Vec::new();
+    let rules = rule_ids(root, &mut failures);
+    let mut cited = BTreeSet::new();
+    for case in cases(root, &mut failures) {
+        let name = format!("{}.json", repo_relative(root, &case));
+        let messages = run_case(&case, &rules, &mut cited);
+        failures.extend(messages.into_iter().map(|m| format!("{name}: {m}")));
+    }
+    let uncovered: Vec<_> = rules.difference(&cited).map(String::as_str).collect();
+    if !uncovered.is_empty() {
+        let count = match uncovered.len() {
+            1 => "1 rule is".to_owned(),
+            count => format!("{count} rules are"),
+        };
+        failures.push(format!(
+            "conformance/rules.json: {count} not cited by any case:\n  {}",
+            uncovered.join("\n  ")
+        ));
+    }
+    failures
+}
+
+fn rule_ids(root: &Path, failures: &mut Vec<String>) -> BTreeSet<String> {
+    let mut ids = BTreeSet::new();
+    let rules = match read_json(&root.join("rules.json")) {
+        Ok(Json::Array(rules)) => rules,
+        Ok(_) => {
+            failures.push("conformance/rules.json: expected an array of rules".to_owned());
+            return ids;
+        }
+        Err(error) => {
+            failures.push(format!("conformance/rules.json: {error}"));
+            return ids;
+        }
+    };
+    for (index, rule) in rules.iter().enumerate() {
+        match rule_id(rule) {
+            Ok(id) if ids.insert(id.to_owned()) => {}
+            Ok(id) => failures.push(format!(
+                "conformance/rules.json: [{index}]: duplicate id `{id}`"
+            )),
+            Err(message) => failures.push(format!("conformance/rules.json: [{index}]: {message}")),
+        }
+    }
+    ids
+}
+
+fn rule_id(rule: &Json) -> Result<&str, String> {
+    let Json::Object(fields) = rule else {
+        return Err("expected an object with `id`, `rule` and `source`".to_owned());
+    };
+    if let Some((key, _)) = fields
+        .iter()
+        .find(|(k, _)| !["id", "rule", "source"].contains(&k.as_str()))
+    {
+        return Err(format!(
+            "unknown key `{key}`; a rule has `id`, `rule` and `source`"
+        ));
+    }
+    let text = |key: &str| match rule.get(key) {
+        Some(Json::String(text)) if !text.trim().is_empty() => Ok(text.as_str()),
+        _ => Err(format!("expected a non-empty string `{key}`")),
+    };
+    let id = text("id")?;
+    text("rule")?;
+    text("source")?;
+    Ok(id)
+}
+
+fn cases(root: &Path, failures: &mut Vec<String>) -> Vec<PathBuf> {
+    let mut halves: BTreeMap<PathBuf, (bool, bool)> = BTreeMap::new();
+    for path in files(root) {
+        let top_level = path.parent() == Some(root);
+        let file_name = path.file_name().and_then(|name| name.to_str());
+        if top_level && file_name == Some("rules.json") {
+            continue;
+        }
+        let file_name = file_name.unwrap_or_default();
+        if let Some(stem) = file_name.strip_suffix(".wkl") {
+            halves.entry(path.with_file_name(stem)).or_default().0 = true;
+        } else if let Some(stem) = file_name.strip_suffix(".json") {
+            halves.entry(path.with_file_name(stem)).or_default().1 = true;
+        } else {
+            failures.push(format!(
+                "{}: not a case file; a case is a `.wkl` input and a `.json` expectation with the same name",
+                repo_relative(root, &path)
+            ));
+        }
+    }
+    let mut cases = Vec::new();
+    for (case, halves) in halves {
+        let name = repo_relative(root, &case);
+        match halves {
+            (true, true) => cases.push(case),
+            (true, false) => failures.push(format!("{name}.wkl: no `{name}.json` beside it")),
+            (false, _) => failures.push(format!("{name}.json: no `{name}.wkl` beside it")),
+        }
+    }
+    cases
+}
+
+fn files(dir: &Path) -> Vec<PathBuf> {
+    let entries =
+        fs::read_dir(dir).unwrap_or_else(|e| panic!("cannot read {}: {e}", dir.display()));
+    let mut found = Vec::new();
+    for entry in entries {
+        let path = entry.expect("a directory entry should be readable").path();
+        let hidden = path
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with('.'));
+        if hidden {
+            continue;
+        }
+        if path.is_dir() {
+            found.extend(files(&path));
+        } else {
+            found.push(path);
+        }
+    }
+    found.sort();
+    found
+}
+
+fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>) -> Vec<String> {
+    let expectation = match read_json(&with_suffix(case, ".json")) {
+        Ok(expectation) => expectation,
+        Err(error) => return vec![error],
+    };
+    let input = match fs::read_to_string(with_suffix(case, ".wkl")) {
+        Ok(input) => input,
+        Err(error) => return vec![format!("cannot read the `.wkl` input: {error}")],
+    };
+    let Json::Object(fields) = &expectation else {
+        return vec!["expected a JSON object".to_owned()];
+    };
+    let mut messages = Vec::new();
+    let mut expected = Vec::new();
+    for (key, value) in fields {
+        match key.as_str() {
+            "rules" => check_rules(value, rules, cited, &mut messages),
+            "diagnostics" | "tree" => expected.push((key.clone(), value.clone())),
+            "note" if matches!(value, Json::String(_)) => {}
+            "note" => messages.push(format!("note: expected a string, found {value}")),
+            "model" | "resolved" => messages.push(format!("`{key}` is not supported yet")),
+            _ => messages.push(format!(
+                "unknown key `{key}`; a case has `rules`, `diagnostics`, an optional `tree` and an optional `note`"
+            )),
+        }
+    }
+    for required in ["rules", "diagnostics"] {
+        if expectation.get(required).is_none() {
+            messages.push(format!("missing the required key `{required}`"));
+        }
+    }
+    let parse = workload::parse(&input);
+    let printed = parse.tree.to_string();
+    if printed != input {
+        messages.push(format!(
+            "the tree does not print back to the input\n  expected: {input:?}\n  actual:   {printed:?}"
+        ));
+    }
+    match_expectation(
+        &Json::Object(expected),
+        &actual::actual(&parse),
+        "",
+        &mut messages,
+    );
+    messages
+}
+
+fn check_rules(
+    value: &Json,
+    rules: &BTreeSet<String>,
+    cited: &mut BTreeSet<String>,
+    messages: &mut Vec<String>,
+) {
+    let ids = match value {
+        Json::Array(ids) if !ids.is_empty() => ids,
+        _ => {
+            messages.push(format!(
+                "rules: expected a non-empty array of rule ids, found {value}"
+            ));
+            return;
+        }
+    };
+    for id in ids {
+        match id {
+            Json::String(id) if rules.contains(id) => {
+                cited.insert(id.clone());
+            }
+            Json::String(id) => messages.push(format!(
+                "rules: `{id}` is not an id in conformance/rules.json"
+            )),
+            other => messages.push(format!("rules: expected a rule id, found {other}")),
+        }
+    }
+}
+
+fn match_expectation(expected: &Json, actual: &Json, path: &str, messages: &mut Vec<String>) {
+    match (expected, actual) {
+        (Json::Object(expected_fields), Json::Object(actual_fields)) => {
+            for (key, expected) in expected_fields {
+                let at = if path.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{path}.{key}")
+                };
+                match actual.get(key) {
+                    Some(actual) => match_expectation(expected, actual, &at, messages),
+                    None => {
+                        let keys: Vec<_> = actual_fields.iter().map(|(k, _)| k.as_str()).collect();
+                        messages.push(format!(
+                            "{at}: no such key in the output; the keys here are {}",
+                            keys.join(", ")
+                        ));
+                    }
+                }
+            }
+        }
+        (Json::Array(expected_items), Json::Array(actual_items))
+            if expected_items.len() == actual_items.len() =>
+        {
+            for (index, (expected, actual)) in expected_items.iter().zip(actual_items).enumerate() {
+                match_expectation(expected, actual, &format!("{path}[{index}]"), messages);
+            }
+        }
+        (Json::Array(expected_items), Json::Array(actual_items)) => messages.push(format!(
+            "{path}: expected length {}, actual length {}\n  expected: {expected}\n  actual:   {actual}",
+            expected_items.len(),
+            actual_items.len()
+        )),
+        _ if expected == actual => {}
+        _ => messages.push(format!(
+            "{path}: values differ\n  expected: {expected}\n  actual:   {actual}"
+        )),
+    }
+}
+
+fn read_json(path: &Path) -> Result<Json, String> {
+    let text = fs::read_to_string(path).map_err(|e| format!("cannot read: {e}"))?;
+    json::parse(&text).map_err(|e| format!("invalid JSON at {e}"))
+}
+
+fn with_suffix(case: &Path, suffix: &str) -> PathBuf {
+    let mut path = case.as_os_str().to_owned();
+    path.push(suffix);
+    path.into()
+}
+
+fn repo_relative(root: &Path, path: &Path) -> String {
+    let relative = path.strip_prefix(root).unwrap_or(path);
+    let parts: Vec<_> = relative.iter().map(|part| part.to_string_lossy()).collect();
+    format!("conformance/{}", parts.join("/"))
+}

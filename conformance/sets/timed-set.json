@@ -1,0 +1,61 @@
+{
+  "rules": ["sets.timed-set"],
+  "diagnostics": [],
+  "tree": {
+    "lines": [
+      {
+        "kind": "exercise",
+        "sections": [
+          {
+            "kind": "sets",
+            "groups": [
+              {
+                "count": 3,
+                "reps": { "min": 1 },
+                "modifiers": [
+                  { "kind": "timer", "seconds": 60, "countsUp": false, "rest": 90 }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "exercise",
+        "sections": [
+          {
+            "kind": "sets",
+            "groups": [
+              {
+                "count": 5,
+                "reps": { "min": 20 },
+                "modifiers": [
+                  { "kind": "load", "amount": "24", "unit": "kg" },
+                  { "kind": "timer", "seconds": 40, "countsUp": false, "rest": null }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "exercise",
+        "sections": [
+          {
+            "kind": "sets",
+            "groups": [
+              {
+                "count": 1,
+                "reps": { "min": 1 },
+                "modifiers": [
+                  { "kind": "rpe", "value": "8" },
+                  { "kind": "timer", "seconds": 300, "countsUp": true, "rest": null }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

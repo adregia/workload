@@ -1,0 +1,8 @@
+# Week 3
+## Day 2
+Leg Press / 3x10 / progress: custom(target: 12) {~
+  if (completedReps >= state.target) {
+    weights += 10lb
+  }
+Seated Calf Raise / 4x15 \ 60s
+Hamstring Curl / 3x12 /
