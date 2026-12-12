@@ -8,6 +8,8 @@ mod diagnostic;
 mod exercise;
 mod header;
 mod line;
+mod property;
+mod reuse;
 mod scan;
 mod sets;
 
@@ -15,9 +17,15 @@ pub use diagnostic::{Diagnostic, Expected};
 pub use exercise::{ExerciseExpected, ExerciseLine, Section, SectionKind};
 pub use header::{Header, HeaderExpected, Position, Variant, WeekRange};
 pub use line::{Line, LineEnding, LineExpected, LineKind, Parse, Tree, parse};
+pub use property::{
+    CustomCall, CustomScript, DoubleProgression, Increment, LinearProgression, Progress, Property,
+    PropertyExpected, PropertyValue, StateValue, StateVariable, SumProgression, SupersetGroup,
+    Tags,
+};
+pub use reuse::{Reuse, ReuseExpected};
 pub use scan::NumberExpected;
 pub use sets::{
-    Decimal, Load, LoadUnit, Modifier, Reps, Rpe, SetGroup, SetList, SetsExpected, Timer,
+    Decimal, Load, LoadUnit, Modifier, Overrides, Reps, Rpe, SetGroup, SetList, SetsExpected, Timer,
 };
 
 /// The version of this crate.

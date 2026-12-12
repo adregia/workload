@@ -41,9 +41,9 @@
 //!   a character outside the Basic Multilingual Plane, such as an emoji,
 //!   may count as 2 characters.
 //! - Each exercise line is parsed into an [`ExerciseLine`]. An unclosed `{~`
-//!   swallows the rest of its header or section, so the errors of that
-//!   header or section are dropped and the unclosed block is reported
-//!   once. Errors in the parts before it are kept. (Our own choice.)
+//!   swallows the rest of its header or section, so that header or section
+//!   is not parsed and the unclosed block is reported once. Errors in the
+//!   parts before it are kept. (Our own choice.)
 
 use std::fmt;
 
@@ -423,11 +423,11 @@ mod tests {
     #[test]
     fn two_script_blocks_on_one_line() {
         assert_lines(
-            "Farmer Walk / update: custom() {~ a\n~} {~\nb ~}\nPlank",
+            "Farmer Walk / update: custom() {~ a\n~} / progress: custom() {~\nb ~}\nPlank",
             &[
                 (
                     Exercise,
-                    "Farmer Walk / update: custom() {~ a\n~} {~\nb ~}",
+                    "Farmer Walk / update: custom() {~ a\n~} / progress: custom() {~\nb ~}",
                     Lf,
                 ),
                 (Exercise, "Plank", Eof),
@@ -496,14 +496,14 @@ mod tests {
     #[test]
     fn markers_need_no_space_and_longer_markers_win() {
         assert_lines_and_errors(
-            "///n\n//d\n###D\n##D\n#W\n/x\nx#\n",
+            "///n\n//d\n###D\n##D\n#W\n/2x9\nx#\n",
             &[
                 (Note, "///n", Lf),
                 (Description, "//d", Lf),
                 (Day, "###D", Lf),
                 (Day, "##D", Lf),
                 (Week, "#W", Lf),
-                (Exercise, "/x", Lf),
+                (Exercise, "/2x9", Lf),
                 (Exercise, "x#", Lf),
             ],
             &[

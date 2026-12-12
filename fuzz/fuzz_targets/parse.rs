@@ -9,16 +9,17 @@ fuzz_target!(|data: &[u8]| {
     };
     let parse = workload::parse(text);
     assert_eq!(parse.tree.to_string(), text);
-    let segments = check_exercise_lines(&parse);
-    assert!(parse.errors.len() <= segments + 1, "{text:?}");
+    let invalid = check_exercise_lines(&parse);
+    assert_eq!(parse.errors.len(), invalid, "{text:?}");
     check_positions(text, &parse);
 });
 
 /// Checks that each exercise line's segments join back into its text, and
-/// that a parse with no errors has every header and no invalid set list.
-/// Returns the number of segments.
+/// that each valid section prints as text that parses back to it. Returns
+/// the number of invalid segments: headers and sections with an error or an
+/// unclosed script block.
 fn check_exercise_lines(parse: &Parse) -> usize {
-    let mut segments = 0;
+    let mut invalid = 0;
     for line in parse.tree.lines() {
         let Some(exercise) = line.exercise() else {
             continue;
@@ -30,15 +31,30 @@ fn check_exercise_lines(parse: &Parse) -> usize {
             joined.push_str(&text[section.span()]);
         }
         assert_eq!(joined, text);
-        segments += 1 + exercise.sections().len();
-        let invalid = exercise.header().is_none()
-            || exercise
-                .sections()
-                .iter()
-                .any(|section| section.kind() == &SectionKind::InvalidSets);
-        assert!(!invalid || !parse.errors.is_empty(), "{text:?}");
+        invalid += usize::from(exercise.header().is_none());
+        for section in exercise.sections() {
+            invalid += usize::from(section.kind() == &SectionKind::Invalid);
+            check_printed(section.kind());
+        }
     }
-    segments
+    invalid
+}
+
+/// Checks that a valid section prints as text that parses back to it.
+fn check_printed(kind: &SectionKind) {
+    let printed = match kind {
+        SectionKind::Sets(sets) => sets.to_string(),
+        SectionKind::Overrides(overrides) => overrides.to_string(),
+        SectionKind::Reuse(reuse) => reuse.to_string(),
+        SectionKind::Property(property) => property.to_string(),
+        _ => return,
+    };
+    let parse = workload::parse(&format!("R/{printed}"));
+    assert!(parse.errors.is_empty(), "{printed:?}");
+    let line = parse.tree.lines()[0]
+        .exercise()
+        .expect("a line that starts with a name is an exercise line");
+    assert_eq!(line.sections()[0].kind(), kind, "{printed:?}");
 }
 
 /// Checks that each diagnostic's line and column (which counts UTF-16

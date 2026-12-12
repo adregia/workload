@@ -32,8 +32,9 @@ being reimplemented from the ground up without leveraging any of Liftosaur's sou
 The v0.1 release will include a specification, JSON schemas, a conformance suite, a Rust crate, a command-line
 tool, and a browser package.
 
-> Status: early. The library splits program text into lines and parses exercise
-> headers and set lists. The command-line tool only prints its version.
+> Status: early. The library splits program text into lines and parses each
+> exercise line: its header, and every section as a set list, section-wide
+> values, a reuse or a property. The command-line tool only prints its version.
 
 ## Contribution
 
