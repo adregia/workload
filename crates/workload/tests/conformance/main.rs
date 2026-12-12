@@ -276,5 +276,6 @@ fn with_suffix(case: &Path, suffix: &str) -> PathBuf {
 
 fn repo_relative(root: &Path, path: &Path) -> String {
     let relative = path.strip_prefix(root).unwrap_or(path);
-    format!("conformance/{}", relative.display())
+    let parts: Vec<_> = relative.iter().map(|part| part.to_string_lossy()).collect();
+    format!("conformance/{}", parts.join("/"))
 }

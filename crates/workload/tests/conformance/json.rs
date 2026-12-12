@@ -7,7 +7,7 @@ use std::fmt;
 pub(crate) enum Json {
     Null,
     Bool(bool),
-    Number(f64),
+    Number(u64),
     String(String),
     Array(Vec<Json>),
     Object(Vec<(String, Json)>),
@@ -223,23 +223,15 @@ impl Parser<'_> {
 
     fn number(&mut self) -> Result<Json, String> {
         let start = self.pos;
-        self.eat("-");
-        if !self.eat("0") && !self.digits() {
-            return Err(self.expected("a digit"));
-        }
-        if self.eat(".") && !self.digits() {
-            return Err(self.expected("a digit after `.`"));
-        }
-        if self.eat("e") || self.eat("E") {
-            if !self.eat("+") {
-                self.eat("-");
-            }
-            if !self.digits() {
-                return Err(self.expected("a digit in the exponent"));
-            }
-        }
-        let number = self.text[start..self.pos].parse();
-        Ok(Json::Number(number.expect("a JSON number is a valid f64")))
+        let whole =
+            (self.eat("0") || self.digits()) && !matches!(self.peek(), Some(b'.' | b'e' | b'E'));
+        let number = whole.then(|| self.text[start..self.pos].parse().ok());
+        number.flatten().map(Json::Number).ok_or_else(|| {
+            self.pos = start;
+            self.error(
+                "expected a whole number from 0 to 18446744073709551615, written in digits only",
+            )
+        })
     }
 
     fn digits(&mut self) -> bool {
@@ -311,8 +303,8 @@ mod tests {
 
     #[test]
     fn parses_every_kind_of_value() {
-        let text = r#" { "a": [null, true, false, -12.5e1, 0, 3E+2, 4e-1], "b": {"c": "d"}, "e": [ ], "f": { } } "#;
-        let numbers = [-125.0, 0.0, 300.0, 0.4].map(Json::Number);
+        let text = r#" { "a": [null, true, false, 0, 7, 18446744073709551615], "b": {"c": "d"}, "e": [ ], "f": { } } "#;
+        let numbers = [0, 7, u64::MAX].map(Json::Number);
         let mut items = vec![Json::Null, Json::Bool(true), Json::Bool(false)];
         items.extend(numbers);
         let expected = Json::Object(vec![
@@ -369,12 +361,19 @@ mod tests {
                 "01",
                 "line 1, column 2: expected the end of the input, found `1`",
             ),
+            ("-3", "line 1, column 1: expected a whole number"),
+            ("2.5", "line 1, column 1: expected a whole number"),
+            ("[1, 1.0]", "line 1, column 5: expected a whole number"),
             (
-                "-",
-                "line 1, column 2: expected a digit, found the end of the input",
+                "3.0000000000000001",
+                "line 1, column 1: expected a whole number",
             ),
-            ("1.", "line 1, column 3: expected a digit after `.`"),
-            ("1e", "line 1, column 3: expected a digit in the exponent"),
+            ("1e-400", "line 1, column 1: expected a whole number"),
+            ("3E2", "line 1, column 1: expected a whole number"),
+            (
+                "18446744073709551616",
+                "line 1, column 1: expected a whole number",
+            ),
             (
                 r#""abc"#,
                 "line 1, column 5: expected `\"` to close the string",
@@ -406,12 +405,12 @@ mod tests {
 
     #[test]
     fn prints_compact_json_that_parses_back() {
-        let text = r#"{"k": [1, 2.5, -3, "a b", null, true, false], "empty": [{}, []]}"#;
+        let text = r#"{"k": [1, 25, 0, "a b", null, true, false], "empty": [{}, []]}"#;
         let value = parse(text).expect("the input is valid JSON");
         let printed = value.to_string();
         assert_eq!(
             printed,
-            r#"{"k":[1,2.5,-3,"a b",null,true,false],"empty":[{},[]]}"#
+            r#"{"k":[1,25,0,"a b",null,true,false],"empty":[{},[]]}"#
         );
         assert_eq!(parse(&printed), Ok(value));
     }
@@ -427,7 +426,7 @@ mod tests {
     #[test]
     fn gets_a_key_of_an_object_only() {
         let object = parse(r#"{"a": 1}"#).expect("the input is valid JSON");
-        assert_eq!(object.get("a"), Some(&Json::Number(1.0)));
+        assert_eq!(object.get("a"), Some(&Json::Number(1)));
         assert_eq!(object.get("b"), None);
         assert_eq!(Json::Array(vec![]).get("a"), None);
     }

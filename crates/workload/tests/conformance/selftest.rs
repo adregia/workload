@@ -317,11 +317,13 @@ fn an_array_matches_only_at_the_same_length() {
 #[test]
 fn any_other_value_matches_only_when_equal() {
     assert_eq!(
-        mismatches(r#"[null, true, 1.0, "a"]"#, r#"[null, true, 1, "a"]"#),
+        mismatches(r#"[null, true, 1, "a"]"#, r#"[null, true, 1, "a"]"#),
         [""; 0]
     );
     let cases = [
         ("null", "0"),
+        ("3", "4"),
+        ("9007199254740993", "9007199254740992"),
         ("null", "{}"),
         ("{}", "[]"),
         ("[]", "{}"),

@@ -363,7 +363,7 @@ impl From<u32> for Json {
 
 impl From<usize> for Json {
     fn from(value: usize) -> Self {
-        Self::Number(value as f64)
+        Self::Number(u64::try_from(value).expect("a usize fits in a u64"))
     }
 }
 
