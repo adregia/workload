@@ -24,7 +24,7 @@
 //!   choice.)
 
 use crate::header;
-use crate::scan::{Cursor, SyntaxError};
+use crate::scan::{Cursor, SyntaxError, is_whitespace_or_continuation};
 use std::fmt;
 
 /// What the reuse parser expected where it found a problem.
@@ -110,12 +110,11 @@ impl fmt::Display for Reuse {
     }
 }
 
-/// Parses a reuse at the cursor, up to its name's end or its `]`.
 pub(crate) fn parse(c: &mut Cursor<'_>) -> Result<Reuse, SyntaxError> {
     if !c.eat("...") {
         return Err(c.error(ReuseExpected::Start));
     }
-    c.skip_trivia();
+    c.skip_whitespace_and_continuations();
     let text = c.text();
     let end = c.pos() + c.rest().find(['[', '}']).unwrap_or(c.rest().len());
     let label = match text[c.pos()..end].find(':') {
@@ -129,7 +128,7 @@ pub(crate) fn parse(c: &mut Cursor<'_>) -> Result<Reuse, SyntaxError> {
                 ReuseExpected::NameText,
             )?;
             c.advance(colon + 1 - c.pos());
-            c.skip_trivia();
+            c.skip_whitespace_and_continuations();
             Some(label)
         }
         None => None,
@@ -138,7 +137,7 @@ pub(crate) fn parse(c: &mut Cursor<'_>) -> Result<Reuse, SyntaxError> {
     if start == end {
         return Err(c.error(ReuseExpected::ExerciseName));
     }
-    let raw = text[start..end].trim_end_matches(|ch: char| ch.is_whitespace() || ch == '\\');
+    let raw = text[start..end].trim_end_matches(is_whitespace_or_continuation);
     let comma = start + raw.find(',').unwrap_or(raw.len());
     let name = header::name(
         text,
@@ -164,18 +163,17 @@ pub(crate) fn parse(c: &mut Cursor<'_>) -> Result<Reuse, SyntaxError> {
     })
 }
 
-/// Reads the rest of a bracket after its `[`, giving the week and the day.
 fn bracket(c: &mut Cursor<'_>) -> Result<(Option<u32>, Option<u32>), SyntaxError> {
-    c.skip_trivia();
+    c.skip_whitespace_and_continuations();
     let first = c.whole(ReuseExpected::Day)?;
-    c.skip_trivia();
+    c.skip_whitespace_and_continuations();
     let position = if c.eat(":") {
-        c.skip_trivia();
+        c.skip_whitespace_and_continuations();
         (Some(first), Some(c.whole(ReuseExpected::DayAfterWeek)?))
     } else {
         (None, Some(first))
     };
-    c.skip_trivia();
+    c.skip_whitespace_and_continuations();
     if !c.eat("]") {
         return Err(c.error(ReuseExpected::DayEnd));
     }
@@ -188,7 +186,6 @@ mod tests {
     use crate::exercise::tests::{error, exercise};
     use crate::{ExerciseExpected, Expected, NumberExpected, SectionKind};
 
-    /// The first reuse in `source`, which has no errors.
     fn reuse(source: &str) -> Reuse {
         let mut reuses = Vec::new();
         for section in exercise(source).sections() {

@@ -75,7 +75,9 @@
 //!   empty, which parses back to an equal property. (Our own choice.)
 
 use crate::reuse::{self, Reuse};
-use crate::scan::{Cursor, NumberExpected, SyntaxError, script_block_end};
+use crate::scan::{
+    Cursor, NumberExpected, SyntaxError, is_whitespace_or_continuation, script_block_end,
+};
 use crate::sets::{self, Decimal, LoadUnit, SetList, load_unit};
 use std::fmt;
 
@@ -513,7 +515,6 @@ impl fmt::Display for CustomScript {
     }
 }
 
-/// `name(`, the arguments separated by `, `, and `)`.
 fn call<T: fmt::Display>(name: &str, args: impl IntoIterator<Item = T>) -> String {
     let args: Vec<_> = args.into_iter().map(|arg| arg.to_string()).collect();
     format!("{name}({})", args.join(", "))
@@ -521,7 +522,6 @@ fn call<T: fmt::Display>(name: &str, args: impl IntoIterator<Item = T>) -> Strin
 
 type Parser<T> = fn(&mut Cursor<'_>) -> Result<T, SyntaxError>;
 
-/// The value parser of each known key.
 const KEYS: [(&str, Parser<PropertyValue>); 6] = [
     ("progress", progress),
     ("update", update),
@@ -531,7 +531,6 @@ const KEYS: [(&str, Parser<PropertyValue>); 6] = [
     ("id", id),
 ];
 
-/// The parser of each progression, by name.
 const PROGRESSIONS: [(&str, Parser<Progress>); 5] = [
     ("none", no_progress),
     ("lp", linear),
@@ -546,18 +545,16 @@ fn lookup<T: Copy>(table: &[(&str, T)], name: &str) -> Option<T> {
         .find_map(|&(known, value)| (known == name).then_some(value))
 }
 
-/// The key at the start of `text`, if a `:` follows it, and the length of
-/// the text through the `:`.
-pub(crate) fn key(text: &str) -> Option<(&str, usize)> {
-    let key = identifier(text)?;
-    let rest = text[key.len()..].trim_start().strip_prefix(':')?;
-    Some((key, text.len() - rest.len()))
+pub(crate) fn key<'a>(c: &mut Cursor<'a>) -> Option<&'a str> {
+    let rest = c.rest();
+    let key = identifier(rest)?;
+    let after_colon = rest[key.len()..].trim_start().strip_prefix(':')?;
+    c.advance(rest.len() - after_colon.len());
+    Some(key)
 }
 
-/// Parses the value of the property `key` at the cursor, which is after the
-/// `:`.
 pub(crate) fn parse(key: &str, c: &mut Cursor<'_>) -> Result<Property, SyntaxError> {
-    c.skip_trivia();
+    c.skip_whitespace_and_continuations();
     let parse_value = lookup(&KEYS, key).unwrap_or(unknown);
     let value = parse_value(c)?;
     Ok(Property {
@@ -566,7 +563,6 @@ pub(crate) fn parse(key: &str, c: &mut Cursor<'_>) -> Result<Property, SyntaxErr
     })
 }
 
-/// The run of letters, digits and `_` at the start of `text`.
 fn word(text: &str) -> &str {
     let end = text
         .find(|c: char| !c.is_alphanumeric() && c != '_')
@@ -574,8 +570,6 @@ fn word(text: &str) -> &str {
     &text[..end]
 }
 
-/// The run of ASCII letters, digits and `_` at the start of `text`, if it
-/// starts with a letter.
 fn identifier(text: &str) -> Option<&str> {
     let end = text
         .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
@@ -583,7 +577,6 @@ fn identifier(text: &str) -> Option<&str> {
     Some(&text[..end]).filter(|name| name.starts_with(|c: char| c.is_ascii_alphabetic()))
 }
 
-/// Reads the word `expected`, or reports `missing`.
 fn keyword(
     c: &mut Cursor<'_>,
     expected: &str,
@@ -596,12 +589,10 @@ fn keyword(
     Ok(())
 }
 
-/// Reads the rest of the section as text, without the whitespace and line
-/// continuations at its end.
 fn rest_text<'a>(c: &mut Cursor<'a>) -> &'a str {
     let rest = c.rest();
     c.advance(rest.len());
-    rest.trim_end_matches(|ch: char| ch.is_whitespace() || ch == '\\')
+    rest.trim_end_matches(is_whitespace_or_continuation)
 }
 
 fn unknown(c: &mut Cursor<'_>) -> Result<PropertyValue, SyntaxError> {
@@ -706,7 +697,6 @@ fn custom_progress(c: &mut Cursor<'_>) -> Result<Progress, SyntaxError> {
     custom(c).map(Progress::Custom)
 }
 
-/// Reads the arguments of `custom` and the script after them.
 fn custom(c: &mut Cursor<'_>) -> Result<CustomCall, SyntaxError> {
     let mut args = Arguments::open(c)?;
     let mut variables = Vec::new();
@@ -722,13 +712,13 @@ fn variable(c: &mut Cursor<'_>) -> Result<StateVariable, SyntaxError> {
         return Err(c.error(PropertyExpected::VariableName));
     };
     c.advance(name.len());
-    c.skip_trivia();
+    c.skip_whitespace_and_continuations();
     let prompt = c.eat("+");
-    c.skip_trivia();
+    c.skip_whitespace_and_continuations();
     if !c.eat(":") {
         return Err(c.error(PropertyExpected::VariableSeparator));
     }
-    c.skip_trivia();
+    c.skip_whitespace_and_continuations();
     let value = signed(c, PropertyExpected::VariableValue)?;
     Ok(StateVariable {
         name: name.to_owned(),
@@ -741,7 +731,7 @@ fn variable(c: &mut Cursor<'_>) -> Result<StateVariable, SyntaxError> {
 }
 
 fn script(c: &mut Cursor<'_>) -> Result<Option<CustomScript>, SyntaxError> {
-    c.skip_trivia();
+    c.skip_whitespace_and_continuations();
     if c.rest().starts_with("{~") {
         let body = c.pos() + 2;
         let end = script_block_end(c.text(), body)
@@ -754,16 +744,15 @@ fn script(c: &mut Cursor<'_>) -> Result<Option<CustomScript>, SyntaxError> {
     if !c.eat("{") {
         return Ok(None);
     }
-    c.skip_trivia();
+    c.skip_whitespace_and_continuations();
     let reuse = reuse::parse(c)?;
-    c.skip_trivia();
+    c.skip_whitespace_and_continuations();
     if !c.eat("}") {
         return Err(c.error(PropertyExpected::ScriptReuseEnd));
     }
     Ok(Some(CustomScript::Reuse(reuse)))
 }
 
-/// Reads a whole number that no unit or letters follow.
 fn count(c: &mut Cursor<'_>) -> Result<u32, SyntaxError> {
     let start = c.pos();
     let value = c.whole(NumberExpected::WholeNumber)?;
@@ -784,13 +773,12 @@ fn count(c: &mut Cursor<'_>) -> Result<u32, SyntaxError> {
 fn increment(c: &mut Cursor<'_>) -> Result<Increment, SyntaxError> {
     let value = signed(c, PropertyExpected::Increment)?;
     let Some(unit) = load_unit(c) else {
-        c.skip_trivia();
+        c.skip_whitespace_and_continuations();
         return Err(c.error(PropertyExpected::IncrementUnit));
     };
     Ok(Increment { value, unit })
 }
 
-/// Reads a number with an optional `-` before it.
 fn signed(c: &mut Cursor<'_>, missing: PropertyExpected) -> Result<Decimal, SyntaxError> {
     let rest = c.rest();
     let negative = rest
@@ -805,79 +793,61 @@ fn signed(c: &mut Cursor<'_>, missing: PropertyExpected) -> Result<Decimal, Synt
     ))
 }
 
-/// Reads the arguments of a call, from its `(` to its `)`.
 struct Arguments<'c, 'a> {
     c: &'c mut Cursor<'a>,
-    /// How many arguments were read.
-    read: usize,
-    /// Whether the `)` was read.
+    started: usize,
     closed: bool,
 }
 
 impl<'c, 'a> Arguments<'c, 'a> {
-    /// Reads the `(`.
     fn open(c: &'c mut Cursor<'a>) -> Result<Self, SyntaxError> {
-        c.skip_trivia();
+        c.skip_whitespace_and_continuations();
         if !c.eat("(") {
             return Err(c.error(PropertyExpected::ArgumentsStart));
         }
-        c.skip_trivia();
+        c.skip_whitespace_and_continuations();
         Ok(Self {
             c,
-            read: 0,
+            started: 0,
             closed: false,
         })
     }
 
-    /// Reads an argument that the call needs.
     fn next<T>(&mut self, read: Parser<T>) -> Result<T, SyntaxError> {
-        self.separator(PropertyExpected::NextArgument)?;
+        self.start_argument(PropertyExpected::NextArgument)?;
         read(self.c)
     }
 
-    /// Reads an argument, or gives `None` from the `)` on.
     fn optional<T>(&mut self, read: Parser<T>) -> Result<Option<T>, SyntaxError> {
-        if !self.more()? {
+        if self.closed {
             return Ok(None);
         }
+        self.c.skip_whitespace_and_continuations();
+        if self.c.eat(")") {
+            self.closed = true;
+            return Ok(None);
+        }
+        self.start_argument(PropertyExpected::ArgumentEnd)?;
         read(self.c).map(Some)
     }
 
-    /// Reads the `)`, giving `false`, or what comes before another
-    /// argument, giving `true`.
-    fn more(&mut self) -> Result<bool, SyntaxError> {
-        if self.closed {
-            return Ok(false);
-        }
-        self.c.skip_trivia();
-        if self.c.eat(")") {
-            self.closed = true;
-            return Ok(false);
-        }
-        self.separator(PropertyExpected::ArgumentEnd)?;
-        Ok(true)
-    }
-
-    /// Reads the `,` before an argument unless it is the first, or reports
-    /// `missing`.
-    fn separator(&mut self, missing: PropertyExpected) -> Result<(), SyntaxError> {
-        if self.read > 0 {
-            self.c.skip_trivia();
+    fn start_argument(&mut self, missing: PropertyExpected) -> Result<(), SyntaxError> {
+        if self.started > 0 {
+            self.c.skip_whitespace_and_continuations();
             if !self.c.eat(",") {
                 return Err(self.c.error(missing));
             }
-            self.c.skip_trivia();
+            self.c.skip_whitespace_and_continuations();
         }
-        self.read += 1;
+        self.started += 1;
         Ok(())
     }
 
-    /// Reads the `)`, unless it was read already.
     fn close(self) -> Result<(), SyntaxError> {
         if self.closed {
             return Ok(());
         }
-        self.c.skip_trivia();
+        self.c.skip_whitespace_and_continuations();
         if !self.c.eat(")") {
             return Err(self.c.error(PropertyExpected::ArgumentsEnd));
         }
@@ -893,7 +863,6 @@ mod tests {
         ExerciseExpected, Expected, LineExpected, ReuseExpected, SectionKind, SetsExpected,
     };
 
-    /// The properties of `source`, which has no errors.
     fn properties(source: &str) -> Vec<Property> {
         let mut properties = Vec::new();
         for section in exercise(source).sections() {
@@ -904,7 +873,6 @@ mod tests {
         properties
     }
 
-    /// The value of the first property of `source`.
     fn value(source: &str) -> PropertyValue {
         properties(source)[0].value().clone()
     }

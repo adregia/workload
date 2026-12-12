@@ -62,3 +62,4 @@ tell the user. Tests may be run against a locally running build of Liftosaur.
 
 ## Miscellaneous
 - Avoid staging and committing changes without explicit consent from the user.
+- If instructed to remove or clean up commentary, please do not remove top-level module-level summary lines beginning with `!`.

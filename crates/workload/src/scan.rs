@@ -31,8 +31,6 @@ impl fmt::Display for NumberExpected {
     }
 }
 
-/// A problem in an exercise line, as byte offsets into the logical line's
-/// text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SyntaxError {
     pub(crate) start: usize,
@@ -41,33 +39,34 @@ pub(crate) struct SyntaxError {
 }
 
 impl SyntaxError {
-    /// Reports the token that starts at `start`: a run of letters, digits,
-    /// `_` and `.`, or else one character. At the end of `text` it is
-    /// empty.
     pub(crate) fn at(text: &str, start: usize, expected: impl Into<Expected>) -> Self {
-        let rest = &text[start..];
-        let len = match rest.chars().next() {
-            None => 0,
-            Some(c) if c.is_alphanumeric() || c == '_' => rest
-                .find(|c: char| !c.is_alphanumeric() && c != '.' && c != '_')
-                .unwrap_or(rest.len()),
-            Some(c) => c.len_utf8(),
-        };
         Self {
             start,
-            end: start + len,
+            end: start + token_len(&text[start..]),
             expected: expected.into(),
         }
     }
 }
 
-/// Reads one segment, `start..end` of a logical line's `text`.
+fn token_len(rest: &str) -> usize {
+    match rest.chars().next() {
+        None => 0,
+        Some(c) if c.is_alphanumeric() || c == '_' => rest
+            .find(|c: char| !c.is_alphanumeric() && c != '.' && c != '_')
+            .unwrap_or(rest.len()),
+        Some(c) => c.len_utf8(),
+    }
+}
+
+pub(crate) fn is_whitespace_or_continuation(c: char) -> bool {
+    c.is_whitespace() || c == '\\'
+}
+
 pub(crate) struct Cursor<'a> {
     text: &'a str,
     pos: usize,
     end: usize,
-    /// What the last `skip_trivia` that moved the cursor skipped.
-    trivia: Range<usize>,
+    last_skipped: Range<usize>,
 }
 
 impl<'a> Cursor<'a> {
@@ -76,11 +75,10 @@ impl<'a> Cursor<'a> {
             text,
             pos: start,
             end,
-            trivia: start..start,
+            last_skipped: start..start,
         }
     }
 
-    /// The whole logical line.
     pub(crate) fn text(&self) -> &'a str {
         self.text
     }
@@ -109,39 +107,32 @@ impl<'a> Cursor<'a> {
         found
     }
 
-    /// Skips whitespace.
     pub(crate) fn skip_space(&mut self) {
         self.pos = self.end - self.rest().trim_start().len();
     }
 
-    /// Skips whitespace and `\`. A `\` that reaches a parser is a valid
-    /// line continuation, because the exercise layer reports any other.
-    pub(crate) fn skip_trivia(&mut self) {
+    pub(crate) fn skip_whitespace_and_continuations(&mut self) {
         let start = self.pos;
-        self.pos = self.end
-            - self
-                .rest()
-                .trim_start_matches(|c: char| c.is_whitespace() || c == '\\')
-                .len();
+        let rest = self.rest();
+        self.pos = self.end - rest.trim_start_matches(is_whitespace_or_continuation).len();
         if start != self.pos {
-            self.trivia = start..self.pos;
+            self.last_skipped = start..self.pos;
         }
     }
 
-    /// Reads a `(` at the cursor through the `)` that matches it, by the
-    /// rule of [`Nesting`], and returns the text between them. Returns
-    /// `None`, without moving, if the `(` is closed by a `}` or not at all.
     pub(crate) fn parenthesized(&mut self) -> Option<&'a str> {
+        if !self.rest().starts_with('(') {
+            return None;
+        }
         let open = self.pos;
-        let (close, _, _) = Nesting::new(self.text, open, self.end)
+        let close = Nesting::new(self.text, open, self.end)
             .skip(1)
-            .find(|&(_, byte, depth)| depth == 1 && matches!(byte, b')' | b'}'))
-            .filter(|&(_, byte, _)| byte == b')')?;
-        self.pos = close + 1;
-        Some(&self.text[open + 1..close])
+            .find(|nested| nested.depth_before == 1 && matches!(nested.byte, b')' | b'}'))
+            .filter(|nested| nested.byte == b')')?;
+        self.pos = close.at + 1;
+        Some(&self.text[open + 1..close.at])
     }
 
-    /// Reads digits with an optional `.` and fraction digits.
     pub(crate) fn number(&mut self) -> Option<Number<'a>> {
         let rest = self.rest();
         let whole = digits(rest);
@@ -159,7 +150,6 @@ impl<'a> Cursor<'a> {
         Some(number)
     }
 
-    /// Reads a whole number, reporting `missing` if there is no number.
     pub(crate) fn whole(&mut self, missing: impl Into<Expected>) -> Result<u32, SyntaxError> {
         match self.number() {
             Some(number) => number.whole(),
@@ -167,25 +157,22 @@ impl<'a> Cursor<'a> {
         }
     }
 
-    /// Reports the token at the cursor. At the end of the segment, after a
-    /// line continuation, it reports the end of the line at the `\`
-    /// instead, so that the error stays on the line that is missing
-    /// something.
     pub(crate) fn error(&self, expected: impl Into<Expected>) -> SyntaxError {
-        let continued = (self.rest().is_empty() && self.trivia.end == self.pos)
-            .then(|| self.text[self.trivia.clone()].find('\\'))
-            .flatten();
-        match continued {
-            Some(at) => {
-                let start = self.trivia.start + at;
-                SyntaxError {
-                    start,
-                    end: start,
-                    expected: expected.into(),
-                }
-            }
+        match self.continuation_skipped_at_segment_end() {
+            Some(start) => SyntaxError {
+                start,
+                end: start,
+                expected: expected.into(),
+            },
             None => self.error_at(self.pos, expected),
         }
+    }
+
+    fn continuation_skipped_at_segment_end(&self) -> Option<usize> {
+        let at_end = self.rest().is_empty() && self.last_skipped.end == self.pos;
+        let skipped = &self.text[self.last_skipped.clone()];
+        let backslash = at_end.then(|| skipped.find('\\')).flatten();
+        backslash.map(|at| self.last_skipped.start + at)
     }
 
     pub(crate) fn error_at(&self, start: usize, expected: impl Into<Expected>) -> SyntaxError {
@@ -193,11 +180,6 @@ impl<'a> Cursor<'a> {
     }
 }
 
-/// Walks the bytes of `text[start..end]` that are outside script blocks,
-/// giving each one's offset, the byte, and the nesting depth before it. `(`
-/// and `{` share one depth, and a `)` or `}` at depth 0 is ignored. An
-/// unclosed script block ends the walk. The splitter, the section
-/// classifier and the set label parser all nest by this one rule.
 pub(crate) struct Nesting<'a> {
     text: &'a str,
     pos: usize,
@@ -216,8 +198,14 @@ impl<'a> Nesting<'a> {
     }
 }
 
+pub(crate) struct Nested {
+    pub(crate) at: usize,
+    pub(crate) byte: u8,
+    pub(crate) depth_before: usize,
+}
+
 impl Iterator for Nesting<'_> {
-    type Item = (usize, u8, usize);
+    type Item = Nested;
 
     fn next(&mut self) -> Option<Self::Item> {
         let bytes = &self.text.as_bytes()[..self.end];
@@ -227,19 +215,21 @@ impl Iterator for Nesting<'_> {
         }
         let at = self.pos;
         let byte = *bytes.get(at)?;
-        let depth = self.depth;
+        let depth_before = self.depth;
         match byte {
             b'(' | b'{' => self.depth += 1,
-            b')' | b'}' => self.depth = depth.saturating_sub(1),
+            b')' | b'}' => self.depth = depth_before.saturating_sub(1),
             _ => {}
         }
         self.pos += 1;
-        Some((at, byte, depth))
+        Some(Nested {
+            at,
+            byte,
+            depth_before,
+        })
     }
 }
 
-/// Returns the offset just after the first `~}` at or after `body`, the
-/// start of a script block's body, or `None` if the block is never closed.
 pub(crate) fn script_block_end(text: &str, body: usize) -> Option<usize> {
     text[body..].find("~}").map(|at| body + at + 2)
 }
@@ -249,7 +239,6 @@ fn digits(text: &str) -> usize {
         .unwrap_or(text.len())
 }
 
-/// A number as written, before it is checked.
 pub(crate) struct Number<'a> {
     text: &'a str,
     start: usize,
@@ -275,5 +264,21 @@ impl<'a> Number<'a> {
             end: self.end,
             expected: expected.into(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parenthesized_reads_nothing_unless_the_cursor_is_at_a_parenthesis() {
+        let text = "top (set)";
+        let mut c = Cursor::new(text, 0, text.len());
+        assert_eq!(c.parenthesized(), None);
+        assert_eq!(c.pos(), 0);
+        c.advance(4);
+        assert_eq!(c.parenthesized(), Some("set"));
+        assert_eq!(c.pos(), text.len());
     }
 }

@@ -39,8 +39,6 @@ impl fmt::Display for Diagnostic {
     }
 }
 
-/// Turns byte offsets in a source into diagnostics, reading the source once
-/// from start to end. Offsets must not decrease from one call to the next.
 pub(crate) struct Locator<'a> {
     source: &'a str,
     offset: usize,
@@ -58,13 +56,15 @@ impl<'a> Locator<'a> {
         }
     }
 
-    /// Reports `source[start..end]`.
     pub(crate) fn diagnostic(
         &mut self,
         start: usize,
         end: usize,
         expected: Expected,
     ) -> Diagnostic {
+        if start < self.offset {
+            *self = Self::new(self.source);
+        }
         for c in self.source[self.offset..start].chars() {
             if c == '\n' {
                 self.line += 1;
@@ -172,6 +172,21 @@ impl From<NumberExpected> for Expected {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_diagnostic_before_the_previous_one_is_still_located() {
+        let mut locator = Locator::new("Plank\nRow {~\nDip }");
+        let expected = Expected::Line(LineExpected::ScriptBlockClose);
+        let positions = [17, 10, 0, 10].map(|start| {
+            let diagnostic = locator.diagnostic(start, start + 1, expected);
+            (diagnostic.line, diagnostic.column, diagnostic.found)
+        });
+        let expected_positions = [(3, 4, "}"), (2, 4, "{"), (1, 0, "P"), (2, 4, "{")];
+        assert_eq!(
+            positions,
+            expected_positions.map(|(l, c, f)| (l, c, f.to_owned()))
+        );
+    }
 
     #[test]
     fn display_names_position_found_and_expected() {

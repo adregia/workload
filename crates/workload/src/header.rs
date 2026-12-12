@@ -162,7 +162,6 @@ impl WeekRange {
     }
 }
 
-/// Parses `text[..end]` as a header.
 pub(crate) fn parse(text: &str, end: usize) -> Result<Header, SyntaxError> {
     let bracket = text[..end].find('[').unwrap_or(end);
     let (label, names) = match text[..bracket].find(':') {
@@ -228,9 +227,6 @@ fn variant(text: &str, start: usize, end: usize) -> Result<Variant, SyntaxError>
     })
 }
 
-/// Reads `text[start..end]` as a name, without the whitespace around it.
-/// Reports `missing` for an empty name, and `invalid` at a character that a
-/// name cannot hold.
 pub(crate) fn name(
     text: &str,
     start: usize,

@@ -69,7 +69,7 @@ use std::ops::Range;
 use crate::header::{self, Header};
 use crate::property::{self, Property};
 use crate::reuse::{self, Reuse};
-use crate::scan::{Cursor, Nesting, SyntaxError};
+use crate::scan::{Cursor, Nested, Nesting, SyntaxError, is_whitespace_or_continuation};
 use crate::sets::{self, Overrides, SetList};
 use std::fmt;
 
@@ -167,23 +167,21 @@ pub enum SectionKind {
     Invalid,
 }
 
-/// Parses the logical line `text`, returning errors in order.
-///
-/// `unclosed` says that the line ends inside an unclosed script block. Its
-/// last segment then holds the block and is not parsed: it gets no value
-/// and no error, and the block is reported once, by the line layer.
-pub(crate) fn parse(text: &str, unclosed: bool) -> (ExerciseLine, Vec<SyntaxError>) {
+pub(crate) fn parse(
+    text: &str,
+    ends_in_unclosed_script_block: bool,
+) -> (ExerciseLine, Vec<SyntaxError>) {
     let mut errors = Vec::new();
     let segments = split(text);
-    let parsed = segments.len() - usize::from(unclosed);
+    let parsed = segments.len() - usize::from(ends_in_unclosed_script_block);
     let mut segments = segments.into_iter();
     let header_segment = segments.next().unwrap_or_default();
     let header = if parsed == 0 {
         None
     } else {
-        checked(
+        value_or_log_earlier_error(
             &mut errors,
-            continuation(text, &header_segment, true),
+            misplaced_continuation(text, &header_segment, SegmentKind::Header),
             header::parse(text, header_segment.span.end),
         )
     };
@@ -191,9 +189,9 @@ pub(crate) fn parse(text: &str, unclosed: bool) -> (ExerciseLine, Vec<SyntaxErro
         .enumerate()
         .map(|(index, segment)| {
             let kind = if index + 1 < parsed {
-                let continuation = continuation(text, &segment, false);
+                let continuation = misplaced_continuation(text, &segment, SegmentKind::Section);
                 let section = section(text, segment.span.clone());
-                checked(&mut errors, continuation, section)
+                value_or_log_earlier_error(&mut errors, continuation, section)
             } else {
                 None
             };
@@ -211,9 +209,7 @@ pub(crate) fn parse(text: &str, unclosed: bool) -> (ExerciseLine, Vec<SyntaxErro
     (line, errors)
 }
 
-/// Logs the earlier of a segment's continuation error and its parse
-/// error, preferring the continuation error at the same place.
-fn checked<T>(
+fn value_or_log_earlier_error<T>(
     errors: &mut Vec<SyntaxError>,
     continuation: Option<SyntaxError>,
     parsed: Result<T, SyntaxError>,
@@ -228,20 +224,27 @@ fn checked<T>(
     None
 }
 
-/// Reports a misplaced `\`. A segment's first `\` outside script blocks
-/// must follow some section text and be followed only by whitespace up to
-/// the end of the segment. If a `/` ends the segment, a line break must come
-/// before it.
-fn continuation(text: &str, segment: &Segment, header: bool) -> Option<SyntaxError> {
-    let (at, nested) = segment.backslash?;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SegmentKind {
+    Header,
+    Section,
+}
+
+fn misplaced_continuation(text: &str, segment: &Segment, kind: SegmentKind) -> Option<SyntaxError> {
+    let Backslash {
+        at,
+        inside_brackets,
+    } = segment.first_backslash_outside_script_blocks?;
     let after = &text[at + 1..segment.span.end];
     let rest = after.trim_start();
     let ends_line = after[..after.len() - rest.len()].contains('\n');
-    let (start, expected) = if header || text[segment.span.start..at].trim().is_empty() {
+    let no_section_before =
+        kind == SegmentKind::Header || text[segment.span.start..at].trim().is_empty();
+    let (start, expected) = if no_section_before {
         (at, ExerciseExpected::SectionBeforeContinuation)
     } else if !ends_line && !(rest.is_empty() && segment.span.end == text.len()) {
         (at, ExerciseExpected::LineBreakAfterContinuation)
-    } else if nested {
+    } else if inside_brackets {
         (at, ExerciseExpected::ContinuationOutsideBrackets)
     } else if rest.is_empty() {
         return None;
@@ -254,28 +257,40 @@ fn continuation(text: &str, segment: &Segment, header: bool) -> Option<SyntaxErr
     Some(SyntaxError::at(text, start, expected))
 }
 
-/// One part of an exercise line between `/` separators.
 #[derive(Default)]
 struct Segment {
     span: Range<usize>,
-    /// The first `\` outside script blocks, and whether it is inside
-    /// parentheses or braces.
-    backslash: Option<(usize, bool)>,
+    first_backslash_outside_script_blocks: Option<Backslash>,
 }
 
-/// The header's segment, then each section's.
+#[derive(Clone, Copy)]
+struct Backslash {
+    at: usize,
+    inside_brackets: bool,
+}
+
 fn split(text: &str) -> Vec<Segment> {
     let mut segments = Vec::new();
     let mut segment = Segment::default();
-    for (at, byte, depth) in Nesting::new(text, 0, text.len()) {
+    for nested in Nesting::new(text, 0, text.len()) {
+        let Nested {
+            at,
+            byte,
+            depth_before,
+        } = nested;
         match byte {
-            b'\\' if segment.backslash.is_none() => segment.backslash = Some((at, depth > 0)),
-            b'/' if depth == 0 => {
+            b'\\' if segment.first_backslash_outside_script_blocks.is_none() => {
+                segment.first_backslash_outside_script_blocks = Some(Backslash {
+                    at,
+                    inside_brackets: depth_before > 0,
+                });
+            }
+            b'/' if depth_before == 0 => {
                 segment.span.end = at;
                 segments.push(segment);
                 segment = Segment {
                     span: at + 1..at + 1,
-                    backslash: None,
+                    first_backslash_outside_script_blocks: None,
                 };
             }
             _ => {}
@@ -286,24 +301,22 @@ fn split(text: &str) -> Vec<Segment> {
     segments
 }
 
-/// Classifies and parses the section `text[span]`.
 fn section(text: &str, span: Range<usize>) -> Result<SectionKind, SyntaxError> {
     let mut c = Cursor::new(text, span.start, span.end);
-    c.skip_trivia();
+    c.skip_whitespace_and_continuations();
     let rest = c.rest();
     let kind = if rest.is_empty() {
         return Err(c.error(ExerciseExpected::Section));
     } else if rest.starts_with("...") {
         SectionKind::Reuse(reuse::parse(&mut c)?)
-    } else if let Some((key, len)) = property::key(rest) {
-        c.advance(len);
+    } else if let Some(key) = property::key(&mut c) {
         SectionKind::Property(property::parse(key, &mut c)?)
     } else if has_count_and_reps(&text[span]) {
         SectionKind::Sets(sets::parse(&mut c)?)
     } else {
         SectionKind::Overrides(sets::overrides(&mut c)?)
     };
-    c.skip_trivia();
+    c.skip_whitespace_and_continuations();
     if !c.rest().is_empty() {
         return Err(c.error(ExerciseExpected::SectionEnd));
     }
@@ -311,18 +324,15 @@ fn section(text: &str, span: Range<usize>) -> Result<SectionKind, SyntaxError> {
 }
 
 fn has_count_and_reps(section: &str) -> bool {
-    Nesting::new(section, 0, section.len())
-        .any(|(at, byte, depth)| byte == b'x' && depth == 0 && is_between_digits(section, at))
+    Nesting::new(section, 0, section.len()).any(|nested| {
+        nested.byte == b'x' && nested.depth_before == 0 && is_between_digits(section, nested.at)
+    })
 }
 
-/// Whether the `x` at `at` has a digit before and after it, with optional
-/// whitespace and `\` in between, which is what the set list parser skips
-/// there.
 fn is_between_digits(section: &str, at: usize) -> bool {
     let digit = |c: char| c.is_ascii_digit();
-    let trivia = |c: char| c.is_whitespace() || c == '\\';
-    let before = section[..at].trim_end_matches(trivia);
-    let after = section[at + 1..].trim_start_matches(trivia);
+    let before = section[..at].trim_end_matches(is_whitespace_or_continuation);
+    let after = section[at + 1..].trim_start_matches(is_whitespace_or_continuation);
     before.ends_with(digit) && after.starts_with(digit)
 }
 
@@ -333,14 +343,12 @@ pub(crate) mod tests {
         Diagnostic, Expected, HeaderExpected, LineExpected, NumberExpected, SetsExpected, parse,
     };
 
-    /// Parses `source`, which must be one exercise line, with no errors.
     pub(crate) fn exercise(source: &str) -> ExerciseLine {
         let parse = parse(source);
         assert_eq!(parse.errors, [], "{source:?}");
         parse.tree.lines()[0].exercise().unwrap().clone()
     }
 
-    /// Parses `source` and returns its only error.
     pub(crate) fn error(source: &str) -> (usize, usize, String, Expected) {
         let parse = parse(source);
         assert_eq!(parse.errors.len(), 1, "{source:?} gave {:?}", parse.errors);
@@ -733,7 +741,6 @@ pub(crate) mod tests {
         );
     }
 
-    /// The byte offset of a diagnostic's column, which counts UTF-16 units.
     pub(crate) fn byte_at_column(physical: &str, column: usize) -> usize {
         let mut units = 0;
         for (at, c) in physical.char_indices() {
@@ -749,8 +756,6 @@ pub(crate) mod tests {
         physical.len()
     }
 
-    /// Checks `prefix` followed by every string of up to `max_len` letters
-    /// from `alphabet`.
     fn check_all(prefix: &str, alphabet: &[char], max_len: u32) {
         let mut source = String::new();
         for len in 0..=max_len {
@@ -854,7 +859,6 @@ pub(crate) mod tests {
         check_all("R/update: custom(", &alphabet, 5);
     }
 
-    /// Checks that a section prints as text that parses back to it.
     fn check_printed(source: &str, kind: &SectionKind) {
         let printed = match kind {
             SectionKind::Sets(sets) => sets.to_string(),
@@ -873,12 +877,6 @@ pub(crate) mod tests {
         );
     }
 
-    /// Checks one source of the exhaustive tests. The line splits
-    /// losslessly, every error points at its found text, and each invalid
-    /// header or section has exactly one error. For the part that holds an
-    /// unclosed script block, that error is the block's. Every valid
-    /// section prints as text that parses back to it. Without braces, an
-    /// accepted `\` ends its physical line.
     fn check_line(source: &str) {
         let parse = parse(source);
         let mut invalid = 0;
@@ -886,18 +884,9 @@ pub(crate) mod tests {
             let Some(exercise) = line.exercise() else {
                 continue;
             };
-            let text = line.text();
-            let mut joined = text[exercise.header_span()].to_owned();
-            for section in exercise.sections() {
-                joined.push('/');
-                joined.push_str(&text[section.span()]);
-            }
-            assert_eq!(joined, text, "{source:?}");
+            assert_segments_join_back_into_the_line(source, line.text(), exercise);
             if !source.contains('{') && parse.errors.is_empty() {
-                for (at, _) in text.match_indices('\\') {
-                    let physical = text[at + 1..].split('\n').next().unwrap();
-                    assert!(physical.trim().is_empty(), "{source:?}");
-                }
+                assert_each_backslash_ends_its_physical_line(source, line.text());
             }
             invalid += usize::from(exercise.header().is_none());
             for section in exercise.sections() {
@@ -906,7 +895,33 @@ pub(crate) mod tests {
             }
         }
         assert_eq!(parse.errors.len(), invalid, "{source:?}");
-        for error in &parse.errors {
+        assert_each_error_points_at_its_found_text(source, &parse.errors);
+    }
+
+    fn assert_segments_join_back_into_the_line(source: &str, text: &str, exercise: &ExerciseLine) {
+        let mut joined = text[exercise.header_span()].to_owned();
+        for section in exercise.sections() {
+            joined.push('/');
+            joined.push_str(&text[section.span()]);
+        }
+        assert_eq!(joined, text, "{source:?}");
+    }
+
+    fn assert_each_backslash_ends_its_physical_line(source: &str, text: &str) {
+        for (at, _) in text.match_indices('\\') {
+            let physical = text[at + 1..].split('\n').next().unwrap();
+            assert!(physical.trim().is_empty(), "{source:?}");
+        }
+    }
+
+    pub(crate) fn assert_errors_are_in_source_order(source: &str, errors: &[Diagnostic]) {
+        let positions: Vec<_> = errors.iter().map(|e| (e.line, e.column)).collect();
+        assert!(positions.is_sorted(), "{source:?}");
+    }
+
+    fn assert_each_error_points_at_its_found_text(source: &str, errors: &[Diagnostic]) {
+        assert_errors_are_in_source_order(source, errors);
+        for error in errors {
             let physical = source.split('\n').nth(error.line - 1).unwrap();
             let at = byte_at_column(physical, error.column);
             assert!(physical[at..].starts_with(&error.found), "{source:?}");

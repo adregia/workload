@@ -331,19 +331,13 @@ mod tests {
         assert_lines_and_errors(source, expected, &[]);
     }
 
-    /// Checks the lines and every diagnostic, as `(line, column, expected)`.
     fn assert_lines_and_errors(
         source: &str,
         expected: &[(LineKind, &str, LineEnding)],
-        errors: &[(usize, usize, Expected)],
+        errors: &[Diagnostic],
     ) {
         let parse = parse(source);
-        let actual_errors: Vec<_> = parse
-            .errors
-            .iter()
-            .map(|error| (error.line, error.column, error.expected))
-            .collect();
-        assert_eq!(actual_errors, errors, "{source:?}");
+        assert_eq!(parse.errors, errors, "{source:?}");
         let actual: Vec<_> = parse
             .tree
             .lines()
@@ -549,8 +543,18 @@ mod tests {
                 (Exercise, "x#", Lf),
             ],
             &[
-                (6, 0, Expected::Header(HeaderExpected::ExerciseName)),
-                (7, 1, Expected::Header(HeaderExpected::NameText)),
+                Diagnostic {
+                    line: 6,
+                    column: 0,
+                    found: "/".to_owned(),
+                    expected: Expected::Header(HeaderExpected::ExerciseName),
+                },
+                Diagnostic {
+                    line: 7,
+                    column: 1,
+                    found: "#".to_owned(),
+                    expected: Expected::Header(HeaderExpected::NameText),
+                },
             ],
         );
     }
@@ -608,11 +612,12 @@ mod tests {
                 (Exercise, "Lunge / update: custom() {~\n// c\n~}", Lf),
                 (Week, "# Peak", Eof),
             ],
-            &[(
-                2,
-                0,
-                Expected::Exercise(ExerciseExpected::SectionAfterContinuation),
-            )],
+            &[Diagnostic {
+                line: 2,
+                column: 0,
+                found: "#".to_owned(),
+                expected: Expected::Exercise(ExerciseExpected::SectionAfterContinuation),
+            }],
         );
     }
 
@@ -688,8 +693,6 @@ mod tests {
             .filter(|description| description.content() == &DescriptionContent::Invalid)
             .count();
         assert_eq!(parse.errors.len(), invalid, "{source:?}");
-        let positions: Vec<_> = parse.errors.iter().map(|e| (e.line, e.column)).collect();
-        assert!(positions.is_sorted(), "{source:?}");
     }
 
     fn check_lossless(source: &str) {
@@ -721,6 +724,7 @@ mod tests {
             assert!(physical[at..].starts_with("{~"), "{source:?}");
         }
         check_annotations(source, lines);
+        crate::exercise::tests::assert_errors_are_in_source_order(source, &parse.errors);
     }
 
     fn check_annotations(source: &str, lines: &[Line]) {

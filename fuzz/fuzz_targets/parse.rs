@@ -1,7 +1,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use workload::{Description, DescriptionContent, Line, Parse, SectionKind};
+use workload::{Description, DescriptionContent, ExerciseLine, Line, Parse, SectionKind};
 
 fuzz_target!(|data: &[u8]| {
     let Ok(text) = std::str::from_utf8(data) else {
@@ -9,39 +9,40 @@ fuzz_target!(|data: &[u8]| {
     };
     let parse = workload::parse(text);
     assert_eq!(parse.tree.to_string(), text);
-    let invalid = check_exercise_lines(&parse) + invalid_descriptions(&parse);
+    let invalid = invalid_headers_and_sections(&parse) + invalid_descriptions(&parse);
     assert_eq!(parse.errors.len(), invalid, "{text:?}");
+    check_exercise_lines_join_and_print_back(&parse);
     check_description_reuses_print_back(&parse);
     check_positions(text, &parse);
 });
 
-/// Checks that each exercise line's segments join back into its text, and
-/// that each valid section prints as text that parses back to it. Returns
-/// the number of invalid segments: headers and sections with an error or an
-/// unclosed script block.
-fn check_exercise_lines(parse: &Parse) -> usize {
-    let mut invalid = 0;
-    for line in parse.tree.lines() {
-        let Some(exercise) = line.exercise() else {
-            continue;
-        };
-        let text = line.text();
+fn exercise_lines(parse: &Parse) -> impl Iterator<Item = (&str, &ExerciseLine)> {
+    let lines = parse.tree.lines().iter();
+    lines.filter_map(|line| Some((line.text(), line.exercise()?)))
+}
+
+fn invalid_headers_and_sections(parse: &Parse) -> usize {
+    exercise_lines(parse)
+        .map(|(_, exercise)| {
+            let sections = exercise.sections().iter();
+            let invalid = sections.filter(|section| section.kind() == &SectionKind::Invalid);
+            usize::from(exercise.header().is_none()) + invalid.count()
+        })
+        .sum()
+}
+
+fn check_exercise_lines_join_and_print_back(parse: &Parse) {
+    for (text, exercise) in exercise_lines(parse) {
         let mut joined = text[exercise.header_span()].to_owned();
         for section in exercise.sections() {
             joined.push('/');
             joined.push_str(&text[section.span()]);
-        }
-        assert_eq!(joined, text);
-        invalid += usize::from(exercise.header().is_none());
-        for section in exercise.sections() {
-            invalid += usize::from(section.kind() == &SectionKind::Invalid);
             check_printed(section.kind());
         }
+        assert_eq!(joined, text);
     }
-    invalid
 }
 
-/// Checks that a valid section prints as text that parses back to it.
 fn check_printed(kind: &SectionKind) {
     let printed = match kind {
         SectionKind::Sets(sets) => sets.to_string(),
@@ -88,26 +89,27 @@ fn check_description_reuses_print_back(parse: &Parse) {
     }
 }
 
-/// Checks that each diagnostic's line and column (which counts UTF-16
-/// units) match where a character starts, and that its found text is there.
 fn check_positions(text: &str, parse: &Parse) {
+    let positions: Vec<_> = parse.errors.iter().map(|e| (e.line, e.column)).collect();
+    assert!(positions.is_sorted(), "{text:?}");
     for error in &parse.errors {
         let physical = text
             .split('\n')
             .nth(error.line - 1)
             .expect("the diagnostic's line exists");
-        let mut units = 0;
-        let mut at = physical.len();
-        for (offset, c) in physical.char_indices() {
-            if units == error.column {
-                at = offset;
-                break;
-            }
-            units += c.len_utf16();
-        }
-        if at == physical.len() {
-            assert_eq!(units, error.column, "{text:?}");
-        }
+        let at = byte_offset_of_utf16_column(physical, error.column)
+            .unwrap_or_else(|| panic!("no character starts at the column in {text:?}"));
         assert!(physical[at..].starts_with(&error.found), "{text:?}");
     }
+}
+
+fn byte_offset_of_utf16_column(line: &str, column: usize) -> Option<usize> {
+    let mut units = 0;
+    for (offset, c) in line.char_indices() {
+        if units == column {
+            return Some(offset);
+        }
+        units += c.len_utf16();
+    }
+    (units == column).then_some(line.len())
 }

@@ -451,14 +451,12 @@ fn plus(on: bool) -> &'static str {
     if on { "+" } else { "" }
 }
 
-/// Parses a set list at the cursor, which may start with `!`.
 pub(crate) fn parse(c: &mut Cursor<'_>) -> Result<SetList, SyntaxError> {
     let current = c.eat("!");
     let groups = groups(c, Place::SetList)?;
     Ok(SetList { current, groups })
 }
 
-/// Parses a warmup set list at the cursor.
 pub(crate) fn warmup(c: &mut Cursor<'_>) -> Result<SetList, SyntaxError> {
     let groups = groups(c, Place::Warmup)?;
     Ok(SetList {
@@ -467,22 +465,23 @@ pub(crate) fn warmup(c: &mut Cursor<'_>) -> Result<SetList, SyntaxError> {
     })
 }
 
-/// Parses section-wide values at the cursor, which is not at the end of
-/// the section, up to that end.
 pub(crate) fn overrides(c: &mut Cursor<'_>) -> Result<Overrides, SyntaxError> {
     let mut modifiers = Vec::new();
     loop {
-        c.skip_trivia();
+        c.skip_whitespace_and_continuations();
         let modifier = match c.number() {
             Some(number) => match measured(c, &number)? {
                 Some(modifier) => modifier,
                 None => {
-                    c.skip_trivia();
+                    c.skip_whitespace_and_continuations();
                     return Err(c.error(SetsExpected::Unit));
                 }
             },
             None => match unmeasured(c, Place::SectionWide)? {
                 Some(modifier) => modifier,
+                None if modifiers.is_empty() => {
+                    return Err(c.error(SetsExpected::SectionWideValue));
+                }
                 None => return Ok(Overrides { modifiers }),
             },
         };
@@ -490,23 +489,18 @@ pub(crate) fn overrides(c: &mut Cursor<'_>) -> Result<Overrides, SyntaxError> {
     }
 }
 
-/// Reads `lb`, `kg` or `%`.
 pub(crate) fn load_unit(c: &mut Cursor<'_>) -> Option<LoadUnit> {
     LoadUnit::ALL.into_iter().find(|unit| c.eat(unit.as_str()))
 }
 
-/// Where set items are read, which decides what they may be.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Place {
     SetList,
-    /// Has no RPE.
     Warmup,
-    /// Has no count `x` reps, and no `,` between groups.
     SectionWide,
 }
 
 impl Place {
-    /// What is expected instead of something that isn't an item here.
     fn expected(self) -> SetsExpected {
         match self {
             Self::SetList => SetsExpected::SetItem,
@@ -528,7 +522,7 @@ fn group(c: &mut Cursor<'_>, place: Place) -> Result<SetGroup, SyntaxError> {
     let mut sets = Vec::new();
     let mut modifiers = Vec::new();
     loop {
-        c.skip_trivia();
+        c.skip_whitespace_and_continuations();
         let start = c.pos();
         let modifier = match c.number() {
             Some(number) => match measured(c, &number)? {
@@ -561,21 +555,19 @@ fn group(c: &mut Cursor<'_>, place: Place) -> Result<SetGroup, SyntaxError> {
     })
 }
 
-/// Reads a modifier that doesn't start with a number. Gives `None` at the
-/// end of the section, and at a `,` where set groups are read.
 fn unmeasured(c: &mut Cursor<'_>, place: Place) -> Result<Option<Modifier>, SyntaxError> {
     let modifier = if place != Place::Warmup && c.eat("@") {
-        c.skip_trivia();
+        c.skip_whitespace_and_continuations();
         let Some(value) = c.number() else {
             return Err(c.error(SetsExpected::RpeValue));
         };
-        c.skip_trivia();
+        c.skip_whitespace_and_continuations();
         Modifier::Rpe(Rpe {
             value: Decimal::new(value.as_str()),
             log: c.eat("+"),
         })
     } else if c.eat("?") {
-        c.skip_trivia();
+        c.skip_whitespace_and_continuations();
         if !c.eat("+") {
             return Err(c.error(SetsExpected::AskLoad));
         }
@@ -596,8 +588,6 @@ fn unmeasured(c: &mut Cursor<'_>, place: Place) -> Result<Option<Modifier>, Synt
     Ok(Some(modifier))
 }
 
-/// Reads what follows `number` when it is a unit: a load or a time. Gives
-/// `None`, without moving, if no unit follows.
 fn measured(c: &mut Cursor<'_>, number: &Number<'_>) -> Result<Option<Modifier>, SyntaxError> {
     let Some(unit) = load_unit(c) else {
         return if c.eat("s") {
@@ -606,7 +596,7 @@ fn measured(c: &mut Cursor<'_>, number: &Number<'_>) -> Result<Option<Modifier>,
             Ok(None)
         };
     };
-    c.skip_trivia();
+    c.skip_whitespace_and_continuations();
     Ok(Some(Modifier::Load(Load {
         amount: Decimal::new(number.as_str()),
         unit,
@@ -614,31 +604,30 @@ fn measured(c: &mut Cursor<'_>, number: &Number<'_>) -> Result<Option<Modifier>,
     })))
 }
 
-/// Reads `x` and the reps after the count `count`.
 fn counted(c: &mut Cursor<'_>, count: &Number<'_>) -> Result<(u32, Reps), SyntaxError> {
-    c.skip_trivia();
+    c.skip_whitespace_and_continuations();
     if !c.eat("x") {
         return Err(c.error(SetsExpected::CountOrUnit));
     }
     let count = count.whole()?;
-    c.skip_trivia();
+    c.skip_whitespace_and_continuations();
     let min = c.whole(NumberExpected::WholeNumber)?;
-    c.skip_trivia();
+    c.skip_whitespace_and_continuations();
     let max = if c.eat("-") {
-        c.skip_trivia();
+        c.skip_whitespace_and_continuations();
         Some(c.whole(NumberExpected::WholeNumber)?)
     } else {
         None
     };
-    c.skip_trivia();
+    c.skip_whitespace_and_continuations();
     let amrap = c.eat("+");
     Ok((count, Reps { min, max, amrap }))
 }
 
 fn timer(c: &mut Cursor<'_>, seconds: u32) -> Result<Modifier, SyntaxError> {
-    c.skip_trivia();
+    c.skip_whitespace_and_continuations();
     let count_up = c.eat("+");
-    c.skip_trivia();
+    c.skip_whitespace_and_continuations();
     if !c.eat("|") {
         return if count_up {
             Err(c.error(SetsExpected::RestAfterCountUp))
@@ -646,7 +635,7 @@ fn timer(c: &mut Cursor<'_>, seconds: u32) -> Result<Modifier, SyntaxError> {
             Ok(Modifier::Rest(seconds))
         };
     }
-    c.skip_trivia();
+    c.skip_whitespace_and_continuations();
     let rest = if c.eat("?") {
         None
     } else {
@@ -654,7 +643,7 @@ fn timer(c: &mut Cursor<'_>, seconds: u32) -> Result<Modifier, SyntaxError> {
             return Err(c.error(SetsExpected::TimerRest));
         };
         if !c.eat("s") {
-            c.skip_trivia();
+            c.skip_whitespace_and_continuations();
             return Err(c.error(SetsExpected::Seconds));
         }
         Some(rest.whole()?)
@@ -671,6 +660,14 @@ mod tests {
     use super::*;
     use crate::exercise::tests::{error, exercise};
     use crate::{Expected, SectionKind};
+
+    #[test]
+    fn section_wide_values_are_never_empty() {
+        let mut c = Cursor::new(" ", 0, 1);
+        let error = super::overrides(&mut c).unwrap_err();
+        let expected = Expected::Sets(SetsExpected::SectionWideValue);
+        assert_eq!((error.start, error.expected), (1, expected));
+    }
 
     fn set_lists(source: &str) -> Vec<SetList> {
         exercise(source)
