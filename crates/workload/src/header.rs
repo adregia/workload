@@ -28,6 +28,7 @@
 //!   A number above 4294967295 is an error. (Our own choice.)
 //!   **(pending)** What upstream does with very large numbers.
 
+use crate::diagnostic::Expected;
 use crate::scan::{Cursor, NumberExpected, SyntaxError};
 use std::fmt;
 
@@ -166,7 +167,13 @@ pub(crate) fn parse(text: &str, end: usize) -> Result<Header, SyntaxError> {
     let bracket = text[..end].find('[').unwrap_or(end);
     let (label, names) = match text[..bracket].find(':') {
         Some(colon) => (
-            Some(name(text, 0, colon, HeaderExpected::Label)?),
+            Some(name(
+                text,
+                0,
+                colon,
+                HeaderExpected::Label,
+                HeaderExpected::NameText,
+            )?),
             colon + 1,
         ),
         None => (None, 0),
@@ -181,7 +188,13 @@ pub(crate) fn parse(text: &str, end: usize) -> Result<Header, SyntaxError> {
         start += piece.len() + 1;
     }
     let equipment = if comma < bracket {
-        Some(name(text, comma + 1, bracket, HeaderExpected::Equipment)?)
+        Some(name(
+            text,
+            comma + 1,
+            bracket,
+            HeaderExpected::Equipment,
+            HeaderExpected::NameText,
+        )?)
     } else {
         None
     };
@@ -204,20 +217,30 @@ fn variant(text: &str, start: usize, end: usize) -> Result<Variant, SyntaxError>
     let current = raw[indent..].starts_with('!');
     let from = start + indent + usize::from(current);
     Ok(Variant {
-        name: name(text, from, end, HeaderExpected::ExerciseName)?,
+        name: name(
+            text,
+            from,
+            end,
+            HeaderExpected::ExerciseName,
+            HeaderExpected::NameText,
+        )?,
         current,
     })
 }
 
-fn name(
+/// Reads `text[start..end]` as a name, without the whitespace around it.
+/// Reports `missing` for an empty name, and `invalid` at a character that a
+/// name cannot hold.
+pub(crate) fn name(
     text: &str,
     start: usize,
     end: usize,
-    missing: HeaderExpected,
+    missing: impl Into<Expected>,
+    invalid: impl Into<Expected>,
 ) -> Result<String, SyntaxError> {
     let raw = &text[start..end];
     if let Some(at) = raw.find(['/', '{', '}', '(', ')', '#', '[', ']', '|', '!', ':']) {
-        return Err(SyntaxError::at(text, start + at, HeaderExpected::NameText));
+        return Err(SyntaxError::at(text, start + at, invalid));
     }
     let name = raw.trim();
     if name.is_empty() {

@@ -1,4 +1,4 @@
-//! Parses a set list section: set groups separated by `,`.
+//! Parses set lists, warmup set lists and section-wide values.
 //!
 //! # Rules
 //!
@@ -49,6 +49,33 @@
 //! - A line continuation is whitespace. The exercise layer reports every
 //!   misplaced `\`. An error at the end of a continued section is reported
 //!   at its `\`, as the end of that line. (Our own choice.)
+//! - **(doc)** Section-wide values are a rest time, a weight, a percentage
+//!   or an RPE for every set of the line, written as in a set group.
+//!   **(observed)** They override the values in set groups, and a later
+//!   section overrides an earlier one. They are kept in order, and applying
+//!   them is left to the resolver.
+//!   **(pending)** Open question 9: whether `?+` and `auto` may be
+//!   section-wide values. Until then they, set timers and set labels are
+//!   accepted like in a set group, and checked later.
+//!   **(pending)** Whether a `!` or a `,` may come among them. Until then
+//!   each is an error where it is written.
+//!   A number among them needs a unit, so a number with no `lb`, `kg`, `%`
+//!   or `s` is an error after the number. (Our own choice.)
+//! - **(doc)** A warmup set list is written like a set list, without RPE.
+//!   Its sets may hold a weight, a percentage and a rest time. An `@` in it
+//!   is an error at the `@`. (Our own choice for the error.)
+//!   **(pending)** Whether a warmup set may hold anything else a set group
+//!   may: a rep range, an as-many-as-possible `+`, a `+` after its weight,
+//!   `?+`, a set timer, `auto`, a label, or a second count `x` reps. Until
+//!   then each is accepted.
+//!   **(pending)** Whether a `!` may start it. Until then it is an error at
+//!   the `!`.
+//! - **(doc)** A `%` is a percentage. What it is a percentage of depends on
+//!   where it is written: 1RM in a set group or section-wide values, and
+//!   the weight of the first working set in a warmup. That is left to the
+//!   resolver.
+//! - Set lists and modifiers print as text that parses back to an equal
+//!   value. (Our own choice.)
 
 use crate::scan::{Cursor, Number, NumberExpected, SyntaxError};
 use std::fmt;
@@ -77,6 +104,12 @@ pub enum SetsExpected {
     TimerRest,
     /// An `s` after a number of seconds.
     Seconds,
+    /// Something that belongs in a warmup set group, which has no RPE.
+    WarmupItem,
+    /// A value for every set of the line, which has no count `x` reps.
+    SectionWideValue,
+    /// A unit after a number among section-wide values.
+    Unit,
 }
 
 impl fmt::Display for SetsExpected {
@@ -92,6 +125,9 @@ impl fmt::Display for SetsExpected {
             Self::RestAfterCountUp => "`|` and a rest time after the count-up `+`",
             Self::TimerRest => "a rest time or `?` after `|`",
             Self::Seconds => "`s` after the number of seconds",
+            Self::WarmupItem => "count `x` reps, a weight, a time, `auto` or a set label",
+            Self::SectionWideValue => "a weight, `@` RPE, a time, `auto` or a set label",
+            Self::Unit => "`lb`, `kg`, `%` or `s` after the number",
         })
     }
 }
@@ -112,6 +148,34 @@ impl SetList {
     /// The set groups, in order. Never empty.
     pub fn groups(&self) -> &[SetGroup] {
         &self.groups
+    }
+}
+
+impl fmt::Display for SetList {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let current = if self.current { "!" } else { "" };
+        let groups: Vec<_> = self.groups.iter().map(SetGroup::to_string).collect();
+        write!(f, "{current}{}", groups.join(", "))
+    }
+}
+
+/// Section-wide values: modifiers for every set of the line. Never empty.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Overrides {
+    modifiers: Vec<Modifier>,
+}
+
+impl Overrides {
+    /// The values, in the order written.
+    pub fn modifiers(&self) -> &[Modifier] {
+        &self.modifiers
+    }
+}
+
+impl fmt::Display for Overrides {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let modifiers: Vec<_> = self.modifiers.iter().map(Modifier::to_string).collect();
+        f.write_str(&modifiers.join(" "))
     }
 }
 
@@ -148,6 +212,21 @@ impl SetGroup {
     }
 }
 
+/// Prints the count and reps first, then the modifiers in order.
+impl fmt::Display for SetGroup {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let second = self
+            .second
+            .map_or(String::new(), |(count, reps)| format!(" {count}x{reps}"));
+        let modifiers: String = self
+            .modifiers
+            .iter()
+            .map(|modifier| format!(" {modifier}"))
+            .collect();
+        write!(f, "{}x{}{second}{modifiers}", self.count, self.reps)
+    }
+}
+
 /// The reps of each set in a group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Reps {
@@ -173,6 +252,13 @@ impl Reps {
     }
 }
 
+impl fmt::Display for Reps {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let max = self.max.map_or(String::new(), |max| format!("-{max}"));
+        write!(f, "{}{max}{}", self.min, plus(self.amrap))
+    }
+}
+
 /// A value that applies to every set in a group.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -193,7 +279,21 @@ pub enum Modifier {
     Label(String),
 }
 
-/// A weight or a percentage of 1RM.
+impl fmt::Display for Modifier {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Load(load) => load.fmt(f),
+            Self::AskLoad => f.write_str("?+"),
+            Self::Rpe(rpe) => rpe.fmt(f),
+            Self::Rest(seconds) => write!(f, "{seconds}s"),
+            Self::Timer(timer) => timer.fmt(f),
+            Self::Auto => f.write_str("auto"),
+            Self::Label(label) => write!(f, "({label})"),
+        }
+    }
+}
+
+/// A weight or a percentage.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Load {
     amount: Decimal,
@@ -218,6 +318,12 @@ impl Load {
     }
 }
 
+impl fmt::Display for Load {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}{}{}", self.amount, self.unit, plus(self.ask))
+    }
+}
+
 /// What a load is measured in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoadUnit {
@@ -225,8 +331,28 @@ pub enum LoadUnit {
     Pounds,
     /// `kg`.
     Kilograms,
-    /// `%` of 1RM.
-    PercentOfMax,
+    /// `%`. What it is a percentage of depends on where it is written:
+    /// 1RM in a set group, the weight of the first working set in a
+    /// warmup, and the current weight in an increase or decrease.
+    Percent,
+}
+
+impl LoadUnit {
+    const ALL: [Self; 3] = [Self::Pounds, Self::Kilograms, Self::Percent];
+
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Pounds => "lb",
+            Self::Kilograms => "kg",
+            Self::Percent => "%",
+        }
+    }
+}
+
+impl fmt::Display for LoadUnit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
 }
 
 /// A rate of perceived exertion.
@@ -245,6 +371,12 @@ impl Rpe {
     /// Whether `+` asks to log the RPE reached.
     pub fn logs(&self) -> bool {
         self.log
+    }
+}
+
+impl fmt::Display for Rpe {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "@{}{}", self.value, plus(self.log))
     }
 }
 
@@ -273,13 +405,29 @@ impl Timer {
     }
 }
 
-/// A decimal number as written, such as `72.5`.
+impl fmt::Display for Timer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let rest = self
+            .rest
+            .map_or_else(|| "?".to_owned(), |rest| format!("{rest}s"));
+        write!(f, "{}s{}|{rest}", self.seconds, plus(self.count_up))
+    }
+}
+
+/// A decimal number as written, such as `72.5` or `-2.5`. Only a property
+/// value may be negative.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Decimal {
     text: String,
 }
 
 impl Decimal {
+    pub(crate) fn new(text: &str) -> Self {
+        Self {
+            text: text.to_owned(),
+        }
+    }
+
     /// The number as written.
     pub fn as_str(&self) -> &str {
         &self.text
@@ -289,41 +437,117 @@ impl Decimal {
     pub fn to_f64(&self) -> f64 {
         self.text
             .parse()
-            .expect("a decimal is digits with an optional fraction")
+            .expect("a decimal is an optional `-`, digits and an optional fraction")
     }
 }
 
-/// Parses `text[start..end]` as a set list.
-pub(crate) fn parse(text: &str, start: usize, end: usize) -> Result<SetList, SyntaxError> {
-    let mut c = Cursor::new(text, start, end);
-    c.skip_trivia();
-    let current = c.eat("!");
-    let mut groups = vec![group(&mut c)?];
-    while c.eat(",") {
-        groups.push(group(&mut c)?);
+impl fmt::Display for Decimal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.text)
     }
+}
+
+fn plus(on: bool) -> &'static str {
+    if on { "+" } else { "" }
+}
+
+/// Parses a set list at the cursor, which may start with `!`.
+pub(crate) fn parse(c: &mut Cursor<'_>) -> Result<SetList, SyntaxError> {
+    let current = c.eat("!");
+    let groups = groups(c, Place::SetList)?;
     Ok(SetList { current, groups })
 }
 
-enum Item {
-    Sets(u32, Reps),
-    Modifier(Modifier),
+/// Parses a warmup set list at the cursor.
+pub(crate) fn warmup(c: &mut Cursor<'_>) -> Result<SetList, SyntaxError> {
+    let groups = groups(c, Place::Warmup)?;
+    Ok(SetList {
+        current: false,
+        groups,
+    })
 }
 
-fn group(c: &mut Cursor<'_>) -> Result<SetGroup, SyntaxError> {
+/// Parses section-wide values at the cursor, which is not at the end of
+/// the section, up to that end.
+pub(crate) fn overrides(c: &mut Cursor<'_>) -> Result<Overrides, SyntaxError> {
+    let mut modifiers = Vec::new();
+    loop {
+        c.skip_trivia();
+        let modifier = match c.number() {
+            Some(number) => match measured(c, &number)? {
+                Some(modifier) => modifier,
+                None => {
+                    c.skip_trivia();
+                    return Err(c.error(SetsExpected::Unit));
+                }
+            },
+            None => match unmeasured(c, Place::SectionWide)? {
+                Some(modifier) => modifier,
+                None => return Ok(Overrides { modifiers }),
+            },
+        };
+        modifiers.push(modifier);
+    }
+}
+
+/// Reads `lb`, `kg` or `%`.
+pub(crate) fn load_unit(c: &mut Cursor<'_>) -> Option<LoadUnit> {
+    LoadUnit::ALL.into_iter().find(|unit| c.eat(unit.as_str()))
+}
+
+/// Where set items are read, which decides what they may be.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    SetList,
+    /// Has no RPE.
+    Warmup,
+    /// Has no count `x` reps, and no `,` between groups.
+    SectionWide,
+}
+
+impl Place {
+    /// What is expected instead of something that isn't an item here.
+    fn expected(self) -> SetsExpected {
+        match self {
+            Self::SetList => SetsExpected::SetItem,
+            Self::Warmup => SetsExpected::WarmupItem,
+            Self::SectionWide => SetsExpected::SectionWideValue,
+        }
+    }
+}
+
+fn groups(c: &mut Cursor<'_>, place: Place) -> Result<Vec<SetGroup>, SyntaxError> {
+    let mut groups = vec![group(c, place)?];
+    while c.eat(",") {
+        groups.push(group(c, place)?);
+    }
+    Ok(groups)
+}
+
+fn group(c: &mut Cursor<'_>, place: Place) -> Result<SetGroup, SyntaxError> {
     let mut sets = Vec::new();
     let mut modifiers = Vec::new();
     loop {
         c.skip_trivia();
         let start = c.pos();
-        match item(c)? {
-            None => break,
-            Some(Item::Modifier(modifier)) => modifiers.push(modifier),
-            Some(Item::Sets(..)) if sets.len() == 2 => {
-                return Err(c.error_at(start, SetsExpected::NextSetGroup));
-            }
-            Some(Item::Sets(count, reps)) => sets.push((count, reps)),
-        }
+        let modifier = match c.number() {
+            Some(number) => match measured(c, &number)? {
+                Some(modifier) => modifier,
+                None => {
+                    let counted = counted(c, &number)?;
+                    if sets.len() == 2 {
+                        return Err(c.error_at(start, SetsExpected::NextSetGroup));
+                    }
+                    sets.push(counted);
+                    continue;
+                }
+            },
+            None => match unmeasured(c, place)? {
+                Some(modifier) => modifier,
+                None => break,
+            },
+        };
+        modifiers.push(modifier);
     }
     let mut sets = sets.into_iter();
     let Some((count, reps)) = sets.next() else {
@@ -337,18 +561,17 @@ fn group(c: &mut Cursor<'_>) -> Result<SetGroup, SyntaxError> {
     })
 }
 
-fn item(c: &mut Cursor<'_>) -> Result<Option<Item>, SyntaxError> {
-    if let Some(number) = c.number() {
-        return after_number(c, &number).map(Some);
-    }
-    let modifier = if c.eat("@") {
+/// Reads a modifier that doesn't start with a number. Gives `None` at the
+/// end of the section, and at a `,` where set groups are read.
+fn unmeasured(c: &mut Cursor<'_>, place: Place) -> Result<Option<Modifier>, SyntaxError> {
+    let modifier = if place != Place::Warmup && c.eat("@") {
         c.skip_trivia();
         let Some(value) = c.number() else {
             return Err(c.error(SetsExpected::RpeValue));
         };
         c.skip_trivia();
         Modifier::Rpe(Rpe {
-            value: decimal(&value),
+            value: Decimal::new(value.as_str()),
             log: c.eat("+"),
         })
     } else if c.eat("?") {
@@ -365,35 +588,34 @@ fn item(c: &mut Cursor<'_>) -> Result<Option<Item>, SyntaxError> {
     } else if c.rest().starts_with("auto") && !c.rest()[4..].starts_with(char::is_alphabetic) {
         c.advance(4);
         Modifier::Auto
-    } else if matches!(c.peek(), None | Some(',')) {
+    } else if c.peek().is_none() || place != Place::SectionWide && c.peek() == Some(',') {
         return Ok(None);
     } else {
-        return Err(c.error(SetsExpected::SetItem));
+        return Err(c.error(place.expected()));
     };
-    Ok(Some(Item::Modifier(modifier)))
+    Ok(Some(modifier))
 }
 
-fn after_number(c: &mut Cursor<'_>, number: &Number<'_>) -> Result<Item, SyntaxError> {
-    let unit = if c.eat("lb") {
-        LoadUnit::Pounds
-    } else if c.eat("kg") {
-        LoadUnit::Kilograms
-    } else if c.eat("%") {
-        LoadUnit::PercentOfMax
-    } else if c.eat("s") {
-        return timer(c, number.whole()?).map(Item::Modifier);
-    } else {
-        return sets(c, number);
+/// Reads what follows `number` when it is a unit: a load or a time. Gives
+/// `None`, without moving, if no unit follows.
+fn measured(c: &mut Cursor<'_>, number: &Number<'_>) -> Result<Option<Modifier>, SyntaxError> {
+    let Some(unit) = load_unit(c) else {
+        return if c.eat("s") {
+            timer(c, number.whole()?).map(Some)
+        } else {
+            Ok(None)
+        };
     };
     c.skip_trivia();
-    Ok(Item::Modifier(Modifier::Load(Load {
-        amount: decimal(number),
+    Ok(Some(Modifier::Load(Load {
+        amount: Decimal::new(number.as_str()),
         unit,
         ask: c.eat("+"),
     })))
 }
 
-fn sets(c: &mut Cursor<'_>, count: &Number<'_>) -> Result<Item, SyntaxError> {
+/// Reads `x` and the reps after the count `count`.
+fn counted(c: &mut Cursor<'_>, count: &Number<'_>) -> Result<(u32, Reps), SyntaxError> {
     c.skip_trivia();
     if !c.eat("x") {
         return Err(c.error(SetsExpected::CountOrUnit));
@@ -410,7 +632,7 @@ fn sets(c: &mut Cursor<'_>, count: &Number<'_>) -> Result<Item, SyntaxError> {
     };
     c.skip_trivia();
     let amrap = c.eat("+");
-    Ok(Item::Sets(count, Reps { min, max, amrap }))
+    Ok((count, Reps { min, max, amrap }))
 }
 
 fn timer(c: &mut Cursor<'_>, seconds: u32) -> Result<Modifier, SyntaxError> {
@@ -444,12 +666,6 @@ fn timer(c: &mut Cursor<'_>, seconds: u32) -> Result<Modifier, SyntaxError> {
     }))
 }
 
-fn decimal(number: &Number<'_>) -> Decimal {
-    Decimal {
-        text: number.as_str().to_owned(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -465,6 +681,24 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    fn overrides(source: &str) -> Vec<Overrides> {
+        exercise(source)
+            .sections()
+            .iter()
+            .filter_map(|section| match section.kind() {
+                SectionKind::Overrides(overrides) => Some(overrides.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn rpe(value: &str, log: bool) -> Modifier {
+        Modifier::Rpe(Rpe {
+            value: Decimal::new(value),
+            log,
+        })
     }
 
     fn groups(source: &str) -> Vec<SetGroup> {
@@ -530,7 +764,7 @@ mod tests {
                     log: true
                 }),
                 load("110", LoadUnit::Pounds, true),
-                load("85.5", LoadUnit::PercentOfMax, false),
+                load("85.5", LoadUnit::Percent, false),
                 Modifier::AskLoad,
                 Modifier::Auto,
                 Modifier::Label("top set".to_owned()),
@@ -889,6 +1123,96 @@ mod tests {
                 (1, column, found.to_owned(), expected),
                 "{source}"
             );
+        }
+    }
+
+    #[test]
+    fn section_wide_values_are_kept_in_order() {
+        let found = overrides("Drag / 3x8 / 90s 60kg @8 / @9");
+        assert_eq!(
+            found[0].modifiers(),
+            [
+                Modifier::Rest(90),
+                load("60", LoadUnit::Kilograms, false),
+                rpe("8", false),
+            ]
+        );
+        assert_eq!(found[1].modifiers(), [rpe("9", false)]);
+    }
+
+    #[test]
+    fn section_wide_values_accept_every_modifier_of_a_set_group() {
+        assert_eq!(
+            overrides("Drag / 3x8 / ?+ auto 30s+|? (top) 80%+")[0].modifiers(),
+            [
+                Modifier::AskLoad,
+                Modifier::Auto,
+                Modifier::Timer(Timer {
+                    seconds: 30,
+                    count_up: true,
+                    rest: None,
+                }),
+                Modifier::Label("top".to_owned()),
+                load("80", LoadUnit::Percent, true),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_bang_or_a_comma_among_section_wide_values_is_an_error() {
+        assert_eq!(
+            error("Drag / ! 60s"),
+            (
+                1,
+                7,
+                "!".to_owned(),
+                Expected::Sets(SetsExpected::SectionWideValue)
+            )
+        );
+        for (source, column) in [("Drag / 60s, @8", 10), ("Drag / , 60s", 7), ("Drag / ,", 7)] {
+            assert_eq!(
+                error(source),
+                (
+                    1,
+                    column,
+                    ",".to_owned(),
+                    Expected::Sets(SetsExpected::SectionWideValue)
+                ),
+                "{source:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_number_among_section_wide_values_needs_a_unit() {
+        let unit = Expected::Sets(SetsExpected::Unit);
+        assert_eq!(error("Drag / 60s 3 @8"), (1, 13, "@".to_owned(), unit));
+        assert_eq!(error("Drag / 3"), (1, 8, String::new(), unit));
+    }
+
+    #[test]
+    fn section_wide_values_print_as_text_that_parses_back_to_them() {
+        let parsed = overrides("Drag / 3x8 / 90s  60kg+ @ 8");
+        assert_eq!(parsed[0].to_string(), "90s 60kg+ @8");
+        assert_eq!(overrides(&format!("Drag / {}", parsed[0])), parsed);
+    }
+
+    #[test]
+    fn set_lists_and_modifiers_print_as_text_that_parses_back_to_them() {
+        let cases = [
+            (
+                "Drag / ! 72.5kg+ 3 x 8-12 + 2x4 @ 7.5+, ?+ 1x5 auto",
+                "!3x8-12+ 2x4 72.5kg+ @7.5+, 1x5 ?+ auto",
+            ),
+            (
+                "Drag / 2x1 45s|90s (top set) 30s + | ? 120s 85%",
+                "2x1 45s|90s (top set) 30s+|? 120s 85%",
+            ),
+        ];
+        for (source, printed) in cases {
+            let lists = set_lists(source);
+            assert_eq!(lists[0].to_string(), printed);
+            assert_eq!(set_lists(&format!("Drag / {printed}")), lists);
         }
     }
 }

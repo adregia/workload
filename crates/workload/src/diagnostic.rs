@@ -5,6 +5,8 @@ use std::fmt;
 use crate::exercise::ExerciseExpected;
 use crate::header::HeaderExpected;
 use crate::line::LineExpected;
+use crate::property::PropertyExpected;
+use crate::reuse::ReuseExpected;
 use crate::scan::NumberExpected;
 use crate::sets::SetsExpected;
 
@@ -86,13 +88,18 @@ impl<'a> Locator<'a> {
 pub enum Expected {
     /// From the line layer.
     Line(LineExpected),
-    /// From the exercise layer, about a `\` line continuation.
+    /// From the exercise layer, about a section or a `\` line
+    /// continuation.
     Exercise(ExerciseExpected),
     /// From the header parser.
     Header(HeaderExpected),
     /// From the set list parser.
     Sets(SetsExpected),
-    /// About a number, from the header or the set list parser.
+    /// From the reuse parser.
+    Reuse(ReuseExpected),
+    /// From the property parser.
+    Property(PropertyExpected),
+    /// About a number, from any parser.
     Number(NumberExpected),
 }
 
@@ -103,6 +110,8 @@ impl fmt::Display for Expected {
             Self::Exercise(expected) => expected.fmt(f),
             Self::Header(expected) => expected.fmt(f),
             Self::Sets(expected) => expected.fmt(f),
+            Self::Reuse(expected) => expected.fmt(f),
+            Self::Property(expected) => expected.fmt(f),
             Self::Number(expected) => expected.fmt(f),
         }
     }
@@ -129,6 +138,18 @@ impl From<HeaderExpected> for Expected {
 impl From<SetsExpected> for Expected {
     fn from(expected: SetsExpected) -> Self {
         Self::Sets(expected)
+    }
+}
+
+impl From<ReuseExpected> for Expected {
+    fn from(expected: ReuseExpected) -> Self {
+        Self::Reuse(expected)
+    }
+}
+
+impl From<PropertyExpected> for Expected {
+    fn from(expected: PropertyExpected) -> Self {
+        Self::Property(expected)
     }
 }
 
@@ -187,6 +208,8 @@ mod tests {
             Expected::Exercise(ExerciseExpected::LineBreakAfterContinuation),
             Expected::Exercise(ExerciseExpected::ContinuationOutsideBrackets),
             Expected::Exercise(ExerciseExpected::SectionAfterContinuation),
+            Expected::Exercise(ExerciseExpected::Section),
+            Expected::Exercise(ExerciseExpected::SectionEnd),
             Expected::Header(HeaderExpected::Label),
             Expected::Header(HeaderExpected::ExerciseName),
             Expected::Header(HeaderExpected::Equipment),
@@ -205,6 +228,32 @@ mod tests {
             Expected::Sets(SetsExpected::RestAfterCountUp),
             Expected::Sets(SetsExpected::TimerRest),
             Expected::Sets(SetsExpected::Seconds),
+            Expected::Sets(SetsExpected::WarmupItem),
+            Expected::Sets(SetsExpected::SectionWideValue),
+            Expected::Sets(SetsExpected::Unit),
+            Expected::Reuse(ReuseExpected::Start),
+            Expected::Reuse(ReuseExpected::Label),
+            Expected::Reuse(ReuseExpected::ExerciseName),
+            Expected::Reuse(ReuseExpected::NameText),
+            Expected::Reuse(ReuseExpected::NameWithoutEquipment),
+            Expected::Reuse(ReuseExpected::Day),
+            Expected::Reuse(ReuseExpected::DayAfterWeek),
+            Expected::Reuse(ReuseExpected::DayEnd),
+            Expected::Property(PropertyExpected::Progression),
+            Expected::Property(PropertyExpected::CustomCall),
+            Expected::Property(PropertyExpected::UsedNone),
+            Expected::Property(PropertyExpected::Tags),
+            Expected::Property(PropertyExpected::ArgumentsStart),
+            Expected::Property(PropertyExpected::NextArgument),
+            Expected::Property(PropertyExpected::ArgumentEnd),
+            Expected::Property(PropertyExpected::ArgumentsEnd),
+            Expected::Property(PropertyExpected::Increment),
+            Expected::Property(PropertyExpected::IncrementUnit),
+            Expected::Property(PropertyExpected::VariableName),
+            Expected::Property(PropertyExpected::VariableSeparator),
+            Expected::Property(PropertyExpected::VariableValue),
+            Expected::Property(PropertyExpected::ScriptReuseEnd),
+            Expected::Property(PropertyExpected::SupersetName),
             Expected::Number(NumberExpected::WholeNumber),
             Expected::Number(NumberExpected::SmallerNumber),
         ];

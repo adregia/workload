@@ -1,5 +1,5 @@
-//! A cursor over one segment of an exercise line. Shared by the header and
-//! set list parsers.
+//! A cursor over one segment of an exercise line. Shared by every parser of
+//! an exercise line.
 //!
 //! # Rules
 //!
@@ -41,14 +41,15 @@ pub(crate) struct SyntaxError {
 }
 
 impl SyntaxError {
-    /// Reports the token that starts at `start`: a run of letters, digits
-    /// and `.`, or else one character. At the end of `text` it is empty.
+    /// Reports the token that starts at `start`: a run of letters, digits,
+    /// `_` and `.`, or else one character. At the end of `text` it is
+    /// empty.
     pub(crate) fn at(text: &str, start: usize, expected: impl Into<Expected>) -> Self {
         let rest = &text[start..];
         let len = match rest.chars().next() {
             None => 0,
-            Some(c) if c.is_alphanumeric() => rest
-                .find(|c: char| !c.is_alphanumeric() && c != '.')
+            Some(c) if c.is_alphanumeric() || c == '_' => rest
+                .find(|c: char| !c.is_alphanumeric() && c != '.' && c != '_')
                 .unwrap_or(rest.len()),
             Some(c) => c.len_utf8(),
         };
@@ -77,6 +78,11 @@ impl<'a> Cursor<'a> {
             end,
             trivia: start..start,
         }
+    }
+
+    /// The whole logical line.
+    pub(crate) fn text(&self) -> &'a str {
+        self.text
     }
 
     pub(crate) fn pos(&self) -> usize {
