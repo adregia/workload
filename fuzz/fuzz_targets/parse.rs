@@ -1,7 +1,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use workload::{Parse, SectionKind};
+use workload::{Description, DescriptionContent, Line, Parse, SectionKind};
 
 fuzz_target!(|data: &[u8]| {
     let Ok(text) = std::str::from_utf8(data) else {
@@ -9,8 +9,9 @@ fuzz_target!(|data: &[u8]| {
     };
     let parse = workload::parse(text);
     assert_eq!(parse.tree.to_string(), text);
-    let invalid = check_exercise_lines(&parse);
+    let invalid = check_exercise_lines(&parse) + invalid_descriptions(&parse);
     assert_eq!(parse.errors.len(), invalid, "{text:?}");
+    check_description_reuses_print_back(&parse);
     check_positions(text, &parse);
 });
 
@@ -55,6 +56,36 @@ fn check_printed(kind: &SectionKind) {
         .exercise()
         .expect("a line that starts with a name is an exercise line");
     assert_eq!(line.sections()[0].kind(), kind, "{printed:?}");
+}
+
+fn descriptions(parse: &Parse) -> impl Iterator<Item = &Description> {
+    let annotations = parse.tree.lines().iter().filter_map(Line::annotations);
+    annotations.flat_map(|annotations| annotations.descriptions())
+}
+
+fn invalid_descriptions(parse: &Parse) -> usize {
+    descriptions(parse)
+        .filter(|description| description.content() == &DescriptionContent::Invalid)
+        .count()
+}
+
+fn check_description_reuses_print_back(parse: &Parse) {
+    for description in descriptions(parse) {
+        let DescriptionContent::Reuse(reuse) = description.content() else {
+            continue;
+        };
+        let printed = format!("// {reuse}\nR");
+        let reparse = workload::parse(&printed);
+        assert!(reparse.errors.is_empty(), "{printed:?}");
+        let reparsed = reparse.tree.lines()[1]
+            .annotations()
+            .expect("an exercise line has annotations");
+        assert_eq!(
+            reparsed.descriptions()[0].content(),
+            description.content(),
+            "{printed:?}"
+        );
+    }
 }
 
 /// Checks that each diagnostic's line and column (which counts UTF-16

@@ -4,6 +4,7 @@
 //! public Liftoscript documentation and from behavior observed in an
 //! unmodified Liftosaur build. See the clean-implementation rule in the README.
 
+mod annotation;
 mod diagnostic;
 mod exercise;
 mod header;
@@ -13,6 +14,7 @@ mod reuse;
 mod scan;
 mod sets;
 
+pub use annotation::{Annotations, Description, DescriptionContent, DescriptionExpected, Note};
 pub use diagnostic::{Diagnostic, Expected};
 pub use exercise::{ExerciseExpected, ExerciseLine, Section, SectionKind};
 pub use header::{Header, HeaderExpected, Position, Variant, WeekRange};

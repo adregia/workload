@@ -34,7 +34,9 @@ tool, and a browser package.
 
 > Status: early. The library splits program text into lines and parses each
 > exercise line: its header, and every section as a set list, section-wide
-> values, a reuse or a property. The command-line tool only prints its version.
+> values, a reuse or a property. It attaches descriptions and notes to the
+> exercise, week or day line below them. The command-line tool only prints
+> its version.
 
 ## Contribution
 
