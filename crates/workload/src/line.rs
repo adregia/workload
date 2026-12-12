@@ -44,9 +44,14 @@
 //!   swallows the rest of its header or section, so that header or section
 //!   is not parsed and the unclosed block is reported once. Errors in the
 //!   parts before it are kept. (Our own choice.)
+//! - **(doc)** Each exercise, week and day line has the descriptions
+//!   written above it, as [`Annotations`], and the notes too. (Our own
+//!   choice for the notes.) Other lines have none. The annotation module
+//!   gives the rules for both.
 
 use std::fmt;
 
+use crate::annotation::{Annotations, Gap, Pending};
 use crate::diagnostic::{Diagnostic, Locator};
 use crate::exercise::{self, ExerciseLine};
 use crate::scan::script_block_end;
@@ -67,12 +72,14 @@ impl fmt::Display for LineExpected {
     }
 }
 
-/// Splits `source` into classified logical lines and parses each exercise
-/// line. Problems are logged in [`Parse::errors`].
+/// Splits `source` into classified logical lines, parses each exercise
+/// line, and attaches descriptions and notes to the line below them.
+/// Problems are logged in [`Parse::errors`].
 pub fn parse(source: &str) -> Parse {
     let mut lines = Vec::new();
     let mut errors = Vec::new();
     let mut locator = Locator::new(source);
+    let mut pending = Pending::default();
     let mut start = 0;
     while start < source.len() {
         let physical_end = physical_line_end(source, start);
@@ -85,6 +92,32 @@ pub fn parse(source: &str) -> Parse {
             _ => (physical_end, None),
         };
         let (text, ending) = split_ending(&source[start..end]);
+        let index = lines.len();
+        let annotations = match kind {
+            LineKind::Blank => {
+                pending.gap();
+                None
+            }
+            LineKind::Note => {
+                pending.note(index, text);
+                None
+            }
+            LineKind::Description => {
+                pending.description(index, start, text);
+                None
+            }
+            LineKind::Week | LineKind::Day | LineKind::Exercise => {
+                let gap = match kind {
+                    LineKind::Exercise => Gap::SeparatesDescriptions,
+                    _ => Gap::JoinsDescriptions,
+                };
+                let (annotations, held) = pending.take(gap);
+                for error in held {
+                    errors.push(locator.diagnostic(error.start, error.end, error.expected));
+                }
+                Some(annotations)
+            }
+        };
         let exercise = (kind == LineKind::Exercise).then(|| {
             let (exercise, line_errors) = exercise::parse(text, unclosed.is_some());
             for error in line_errors {
@@ -104,6 +137,7 @@ pub fn parse(source: &str) -> Parse {
             text: text.to_owned(),
             ending,
             exercise,
+            annotations,
         });
         start = end;
     }
@@ -196,6 +230,7 @@ pub struct Line {
     text: String,
     ending: LineEnding,
     exercise: Option<ExerciseLine>,
+    annotations: Option<Annotations>,
 }
 
 impl Line {
@@ -218,6 +253,12 @@ impl Line {
     /// The parsed parts of an exercise line. `None` for other kinds.
     pub fn exercise(&self) -> Option<&ExerciseLine> {
         self.exercise.as_ref()
+    }
+
+    /// The descriptions and notes written above an exercise, week or day
+    /// line. `None` for other kinds.
+    pub fn annotations(&self) -> Option<&Annotations> {
+        self.annotations.as_ref()
     }
 }
 
@@ -283,7 +324,8 @@ mod tests {
     use super::LineEnding::{CrLf, Eof, Lf};
     use super::LineKind::*;
     use super::*;
-    use crate::{ExerciseExpected, Expected, HeaderExpected};
+    use crate::{DescriptionContent, ExerciseExpected, Expected, HeaderExpected};
+    use std::ops::Range;
 
     fn assert_lines(source: &str, expected: &[(LineKind, &str, LineEnding)]) {
         assert_lines_and_errors(source, expected, &[]);
@@ -612,6 +654,44 @@ mod tests {
         }
     }
 
+    #[test]
+    fn every_short_sequence_of_lines_round_trips() {
+        let pieces = [
+            "// Grip.",
+            "//! ...Sled [1] x",
+            "/// Chalk.",
+            "",
+            "# Base",
+            "## Pull",
+            "Row / 3x8",
+        ];
+        let mut source = String::new();
+        for len in 0..=5 {
+            for mut n in 0..pieces.len().pow(len) {
+                source.clear();
+                for _ in 0..len {
+                    source.push_str(pieces[n % pieces.len()]);
+                    source.push('\n');
+                    n /= pieces.len();
+                }
+                check_lossless(&source);
+                check_description_errors(&source);
+            }
+        }
+    }
+
+    fn check_description_errors(source: &str) {
+        let parse = parse(source);
+        let annotations = parse.tree.lines().iter().filter_map(Line::annotations);
+        let invalid = annotations
+            .flat_map(Annotations::descriptions)
+            .filter(|description| description.content() == &DescriptionContent::Invalid)
+            .count();
+        assert_eq!(parse.errors.len(), invalid, "{source:?}");
+        let positions: Vec<_> = parse.errors.iter().map(|e| (e.line, e.column)).collect();
+        assert!(positions.is_sorted(), "{source:?}");
+    }
+
     fn check_lossless(source: &str) {
         let parse = parse(source);
         assert_eq!(parse.tree.to_string(), source);
@@ -639,6 +719,91 @@ mod tests {
             let physical = source.split('\n').nth(error.line - 1).unwrap();
             let at = crate::exercise::tests::byte_at_column(physical, error.column);
             assert!(physical[at..].starts_with("{~"), "{source:?}");
+        }
+        check_annotations(source, lines);
+    }
+
+    fn check_annotations(source: &str, lines: &[Line]) {
+        let mut above = 0..0;
+        for (index, line) in lines.iter().enumerate() {
+            above.end = index;
+            let takes = matches!(line.kind(), Week | Day | Exercise);
+            assert_eq!(line.annotations().is_some(), takes, "{source:?}");
+            let Some(annotations) = line.annotations() else {
+                continue;
+            };
+            let descriptions = annotations.descriptions();
+            let gap = match line.kind() {
+                Exercise => Gap::SeparatesDescriptions,
+                _ => {
+                    assert!(descriptions.len() <= 1, "{source:?}");
+                    Gap::JoinsDescriptions
+                }
+            };
+            assert_descriptions_are_in_order_and_never_touch(source, descriptions, &above);
+            for description in descriptions {
+                assert_description_holds_only_its_lines(source, lines, description.lines(), gap);
+            }
+            for note in annotations.notes() {
+                assert!(above.contains(&note.line()), "{source:?}");
+                assert_eq!(lines[note.line()].kind(), Note, "{source:?}");
+            }
+            assert_no_annotation_line_is_left_out(source, lines, annotations, &above);
+            above.start = index + 1;
+        }
+    }
+
+    fn assert_descriptions_are_in_order_and_never_touch(
+        source: &str,
+        descriptions: &[crate::Description],
+        above: &Range<usize>,
+    ) {
+        let mut earliest_start = above.start;
+        for description in descriptions {
+            let range = description.lines();
+            assert!(earliest_start <= range.start, "{source:?}");
+            assert!(
+                range.start < range.end && range.end <= above.end,
+                "{source:?}"
+            );
+            earliest_start = range.end + 1;
+        }
+    }
+
+    fn assert_description_holds_only_its_lines(
+        source: &str,
+        lines: &[Line],
+        range: Range<usize>,
+        gap: Gap,
+    ) {
+        let allowed_inside: &[LineKind] = match gap {
+            Gap::SeparatesDescriptions => &[Description],
+            Gap::JoinsDescriptions => &[Description, Blank, Note],
+        };
+        for at in [range.start, range.end - 1] {
+            assert_eq!(lines[at].kind(), Description, "{source:?}");
+        }
+        for at in range {
+            assert!(allowed_inside.contains(&lines[at].kind()), "{source:?}");
+        }
+    }
+
+    fn assert_no_annotation_line_is_left_out(
+        source: &str,
+        lines: &[Line],
+        annotations: &Annotations,
+        above: &Range<usize>,
+    ) {
+        for at in above.clone() {
+            let taken = match lines[at].kind() {
+                Description => annotations
+                    .descriptions()
+                    .iter()
+                    .any(|description| description.lines().contains(&at)),
+                Note => annotations.notes().iter().any(|note| note.line() == at),
+                _ => continue,
+            };
+            assert!(taken, "{source:?}");
         }
     }
 }

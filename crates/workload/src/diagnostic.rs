@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use crate::annotation::DescriptionExpected;
 use crate::exercise::ExerciseExpected;
 use crate::header::HeaderExpected;
 use crate::line::LineExpected;
@@ -99,6 +100,8 @@ pub enum Expected {
     Reuse(ReuseExpected),
     /// From the property parser.
     Property(PropertyExpected),
+    /// From the description parser.
+    Description(DescriptionExpected),
     /// About a number, from any parser.
     Number(NumberExpected),
 }
@@ -112,6 +115,7 @@ impl fmt::Display for Expected {
             Self::Sets(expected) => expected.fmt(f),
             Self::Reuse(expected) => expected.fmt(f),
             Self::Property(expected) => expected.fmt(f),
+            Self::Description(expected) => expected.fmt(f),
             Self::Number(expected) => expected.fmt(f),
         }
     }
@@ -150,6 +154,12 @@ impl From<ReuseExpected> for Expected {
 impl From<PropertyExpected> for Expected {
     fn from(expected: PropertyExpected) -> Self {
         Self::Property(expected)
+    }
+}
+
+impl From<DescriptionExpected> for Expected {
+    fn from(expected: DescriptionExpected) -> Self {
+        Self::Description(expected)
     }
 }
 
@@ -254,6 +264,7 @@ mod tests {
             Expected::Property(PropertyExpected::VariableValue),
             Expected::Property(PropertyExpected::ScriptReuseEnd),
             Expected::Property(PropertyExpected::SupersetName),
+            Expected::Description(DescriptionExpected::ReuseEnd),
             Expected::Number(NumberExpected::WholeNumber),
             Expected::Number(NumberExpected::SmallerNumber),
         ];
