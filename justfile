@@ -34,9 +34,9 @@ test:
 conformance:
     cargo test -p workload --test conformance --locked
 
-# Run tests and fail if coverage is below 100%.
+# Run the unit and CLI tests, not the conformance cases, and fail if coverage is below 100%.
 coverage:
-    cargo llvm-cov --workspace --locked \
+    cargo llvm-cov --workspace --locked --lib --test cli \
         --fail-under-lines 100 --fail-under-regions 100 --fail-under-functions 100
 
 # Fail if crates/workload has any normal or build dependency.

@@ -117,7 +117,7 @@ just check   # every check below except the minimum Rust version and fuzzing
 | Format               | `just fmt-check` (`just fmt` fixes it)    | Formatting differences                                                                   |
 | Lint                 | `just lint`                               | Clippy and compiler warnings, including missing docs and needlessly public items         |
 | Tests                | `just test`                               | Unit, integration, snapshot (`insta`) and property (`proptest`) tests                    |
-| Coverage             | `just coverage`                           | Any line, region or function the tests don't run. The threshold is 100%                  |
+| Coverage             | `just coverage`                           | Any line, region or function the unit and CLI tests don't run. The threshold is 100%     |
 | Conformance          | `just conformance`                        | A case in `conformance/` that fails, or a rule that no case cites                        |
 | No core dependencies | `just core-deps`                          | Any dependency added to `crates/workload`                                                |
 | Dependencies         | `just deny`                               | Security advisories, disallowed licenses, unknown sources                                |
