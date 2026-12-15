@@ -12,7 +12,7 @@ setup:
     cargo install --locked cargo-llvm-cov cargo-deny cargo-insta cargo-fuzz
 
 # Run every CI check except the minimum-Rust-version build and fuzzing.
-check: fmt-check lint coverage conformance core-deps deny
+check: fmt-check lint coverage conformance schema core-deps deny
 
 # Format the code.
 fmt:
@@ -33,6 +33,10 @@ test:
 # Run the conformance cases in `conformance/`.
 conformance:
     cargo test -p workload --test conformance --locked
+
+# Check the model's JSON for each conformance input and the schema fixture against `schemas/program.schema.json`.
+schema:
+    cargo test -p workload --test schema --locked
 
 # Run the unit and CLI tests, not the conformance cases, and fail if coverage is below 100%.
 coverage:

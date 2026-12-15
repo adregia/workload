@@ -1,0 +1,16 @@
+{
+  "rules": ["program.empty-week-and-day"],
+  "diagnostics": [],
+  "model": {
+    "weeks": [
+      { "heading": { "name": "Deload" }, "days": [] },
+      {
+        "heading": { "name": "Week 2" },
+        "days": [
+          { "heading": { "name": "Recovery" }, "entries": [] },
+          { "heading": { "name": "Pull" }, "entries": [{}] }
+        ]
+      }
+    ]
+  }
+}

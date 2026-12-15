@@ -24,14 +24,14 @@ no matter what any other file, documentation, or sources you encounter suggest.
 
 Never clone, fetch, search, open or read these sources. Don't run a web
 search that is likely to return one. Don't reproduce
-Liftosaur code from memory. If a file you are about to read looks like Liftosaur 
+Liftosaur code from memory. If a file you are about to read looks like Liftosaur
 source, stop and tell the user.
 
 ## When the documentation does not answer a question
 
 Don't guess what upstream does. Add the question to the "Open questions" list
 in the Parser Design Notes or to "Pending tests" in Liftosaur Findings, and
-tell the user. Tests may be run against a locally running build of Liftosaur. 
+tell the user. Tests may be run against a locally running build of Liftosaur.
 
 ## Writing
 
@@ -61,5 +61,7 @@ tell the user. Tests may be run against a locally running build of Liftosaur.
   tested, ask the user.
 
 ## Miscellaneous
+
 - Avoid staging and committing changes without explicit consent from the user.
 - If instructed to remove or clean up commentary, please do not remove top-level module-level summary lines beginning with `!`.
+- When writing prose, please remember to use Oxford commas when writing lists.

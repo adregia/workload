@@ -8,8 +8,11 @@ mod annotation;
 mod diagnostic;
 mod exercise;
 mod header;
+pub mod json;
 mod line;
+pub mod model;
 mod property;
+mod resolve;
 mod reuse;
 mod scan;
 mod sets;
@@ -19,11 +22,13 @@ pub use diagnostic::{Diagnostic, Expected};
 pub use exercise::{ExerciseExpected, ExerciseLine, Section, SectionKind};
 pub use header::{Header, HeaderExpected, Position, Variant, WeekRange};
 pub use line::{Line, LineEnding, LineExpected, LineKind, Parse, Tree, parse};
+pub use model::ProgramExpected;
 pub use property::{
     CustomCall, CustomScript, DoubleProgression, Increment, LinearProgression, Progress, Property,
     PropertyExpected, PropertyValue, StateValue, StateVariable, SumProgression, SupersetGroup,
     Tags,
 };
+pub use resolve::{Exercise, ExerciseList, ExerciseOrigin, ResolveExpected, Resolved, resolve};
 pub use reuse::{Reuse, ReuseExpected};
 pub use scan::NumberExpected;
 pub use sets::{

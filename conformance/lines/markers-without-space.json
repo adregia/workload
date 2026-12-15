@@ -1,5 +1,6 @@
 {
-  "rules": ["lines.marker-no-space"],
+  "rules": ["lines.marker-no-space", "lines.day-marker-extra-hashes"],
+  "note": "The third `#` of `###` is part of the marker, so the second day is named `Day 2`.",
   "diagnostics": [],
   "tree": {
     "lines": [
@@ -16,6 +17,29 @@
       },
       { "kind": "day", "text": "###Day 2" },
       { "kind": "exercise" }
+    ]
+  },
+  "model": {
+    "weeks": [
+      {
+        "heading": { "name": "Week 1" },
+        "days": [
+          {
+            "heading": { "name": "Day 1" },
+            "entries": [
+              {
+                "descriptions": [
+                  {
+                    "content": { "kind": "text", "text": "Pause at the chest." }
+                  }
+                ],
+                "notes": [{ "text": "Straps allowed." }]
+              }
+            ]
+          },
+          { "heading": { "name": "Day 2" }, "entries": [{}] }
+        ]
+      }
     ]
   }
 }

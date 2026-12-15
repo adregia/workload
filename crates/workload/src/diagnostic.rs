@@ -1,4 +1,5 @@
-//! Problems reported while parsing, shared by every parser layer.
+//! Problems reported while parsing, checking or resolving a program,
+//! shared by every layer.
 
 use std::fmt;
 
@@ -6,12 +7,14 @@ use crate::annotation::DescriptionExpected;
 use crate::exercise::ExerciseExpected;
 use crate::header::HeaderExpected;
 use crate::line::LineExpected;
+use crate::model::ProgramExpected;
 use crate::property::PropertyExpected;
+use crate::resolve::ResolveExpected;
 use crate::reuse::ReuseExpected;
 use crate::scan::NumberExpected;
 use crate::sets::SetsExpected;
 
-/// A problem found while parsing.
+/// A problem found while parsing, checking, or resolving a program.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Diagnostic {
     /// The physical line, counted from 1.
@@ -20,7 +23,7 @@ pub struct Diagnostic {
     pub column: usize,
     /// The offending source text. Empty at the end of a line.
     pub found: String,
-    /// What the parser expected instead.
+    /// What was expected instead.
     pub expected: Expected,
 }
 
@@ -39,6 +42,7 @@ impl fmt::Display for Diagnostic {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct Locator<'a> {
     source: &'a str,
     offset: usize,
@@ -62,10 +66,20 @@ impl<'a> Locator<'a> {
         end: usize,
         expected: Expected,
     ) -> Diagnostic {
-        if start < self.offset {
+        let (line, column) = self.position(start);
+        Diagnostic {
+            line,
+            column,
+            found: self.source[start..end].to_owned(),
+            expected,
+        }
+    }
+
+    pub(crate) fn position(&mut self, offset: usize) -> (usize, usize) {
+        if offset < self.offset {
             *self = Self::new(self.source);
         }
-        for c in self.source[self.offset..start].chars() {
+        for c in self.source[self.offset..offset].chars() {
             if c == '\n' {
                 self.line += 1;
                 self.column = 0;
@@ -73,17 +87,13 @@ impl<'a> Locator<'a> {
                 self.column += c.len_utf16();
             }
         }
-        self.offset = start;
-        Diagnostic {
-            line: self.line,
-            column: self.column,
-            found: self.source[start..end].to_owned(),
-            expected,
-        }
+        self.offset = offset;
+        (self.line, self.column)
     }
 }
 
-/// What a parser expected where it found a problem.
+/// What a parser, the structure check, or the resolver expected where it
+/// found a problem.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Expected {
@@ -104,6 +114,11 @@ pub enum Expected {
     Description(DescriptionExpected),
     /// About a number, from any parser.
     Number(NumberExpected),
+    /// About how the program's lines are arranged, from
+    /// [`Program::structure_errors`](crate::model::Program::structure_errors).
+    Program(ProgramExpected),
+    /// From the resolver.
+    Resolve(ResolveExpected),
 }
 
 impl fmt::Display for Expected {
@@ -117,6 +132,8 @@ impl fmt::Display for Expected {
             Self::Property(expected) => expected.fmt(f),
             Self::Description(expected) => expected.fmt(f),
             Self::Number(expected) => expected.fmt(f),
+            Self::Program(expected) => expected.fmt(f),
+            Self::Resolve(expected) => expected.fmt(f),
         }
     }
 }
@@ -166,6 +183,18 @@ impl From<DescriptionExpected> for Expected {
 impl From<NumberExpected> for Expected {
     fn from(expected: NumberExpected) -> Self {
         Self::Number(expected)
+    }
+}
+
+impl From<ProgramExpected> for Expected {
+    fn from(expected: ProgramExpected) -> Self {
+        Self::Program(expected)
+    }
+}
+
+impl From<ResolveExpected> for Expected {
+    fn from(expected: ResolveExpected) -> Self {
+        Self::Resolve(expected)
     }
 }
 
@@ -282,6 +311,9 @@ mod tests {
             Expected::Description(DescriptionExpected::ReuseEnd),
             Expected::Number(NumberExpected::WholeNumber),
             Expected::Number(NumberExpected::SmallerNumber),
+            Expected::Program(ProgramExpected::DayLine),
+            Expected::Program(ProgramExpected::WeekLine),
+            Expected::Resolve(ResolveExpected::KnownExercise),
         ];
         let mut messages: Vec<_> = all.iter().map(Expected::to_string).collect();
         messages.sort();

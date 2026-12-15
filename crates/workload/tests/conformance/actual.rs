@@ -8,19 +8,23 @@ use workload::{
     PropertyValue, Reps, Reuse, Section, SectionKind, SetGroup, SetList,
 };
 
-use crate::json::Json;
+use workload::json::Value;
 
-type Fields = Vec<(&'static str, Json)>;
+type Fields = Vec<(&'static str, Value)>;
 
-pub(crate) fn actual(parse: &Parse) -> Json {
+pub(crate) fn actual(parse: &Parse) -> Value {
     let lines = array(parse.tree.lines(), line);
     object(vec![
-        ("diagnostics", array(&parse.errors, diagnostic)),
+        ("diagnostics", diagnostics(&parse.errors)),
         ("tree", object(vec![("lines", lines)])),
     ])
 }
 
-fn diagnostic(diagnostic: &Diagnostic) -> Json {
+pub(crate) fn diagnostics(diagnostics: &[Diagnostic]) -> Value {
+    array(diagnostics, diagnostic)
+}
+
+fn diagnostic(diagnostic: &Diagnostic) -> Value {
     object(vec![
         ("line", diagnostic.line.into()),
         ("column", diagnostic.column.into()),
@@ -52,7 +56,7 @@ fn kebab_case(name: &str) -> String {
     out
 }
 
-fn line(line: &Line) -> Json {
+fn line(line: &Line) -> Value {
     let kind = match line.kind() {
         LineKind::Blank => "blank",
         LineKind::Week => "week",
@@ -86,7 +90,7 @@ fn line(line: &Line) -> Json {
     object(fields)
 }
 
-fn header(header: &Header) -> Json {
+fn header(header: &Header) -> Value {
     let variants = array(header.variants(), |variant| {
         object(vec![
             ("name", variant.name().into()),
@@ -109,7 +113,7 @@ fn header(header: &Header) -> Json {
     ])
 }
 
-fn section(line_text: &str, section: &Section) -> Json {
+fn section(line_text: &str, section: &Section) -> Value {
     let (kind, mut fields) = match section.kind() {
         SectionKind::Sets(sets) => ("sets", set_list_fields(sets)),
         SectionKind::Overrides(overrides) => (
@@ -138,7 +142,7 @@ fn set_list_fields(sets: &SetList) -> Fields {
     ]
 }
 
-fn set_group(group: &SetGroup) -> Json {
+fn set_group(group: &SetGroup) -> Value {
     let second = group.second_count_and_reps().map(|(count, second_reps)| {
         object(vec![("count", count.into()), ("reps", reps(second_reps))])
     });
@@ -150,7 +154,7 @@ fn set_group(group: &SetGroup) -> Json {
     ])
 }
 
-fn reps(reps: Reps) -> Json {
+fn reps(reps: Reps) -> Value {
     object(vec![
         ("min", reps.min().into()),
         ("max", reps.max().into()),
@@ -158,7 +162,7 @@ fn reps(reps: Reps) -> Json {
     ])
 }
 
-fn modifier(modifier: &Modifier) -> Json {
+fn modifier(modifier: &Modifier) -> Value {
     match modifier {
         Modifier::Load(load) => tagged(
             "load",
@@ -208,7 +212,7 @@ fn reuse_fields(reuse: &Reuse) -> Fields {
     ]
 }
 
-fn property_value(value: &PropertyValue) -> Json {
+fn property_value(value: &PropertyValue) -> Value {
     match value {
         PropertyValue::Progress(progress) => {
             tagged("progress", vec![("progression", progression(progress))])
@@ -229,7 +233,7 @@ fn property_value(value: &PropertyValue) -> Json {
     }
 }
 
-fn progression(progress: &Progress) -> Json {
+fn progression(progress: &Progress) -> Value {
     match progress {
         Progress::None => tagged("none", vec![]),
         Progress::Linear(lp) => tagged(
@@ -263,7 +267,7 @@ fn progression(progress: &Progress) -> Json {
     }
 }
 
-fn increment(increment: &Increment) -> Json {
+fn increment(increment: &Increment) -> Value {
     object(vec![
         ("amount", increment.value().as_str().into()),
         ("unit", unit(increment.unit()).into()),
@@ -289,7 +293,7 @@ fn custom_fields(call: &CustomCall) -> Fields {
     ]
 }
 
-fn script(script: &CustomScript) -> Json {
+fn script(script: &CustomScript) -> Value {
     match script {
         CustomScript::Block(body) => tagged("block", vec![("text", body.as_str().into())]),
         CustomScript::Reuse(reuse) => tagged("reuse", reuse_fields(reuse)),
@@ -297,7 +301,7 @@ fn script(script: &CustomScript) -> Json {
     }
 }
 
-fn description(description: &Description) -> Json {
+fn description(description: &Description) -> Value {
     let lines = description.lines();
     let content = match description.content() {
         DescriptionContent::Text(text) => tagged("text", vec![("text", text.as_str().into())]),
@@ -319,15 +323,15 @@ fn description(description: &Description) -> Json {
     ])
 }
 
-fn note(note: &Note) -> Json {
+fn note(note: &Note) -> Value {
     object(vec![
         ("line", note.line().into()),
         ("text", note.text().into()),
     ])
 }
 
-fn object(fields: Fields) -> Json {
-    Json::Object(
+fn object(fields: Fields) -> Value {
+    Value::Object(
         fields
             .into_iter()
             .map(|(key, value)| (key.to_owned(), value))
@@ -335,67 +339,31 @@ fn object(fields: Fields) -> Json {
     )
 }
 
-fn tagged(kind: &str, fields: Fields) -> Json {
+fn tagged(kind: &str, fields: Fields) -> Value {
     let mut tagged = vec![("kind".to_owned(), kind.into())];
     tagged.extend(
         fields
             .into_iter()
             .map(|(key, value)| (key.to_owned(), value)),
     );
-    Json::Object(tagged)
+    Value::Object(tagged)
 }
 
-fn array<T>(items: &[T], item: impl Fn(&T) -> Json) -> Json {
-    Json::Array(items.iter().map(item).collect())
-}
-
-impl From<bool> for Json {
-    fn from(value: bool) -> Self {
-        Self::Bool(value)
-    }
-}
-
-impl From<u32> for Json {
-    fn from(value: u32) -> Self {
-        Self::Number(value.into())
-    }
-}
-
-impl From<usize> for Json {
-    fn from(value: usize) -> Self {
-        Self::Number(u64::try_from(value).expect("a usize fits in a u64"))
-    }
-}
-
-impl From<&str> for Json {
-    fn from(value: &str) -> Self {
-        Self::String(value.to_owned())
-    }
-}
-
-impl From<String> for Json {
-    fn from(value: String) -> Self {
-        Self::String(value)
-    }
-}
-
-impl<T: Into<Json>> From<Option<T>> for Json {
-    fn from(value: Option<T>) -> Self {
-        value.map_or(Self::Null, Into::into)
-    }
+fn array<T>(items: &[T], item: impl Fn(&T) -> Value) -> Value {
+    Value::Array(items.iter().map(item).collect())
 }
 
 #[cfg(test)]
 mod tests {
     use workload::{
         DescriptionExpected, ExerciseExpected, HeaderExpected, LineExpected, NumberExpected,
-        PropertyExpected, ReuseExpected, SetsExpected,
+        ProgramExpected, PropertyExpected, ResolveExpected, ReuseExpected, SetsExpected,
     };
 
     use super::*;
-    use crate::json;
+    use workload::json;
 
-    fn output(input: &str) -> Json {
+    fn output(input: &str) -> Value {
         actual(&workload::parse(input))
     }
 
@@ -685,6 +653,18 @@ mod tests {
                 "reuse.day-after-week",
             ),
             (Expected::Reuse(ReuseExpected::DayEnd), "reuse.day-end"),
+            (
+                Expected::Program(ProgramExpected::DayLine),
+                "program.day-line",
+            ),
+            (
+                Expected::Program(ProgramExpected::WeekLine),
+                "program.week-line",
+            ),
+            (
+                Expected::Resolve(ResolveExpected::KnownExercise),
+                "resolve.known-exercise",
+            ),
             (
                 Expected::Property(PropertyExpected::Progression),
                 "property.progression",

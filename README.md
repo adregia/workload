@@ -14,6 +14,7 @@
   <a href="#building">Building</a> ·
   <a href="#checks">Checks</a> ·
   <a href="#conformance-cases">Conformance cases</a> ·
+  <a href="#model-schema">Model schema</a> ·
   <a href="#clean-implementation-rule">Clean-implementation rule</a> ·
   <a href="#undocumented-input">Undocumented input</a> ·
   <a href="#layout">Layout</a> ·
@@ -33,12 +34,28 @@ being reimplemented from the ground up without leveraging any of Liftosaur's sou
 The v0.1 release will include a specification, JSON schemas, a conformance suite, a Rust crate, a command-line
 tool, and a browser package.
 
-> Status: early. The library splits program text into lines and parses each
-> exercise line: its header, and every section as a set list, section-wide
-> values, a reuse or a property. It attaches descriptions and notes to the
-> exercise, week or day line below them. A conformance suite holds at least
-> one case for each observed parsing rule. The command-line tool only prints
-> its version.
+> Status: early. The library has these parts:
+>
+> - `workload::parse` splits program text into lines and parses each
+>   exercise line: its header, and every section as a set list,
+>   section-wide values, a reuse or a property. It attaches descriptions
+>   and notes to the exercise, week or day line below them.
+> - `workload::model::Program::from_tree` builds the program model from a
+>   parse: its weeks, days and exercise entries, each with its span in the
+>   source. `Program::structure_errors` reports exercise lines with no day
+>   line above them in their week, and day lines with no week line above
+>   them, once for each run of them.
+> - `Program::to_json` gives the model as JSON, and `Program::from_json`
+>   reads that JSON back and checks it. `schemas/program.schema.json`
+>   describes the JSON.
+> - `workload::resolve` checks the exercise names of a program against an
+>   `ExerciseList` that the caller supplies. Each `Exercise` in the list has
+>   a name and an `ExerciseOrigin`, built in or custom.
+> - `workload::json` holds `Value`, the JSON value that the model uses, and
+>   `json::parse`, which reads JSON text.
+>
+> A conformance suite holds at least one case for each observed parsing
+> rule. The command-line tool only prints its version.
 
 ## Contribution
 
@@ -75,6 +92,7 @@ recorded in the [Parser Design Notes](https://linear.app/overload-apps/document/
 | `crates/workload`     | Core library, with no dependencies                       |
 | `crates/workload-cli` | The `workload` command-line tool                         |
 | `conformance`         | Conformance cases, described below                       |
+| `schemas`             | The JSON Schema for the model's JSON, described below    |
 | `justfile`            | Setup and check recipes                                  |
 | `rust-toolchain.toml` | The Rust toolchain and components that `rustup` installs |
 | `AGENTS.md`           | Rules for coding agents                                  |
@@ -112,17 +130,18 @@ from the `justfile`. Run `just` to list them.
 just check   # every check below except the minimum Rust version and fuzzing
 ```
 
-| Check                | Command                                   | Catches                                                                                  |
-| -------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Format               | `just fmt-check` (`just fmt` fixes it)    | Formatting differences                                                                   |
-| Lint                 | `just lint`                               | Clippy and compiler warnings, including missing docs and needlessly public items         |
-| Tests                | `just test`                               | Unit, integration, snapshot (`insta`) and property (`proptest`) tests                    |
-| Coverage             | `just coverage`                           | Any line, region or function the unit and CLI tests don't run. The threshold is 100%     |
-| Conformance          | `just conformance`                        | A case in `conformance/` that fails, or a rule that no case cites                        |
-| No core dependencies | `just core-deps`                          | Any dependency added to `crates/workload`                                                |
-| Dependencies         | `just deny`                               | Security advisories, disallowed licenses, unknown sources                                |
-| Fuzzing              | `just fuzz`                               | Crashes on generated input. Runs each target for 60 seconds; `just fuzz 600` runs longer |
-| Minimum Rust version | `cargo +1.85 build --workspace` (CI only) | Code that needs a newer compiler than the crate declares                                 |
+| Check                | Command                                   | Catches                                                                                                      |
+| -------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Format               | `just fmt-check` (`just fmt` fixes it)    | Formatting differences                                                                                       |
+| Lint                 | `just lint`                               | Clippy and compiler warnings, including missing docs and needlessly public items                             |
+| Tests                | `just test`                               | Unit, integration, snapshot (`insta`) and property (`proptest`) tests                                        |
+| Coverage             | `just coverage`                           | Any line, region or function the unit and CLI tests don't run. The threshold is 100%                         |
+| Conformance          | `just conformance`                        | A case in `conformance/` that fails, or a rule that no case cites                                            |
+| Schema               | `just schema`                             | Model JSON that does not match `schemas/program.schema.json`, or a `kind` in the schema that no output shows |
+| No core dependencies | `just core-deps`                          | Any dependency added to `crates/workload`                                                                    |
+| Dependencies         | `just deny`                               | Security advisories, disallowed licenses, unknown sources                                                    |
+| Fuzzing              | `just fuzz`                               | Crashes on generated input. Runs each target for 60 seconds; `just fuzz 600` runs longer                     |
+| Minimum Rust version | `cargo +1.85 build --workspace` (CI only) | Code that needs a newer compiler than the crate declares                                                     |
 
 When a snapshot test fails because the output changed, `just review` shows
 each change and lets you accept or reject it.
@@ -161,20 +180,27 @@ The `.json` file holds one object with these keys:
 
 - `rules` is required. It is a non-empty array of ids from `rules.json`
   that the case shows.
-- `diagnostics` is required. It is the array of errors in source order.
-  `[]` means that the input has no errors.
+- `diagnostics` is required. It is the array of errors that the parser
+  reports, in source order. `[]` means that the input has no syntax errors.
+- `structure` is optional. It is the array of errors in how the program's
+  lines are arranged, from `Program::structure_errors` on the model that
+  the runner builds from the tree, in source order. Each error has the
+  shape of a diagnostic. A case without it does not check these errors.
 - `tree` is optional. It is the expected tree.
+- `model` is optional. It is the expected program as written: the weeks,
+  days and exercise entries that the runner builds from the tree, with the
+  headings, descriptions and notes that attach to them.
 - `note` is optional. It is a sentence for the reader, and the runner does
   not match it. Use it to say which part of the expectation is Workload's
   own choice.
 
-Any other key is an error. `model` and `resolved` are reserved for later
-stages and are rejected for now.
+Any other key is an error. `resolved` is reserved for a later stage and is
+rejected for now.
 
 #### Matching
 
-The runner turns the parse into JSON, in the shape outlined below, and
-matches the expectation against it:
+The runner turns the parse, the structure errors, and the model into JSON,
+in the shapes outlined below, and matches the expectation against them:
 
 - An object matches when every key in the expectation is in the output and
   its value matches. Keys that the expectation leaves out are ignored. A
@@ -202,6 +228,9 @@ failure together, each with its file, the path of the value (such as
 
 Keys are camel case. Every key is always present, with `null`
 used for absent values. A `kind` key distinguishes variants of a given entity.
+
+The diagnostics, the structure errors and the tree. A structure error
+has the shape of a diagnostic:
 
 ```text
 Tree         { lines: [Line] }
@@ -242,7 +271,7 @@ Progression  { kind } and, by kind:
                "sum"        repsThreshold, increase: Amount
                "custom"     variables: [Variable], script: Script | null
 Amount       { amount, unit }
-Variable     { name, prompts, value: Amount }
+Variable     { name, prompts, value: { amount, unit: "lb" | "kg" | "%" | null } }
 Script       { kind } and, by kind:
                "block"      text
                "reuse"      label, name, week, day
@@ -254,6 +283,24 @@ Content      { kind } and, by kind:
                "invalid"    nothing more
 Note         { line, text }
 Diagnostic   { line, column, found, expected }
+```
+
+The model, which `Program::to_json` gives. A header, set group, modifier,
+value, progression, script and content have the same shape as in the
+tree:
+
+```text
+Program      { weeks: [Week] }
+Week         { heading: Heading | null, days: [Day] }
+Day          { heading: Heading | null, entries: [Entry] }
+Heading      { name, span: Span, descriptions: [Description], notes: [Note] }
+Entry        { span: Span, header: Header | null, headerText, headerSpan: Span,
+               sections: [Section], descriptions: [Description], notes: [Note] }
+Section      { kind, span: Span, text } and the fields of its kind, as in the tree
+Description  { span: Span, current, content: Content }
+Note         { span: Span, text }
+Span         { start: Location, end: Location }
+Location     { line, column }
 ```
 
 Some values need more detail:
@@ -270,8 +317,81 @@ Some values need more detail:
   line.
 - A diagnostic's `expected` is an id of the form `<group>.<variant>`, such
   as `sets.count-and-reps`. The runner composes it from the name of the Rust
-  `Expected` variant in kebab case. The groups are `line`, `exercise`,
-  `header`, `sets`, `reuse`, `property`, `description`, and `number`.
+  `Expected` variant in kebab case. The groups of `diagnostics` are `line`,
+  `exercise`, `header`, `sets`, `reuse`, `property`, `description`, and
+  `number`. The group of `structure` is `program`.
+- A `heading` is `null` when the program has no week or day line at that
+  place. Every exercise line still needs a week and a day to exist under, so
+  the model makes one with no heading:
+  - Lines before the first week line go under a week with a `null` heading.
+  - Exercise lines before the first day line of their week go in a day
+    with a `null` heading.
+  - A program with no headings is one such week that holds one such day.
+
+  An exercise line in a day with a `null` heading is considered an error. `Program::structure_errors` reports it as
+  `program.day-line`, once for each such day, at the day's first exercise
+  line.
+
+  A day line in a week with a `null` heading is an error too.
+  `Program::structure_errors` reports it as `program.week-line`, once for
+  such a week, at the week's first day line. Its `found` is `##`, a space
+  and the day's name.
+
+- A heading's `name` is the rest of its line after its `#` marks and the
+  whitespace after them.
+- A location's `line` counts from 1 and its `column` from 0, in UTF-16 code
+  units. A span's `end` is the place just after its
+  last character, and a line's span leaves out its line break. An entry
+  joined over several physical lines spans all of them, and so does a
+  description of several `//` lines.
+- An entry's `headerText` is the text before the first `/` that starts a
+  section, whitespace included. Its `header` is `null` when the header has
+  an error.
+
+`Program::from_json` converts the model back from JSON into a program. The JSON comes from outside the program, so it is checked as strictly as the parser checks text. A
+program it returns encodes back to the same JSON, with the keys of each
+object in the order that `Program::to_json` provides.
+
+- Every object has exactly the keys of its shape, and every value has the
+  type of its shape. As is customary with JSON, the keys may be arbitrarily ordered, but the order of an array's items matters. A whole number fits in 32 bits, a location's `line` is at least 1, and a span does not start after it ends.
+- An entry holds its content twice: as text (`headerText` and the `text`
+  of each section) and as parsed values (`header`, the fields of each
+  section, and the spans). The text is the one that counts.
+  `Program::from_json` joins the text with `/`, parses it as an exercise
+  line, and rejects the entry unless its parsed values match what the
+  parser gives. The next rule covers `descriptions` and `notes`.
+  - Spans are counted from the entry's `span.start`. So an entry may move
+    to another place in the program when all of its spans move with it.
+  - To change an entry, change its text and send the values that the new
+    text parses to. A change to a parsed value alone, such as a name in
+    `header`, is rejected. This limit goes away once Workload can print
+    an entry's text from its values.
+- A heading's `name`, a note's `text`, and a description's `current` and
+  `content` must be ones that the parser can give. A heading holds at most
+  one description.
+- Only the first week, and the first day of a week, may have a `null`
+  heading, and such a week or day is never empty.
+
+An error names the path of the first value that breaks a rule, such as
+`weeks[0].days[1].entries[0].header.variants[0].name`.
+
+### Model schema
+
+`schemas/program.schema.json` is a strict JSON Schema (draft 2020-12) for
+the value that `Program::to_json` returns. Every object lists all of its
+keys as required and allows no other key. A whole number fits a `u32`. A
+decimal, such as an `amount`, is a string.
+
+`just schema` runs `crates/workload/tests/schema.rs`. It validates the
+model of every `.wkl` file in `conformance/` and of
+`crates/workload/tests/schema/every-construct.wkl`. It fails when the
+schema declares a `kind` that no output shows. It also fails when the
+schema accepts an output with a key removed, a key added, or a value of
+the wrong form.
+
+When the model's shape changes, change the schema in the same commit. A
+new kind needs a line in the file `every-construct.wkl` to ensure that it is tested
+as part of the conformance test suite.
 
 ## License
 

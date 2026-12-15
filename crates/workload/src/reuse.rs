@@ -78,6 +78,20 @@ pub struct Reuse {
 }
 
 impl Reuse {
+    pub(crate) fn new(
+        label: Option<String>,
+        name: String,
+        week: Option<u32>,
+        day: Option<u32>,
+    ) -> Self {
+        Self {
+            label,
+            name,
+            week,
+            day,
+        }
+    }
+
     /// The label before `:`.
     pub fn label(&self) -> Option<&str> {
         self.label.as_deref()

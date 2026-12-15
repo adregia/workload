@@ -22,5 +22,41 @@
         ]
       }
     ]
+  },
+  "model": {
+    "weeks": [
+      {
+        "days": [
+          {
+            "entries": [
+              {
+                "descriptions": [
+                  {
+                    "span": {
+                      "start": { "line": 1, "column": 0 },
+                      "end": { "line": 1, "column": 25 }
+                    },
+                    "content": {
+                      "kind": "text",
+                      "text": "Brace before each rep."
+                    }
+                  },
+                  {
+                    "span": {
+                      "start": { "line": 3, "column": 0 },
+                      "end": { "line": 3, "column": 30 }
+                    },
+                    "content": {
+                      "kind": "text",
+                      "text": "Use straps on the last set."
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
   }
 }

@@ -1,0 +1,28 @@
+{
+  "rules": ["program.day-needs-week"],
+  "note": "Reporting the run of day lines once, at its first line, giving `found` as `##`, a space and the day's name, and holding the days in a week that was not written, are Workload's own choices.",
+  "diagnostics": [],
+  "structure": [
+    {
+      "line": 1,
+      "column": 0,
+      "found": "## Lower",
+      "expected": "program.week-line"
+    }
+  ],
+  "model": {
+    "weeks": [
+      {
+        "heading": null,
+        "days": [
+          { "heading": { "name": "Lower" }, "entries": [{}] },
+          { "heading": { "name": "Upper" }, "entries": [{}] }
+        ]
+      },
+      {
+        "heading": { "name": "Block 2" },
+        "days": [{ "heading": { "name": "Lower" }, "entries": [{}] }]
+      }
+    ]
+  }
+}

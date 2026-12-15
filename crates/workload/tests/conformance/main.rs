@@ -3,14 +3,14 @@
 //! format is described in the repository README.
 
 mod actual;
-mod json;
 mod selftest;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use json::Json;
+use workload::json::{self, Value};
+use workload::model::Program;
 
 #[test]
 fn conformance_cases_pass() {
@@ -50,7 +50,7 @@ fn suite_failures(root: &Path) -> Vec<String> {
 fn rule_ids(root: &Path, failures: &mut Vec<String>) -> BTreeSet<String> {
     let mut ids = BTreeSet::new();
     let rules = match read_json(&root.join("rules.json")) {
-        Ok(Json::Array(rules)) => rules,
+        Ok(Value::Array(rules)) => rules,
         Ok(_) => {
             failures.push("conformance/rules.json: expected an array of rules".to_owned());
             return ids;
@@ -72,8 +72,8 @@ fn rule_ids(root: &Path, failures: &mut Vec<String>) -> BTreeSet<String> {
     ids
 }
 
-fn rule_id(rule: &Json) -> Result<&str, String> {
-    let Json::Object(fields) = rule else {
+fn rule_id(rule: &Value) -> Result<&str, String> {
+    let Value::Object(fields) = rule else {
         return Err("expected an object with `id`, `rule` and `source`".to_owned());
     };
     if let Some((key, _)) = fields
@@ -85,7 +85,7 @@ fn rule_id(rule: &Json) -> Result<&str, String> {
         ));
     }
     let text = |key: &str| match rule.get(key) {
-        Some(Json::String(text)) if !text.trim().is_empty() => Ok(text.as_str()),
+        Some(Value::String(text)) if !text.trim().is_empty() => Ok(text.as_str()),
         _ => Err(format!("expected a non-empty string `{key}`")),
     };
     let id = text("id")?;
@@ -157,20 +157,24 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
         Ok(input) => input,
         Err(error) => return vec![format!("cannot read the `.wkl` input: {error}")],
     };
-    let Json::Object(fields) = &expectation else {
+    let Value::Object(fields) = &expectation else {
         return vec!["expected a JSON object".to_owned()];
     };
     let mut messages = Vec::new();
     let mut expected = Vec::new();
+    let mut expected_model = None;
+    let mut expected_structure = None;
     for (key, value) in fields {
         match key.as_str() {
             "rules" => check_rules(value, rules, cited, &mut messages),
             "diagnostics" | "tree" => expected.push((key.clone(), value.clone())),
-            "note" if matches!(value, Json::String(_)) => {}
+            "structure" => expected_structure = Some(value),
+            "model" => expected_model = Some(value),
+            "note" if matches!(value, Value::String(_)) => {}
             "note" => messages.push(format!("note: expected a string, found {value}")),
-            "model" | "resolved" => messages.push(format!("`{key}` is not supported yet")),
+            "resolved" => messages.push(format!("`{key}` is not supported yet")),
             _ => messages.push(format!(
-                "unknown key `{key}`; a case has `rules`, `diagnostics`, an optional `tree` and an optional `note`"
+                "unknown key `{key}`; a case has `rules`, `diagnostics`, an optional `tree`, an optional `structure`, an optional `model` and an optional `note`"
             )),
         }
     }
@@ -187,22 +191,30 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
         ));
     }
     match_expectation(
-        &Json::Object(expected),
+        &Value::Object(expected),
         &actual::actual(&parse),
         "",
         &mut messages,
     );
+    let program = Program::from_tree(&parse.tree);
+    if let Some(expected_structure) = expected_structure {
+        let structure = actual::diagnostics(&program.structure_errors());
+        match_expectation(expected_structure, &structure, "structure", &mut messages);
+    }
+    if let Some(expected_model) = expected_model {
+        match_expectation(expected_model, &program.to_json(), "model", &mut messages);
+    }
     messages
 }
 
 fn check_rules(
-    value: &Json,
+    value: &Value,
     rules: &BTreeSet<String>,
     cited: &mut BTreeSet<String>,
     messages: &mut Vec<String>,
 ) {
     let ids = match value {
-        Json::Array(ids) if !ids.is_empty() => ids,
+        Value::Array(ids) if !ids.is_empty() => ids,
         _ => {
             messages.push(format!(
                 "rules: expected a non-empty array of rule ids, found {value}"
@@ -212,10 +224,10 @@ fn check_rules(
     };
     for id in ids {
         match id {
-            Json::String(id) if rules.contains(id) => {
+            Value::String(id) if rules.contains(id) => {
                 cited.insert(id.clone());
             }
-            Json::String(id) => messages.push(format!(
+            Value::String(id) => messages.push(format!(
                 "rules: `{id}` is not an id in conformance/rules.json"
             )),
             other => messages.push(format!("rules: expected a rule id, found {other}")),
@@ -223,9 +235,9 @@ fn check_rules(
     }
 }
 
-fn match_expectation(expected: &Json, actual: &Json, path: &str, messages: &mut Vec<String>) {
+fn match_expectation(expected: &Value, actual: &Value, path: &str, messages: &mut Vec<String>) {
     match (expected, actual) {
-        (Json::Object(expected_fields), Json::Object(actual_fields)) => {
+        (Value::Object(expected_fields), Value::Object(actual_fields)) => {
             for (key, expected) in expected_fields {
                 let at = if path.is_empty() {
                     key.clone()
@@ -244,14 +256,14 @@ fn match_expectation(expected: &Json, actual: &Json, path: &str, messages: &mut 
                 }
             }
         }
-        (Json::Array(expected_items), Json::Array(actual_items))
+        (Value::Array(expected_items), Value::Array(actual_items))
             if expected_items.len() == actual_items.len() =>
         {
             for (index, (expected, actual)) in expected_items.iter().zip(actual_items).enumerate() {
                 match_expectation(expected, actual, &format!("{path}[{index}]"), messages);
             }
         }
-        (Json::Array(expected_items), Json::Array(actual_items)) => messages.push(format!(
+        (Value::Array(expected_items), Value::Array(actual_items)) => messages.push(format!(
             "{path}: expected length {}, actual length {}\n  expected: {expected}\n  actual:   {actual}",
             expected_items.len(),
             actual_items.len()
@@ -263,7 +275,7 @@ fn match_expectation(expected: &Json, actual: &Json, path: &str, messages: &mut 
     }
 }
 
-fn read_json(path: &Path) -> Result<Json, String> {
+fn read_json(path: &Path) -> Result<Value, String> {
     let text = fs::read_to_string(path).map_err(|e| format!("cannot read: {e}"))?;
     json::parse(&text).map_err(|e| format!("invalid JSON at {e}"))
 }

@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::Path;
 
-use crate::json;
+use workload::json;
 
 const RULES: &str =
     r#"[{"id": "lines.blank", "rule": "An empty line is blank.", "source": "doc"}]"#;
@@ -201,12 +201,7 @@ fn a_malformed_expectation_is_reported() {
         (
             "unknown-key",
             r#"{"rules": ["lines.blank"], "diagnostics": [], "three": {}}"#,
-            "unknown key `three`; a case has `rules`, `diagnostics`, an optional `tree` and an optional `note`",
-        ),
-        (
-            "model",
-            r#"{"rules": ["lines.blank"], "diagnostics": [], "model": {}}"#,
-            "`model` is not supported yet",
+            "unknown key `three`; a case has `rules`, `diagnostics`, an optional `tree`, an optional `structure`, an optional `model` and an optional `note`",
         ),
         (
             "resolved",
@@ -286,6 +281,64 @@ fn a_case_whose_output_differs_is_reported_with_the_path_of_each_difference() {
         "conformance/lines/case.json: tree.lines[1].kind: values differ\n  expected: \"exercise\"\n  actual:   \"blank\"",
     ];
     assert_eq!(failures, expected);
+}
+
+#[test]
+fn a_model_expectation_is_matched_against_the_program_built_from_the_tree() {
+    let input = "# Base\n// Slow.\nPlank\n";
+    let passes = r#"{
+        "rules": ["lines.blank"],
+        "diagnostics": [],
+        "model": {"weeks": [{
+            "heading": {"name": "Base", "span": {"start": {"line": 1, "column": 0}}},
+            "days": [{"heading": null, "entries": [{"descriptions": [{"content": {"text": "Slow."}}]}]}]
+        }]}
+    }"#;
+    assert_eq!(case_failures("model-passes", input, passes), [""; 0]);
+    let differs = r#"{
+        "rules": ["lines.blank"],
+        "diagnostics": [],
+        "tree": {"lines": [{"kind": "week"}, {}, {}]},
+        "model": {"weeks": [{"heading": {"name": "Peak", "kind": "week"}, "days": [{"heading": {}}]}]}
+    }"#;
+    let expected = [
+        "conformance/lines/case.json: model.weeks[0].heading.name: values differ\n  expected: \"Peak\"\n  actual:   \"Base\"",
+        "conformance/lines/case.json: model.weeks[0].heading.kind: no such key in the output; the keys here are name, span, descriptions, notes",
+        "conformance/lines/case.json: model.weeks[0].days[0].heading: values differ\n  expected: {}\n  actual:   null",
+    ];
+    assert_eq!(case_failures("model-differs", input, differs), expected);
+}
+
+#[test]
+fn a_structure_expectation_is_matched_against_the_structure_errors_of_the_program() {
+    let input = "Plank\n# Base\n  Hollow Hold\n## Mon\n";
+    let passes = r#"{
+        "rules": ["lines.blank"],
+        "diagnostics": [],
+        "structure": [
+            {"line": 1, "column": 0, "found": "Plank", "expected": "program.day-line"},
+            {"line": 3, "found": "  Hollow Hold"}
+        ]
+    }"#;
+    assert_eq!(case_failures("structure-passes", input, passes), [""; 0]);
+    let differs = r#"{
+        "rules": ["lines.blank"],
+        "diagnostics": [],
+        "structure": [{"line": 2, "expected": "program.day-line"}]
+    }"#;
+    let expected = [
+        "conformance/lines/case.json: structure: expected length 1, actual length 2\n  expected: [{\"line\":2,\"expected\":\"program.day-line\"}]\n  actual:   [{\"line\":1,\"column\":0,\"found\":\"Plank\",\"expected\":\"program.day-line\"},{\"line\":3,\"column\":0,\"found\":\"  Hollow Hold\",\"expected\":\"program.day-line\"}]",
+    ];
+    assert_eq!(case_failures("structure-differs", input, differs), expected);
+}
+
+#[test]
+fn a_case_without_a_structure_expectation_does_not_check_the_structure() {
+    let expectation = r#"{"rules": ["lines.blank"], "diagnostics": []}"#;
+    assert_eq!(
+        case_failures("no-structure", "Plank\n", expectation),
+        [""; 0]
+    );
 }
 
 #[test]

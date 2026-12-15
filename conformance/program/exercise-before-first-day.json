@@ -1,0 +1,28 @@
+{
+  "rules": ["program.exercise-needs-day"],
+  "note": "Reporting the run of exercise lines once, at its first line, and holding them in a day that was not written, are Workload's own choices.",
+  "diagnostics": [],
+  "structure": [
+    {
+      "line": 2,
+      "column": 0,
+      "found": "Foam Roll",
+      "expected": "program.day-line"
+    }
+  ],
+  "model": {
+    "weeks": [
+      {
+        "heading": { "name": "Mesocycle 1" },
+        "days": [
+          { "heading": null, "entries": [{}, {}] },
+          { "heading": { "name": "Monday" }, "entries": [{}] }
+        ]
+      },
+      {
+        "heading": { "name": "Mesocycle 2" },
+        "days": [{ "heading": { "name": "Monday" }, "entries": [{}] }]
+      }
+    ]
+  }
+}

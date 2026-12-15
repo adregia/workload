@@ -30,5 +30,38 @@
       },
       { "kind": "exercise", "descriptions": [] }
     ]
+  },
+  "model": {
+    "weeks": [
+      {
+        "heading": {
+          "descriptions": [
+            {
+              "span": {
+                "start": { "line": 1, "column": 0 },
+                "end": { "line": 3, "column": 32 }
+              },
+              "content": { "kind": "text" }
+            }
+          ]
+        },
+        "days": [
+          {
+            "heading": {
+              "descriptions": [
+                {
+                  "span": {
+                    "start": { "line": 5, "column": 0 },
+                    "end": { "line": 7, "column": 14 }
+                  },
+                  "content": { "kind": "text" }
+                }
+              ]
+            },
+            "entries": [{ "descriptions": [] }]
+          }
+        ]
+      }
+    ]
   }
 }
