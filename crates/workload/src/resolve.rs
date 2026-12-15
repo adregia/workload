@@ -139,9 +139,9 @@ pub fn resolve(program: &Program, exercises: &ExerciseList) -> Resolved {
         if is_template(entry) {
             continue;
         }
-        for (variant, at) in header.variants().iter().zip(name_starts(entry)) {
+        for (variant, column) in header.variants().iter().zip(name_columns(entry)) {
             if exercises.lookup(variant.name()).is_none() {
-                errors.push(unknown_exercise(entry, at, variant.name()));
+                errors.push(unknown_exercise(entry, column, variant.name()));
             }
         }
     }
@@ -161,23 +161,27 @@ fn is_template(entry: &Entry) -> bool {
     })
 }
 
-fn name_starts(entry: &Entry) -> impl Iterator<Item = usize> + '_ {
+fn name_columns(entry: &Entry) -> impl Iterator<Item = usize> + '_ {
     let text = entry.header_text();
     let names = text.find(':').map_or(0, |colon| colon + 1);
-    text[names..].split('|').scan(names, |start, piece| {
+    let pieces = text[names..].split('|');
+    pieces.scan(utf16_len(&text[..names]), |column, piece| {
         let name = piece.find(|c: char| !c.is_whitespace() && c != '!');
-        let at = *start + name.unwrap_or(0);
-        *start += piece.len() + 1;
+        let at = *column + utf16_len(&piece[..name.unwrap_or(0)]);
+        *column += utf16_len(piece) + 1;
         Some(at)
     })
 }
 
-fn unknown_exercise(entry: &Entry, at: usize, name: &str) -> Diagnostic {
+fn utf16_len(text: &str) -> usize {
+    text.chars().map(char::len_utf16).sum()
+}
+
+fn unknown_exercise(entry: &Entry, column: usize, name: &str) -> Diagnostic {
     let start = entry.header_span().start();
-    let before: usize = entry.header_text()[..at].chars().map(char::len_utf16).sum();
     Diagnostic {
         line: widen(start.line()),
-        column: widen(start.column()).saturating_add(before),
+        column: widen(start.column()).saturating_add(column),
         found: name.to_owned(),
         expected: ResolveExpected::KnownExercise.into(),
     }
