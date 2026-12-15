@@ -23,17 +23,50 @@ pub enum Value {
     String(String),
     /// An array.
     Array(Vec<Value>),
-    /// An object, with its keys in input order and no key twice.
-    Object(Vec<(String, Value)>),
+    /// An object.
+    Object(Object),
 }
 
 impl Value {
     /// The value of `key`, if this is an object that has it.
     pub fn get(&self, key: &str) -> Option<&Value> {
         match self {
-            Self::Object(fields) => fields.iter().find(|(k, _)| k == key).map(|(_, v)| v),
+            Self::Object(object) => {
+                let mut fields = object.fields.iter();
+                fields.find(|(k, _)| k == key).map(|(_, v)| v)
+            }
             _ => None,
         }
+    }
+}
+
+/// The fields of a JSON object, in order, with no key twice.
+///
+/// Two objects are equal when their fields are, in the same order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Object {
+    fields: Vec<(String, Value)>,
+}
+
+impl Object {
+    /// The object that holds `fields` in the order given, or `None` if two
+    /// of them have the same key.
+    pub fn new(fields: Vec<(String, Value)>) -> Option<Self> {
+        let mut seen = HashSet::with_capacity(fields.len());
+        let unique = fields.iter().all(|(key, _)| seen.insert(key.as_str()));
+        unique.then_some(Self { fields })
+    }
+
+    /// Each key and its value, in order.
+    pub fn fields(&self) -> &[(String, Value)] {
+        &self.fields
+    }
+
+    /// Each key and its value, in order. The values can be changed, but the
+    /// keys cannot.
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = (&str, &mut Value)> {
+        let fields = self.fields.iter_mut();
+        fields.map(|(key, value)| (key.as_str(), value))
     }
 }
 
@@ -232,7 +265,7 @@ impl Parser<'_> {
         let mut seen = HashSet::new();
         self.skip_whitespace();
         if self.eat("}") {
-            return Ok(Value::Object(fields));
+            return Ok(Value::Object(Object { fields }));
         }
         loop {
             self.skip_whitespace();
@@ -254,7 +287,7 @@ impl Parser<'_> {
             fields.push((key, value));
             self.skip_whitespace();
             if self.eat("}") {
-                return Ok(Value::Object(fields));
+                return Ok(Value::Object(Object { fields }));
             }
             if !self.eat(",") {
                 return Err(self.expected("`,` or `}`"));
@@ -395,7 +428,9 @@ impl Parser<'_> {
 }
 
 impl fmt::Display for Value {
-    /// Prints compact JSON that [`parse`] reads back as an equal value.
+    /// Prints compact JSON. [`parse`] reads it back as an equal value,
+    /// unless its arrays and objects nest more than [`MAX_DEPTH`] levels
+    /// deep.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Null => f.write_str("null"),
@@ -412,9 +447,9 @@ impl fmt::Display for Value {
                 }
                 f.write_str("]")
             }
-            Self::Object(fields) => {
+            Self::Object(object) => {
                 f.write_str("{")?;
-                for (index, (key, value)) in fields.iter().enumerate() {
+                for (index, (key, value)) in object.fields.iter().enumerate() {
                     if index > 0 {
                         f.write_str(",")?;
                     }
@@ -457,6 +492,10 @@ mod tests {
         Value::Number(Number::new(text).expect("the text is a JSON number"))
     }
 
+    fn object(fields: Vec<(String, Value)>) -> Value {
+        Value::Object(Object::new(fields).expect("no key is repeated"))
+    }
+
     #[test]
     fn parses_every_kind_of_value() {
         let text = r#" { "a": [null, true, false, 0, 7, 18446744073709551615], "b": {"c": "d"}, "e": [ ], "f": { } } "#;
@@ -468,14 +507,11 @@ mod tests {
             number("7"),
             number("18446744073709551615"),
         ];
-        let expected = Value::Object(vec![
+        let expected = object(vec![
             ("a".to_owned(), Value::Array(items)),
-            (
-                "b".to_owned(),
-                Value::Object(vec![("c".to_owned(), string("d"))]),
-            ),
+            ("b".to_owned(), object(vec![("c".to_owned(), string("d"))])),
             ("e".to_owned(), Value::Array(vec![])),
-            ("f".to_owned(), Value::Object(vec![])),
+            ("f".to_owned(), object(vec![])),
         ]);
         assert_eq!(parse(text), Ok(expected));
     }
@@ -758,7 +794,7 @@ mod tests {
             ("q\u{1}".to_owned(), string("\"\\\n\r\t\u{2028}x")),
             ("n".to_owned(), Value::Array(vec![Value::Null, true.into()])),
         ];
-        let value = Value::Array(vec![Value::Object(fields), number("-1.5")]);
+        let value = Value::Array(vec![object(fields), number("-1.5")]);
         let mut counter = FailingWriter {
             writes: 0,
             fail_at: usize::MAX,
@@ -777,6 +813,38 @@ mod tests {
         assert_eq!(object.get("a"), Some(&number("1")));
         assert_eq!(object.get("b"), None);
         assert_eq!(Value::Array(vec![]).get("a"), None);
+    }
+
+    #[test]
+    fn an_object_is_made_only_from_fields_with_no_key_twice() {
+        let field = |key: &str, value: u32| (key.to_owned(), Value::from(value));
+        let fields = vec![field("sled", 1), field("Sled", 2), field("", 3)];
+        let object = Object::new(fields.clone()).expect("the keys differ");
+        assert_eq!(object.fields(), fields);
+        let value = Value::Object(object);
+        assert_eq!(parse(&value.to_string()), Ok(value));
+        let repeated = [
+            vec![field("sled", 1), field("sled", 1)],
+            vec![field("sled", 1), field("yoke", 2), field("sled", 3)],
+        ];
+        for fields in repeated {
+            assert_eq!(Object::new(fields.clone()), None, "{fields:?}");
+        }
+        assert_eq!(Object::new(vec![]), Some(Object::default()));
+    }
+
+    #[test]
+    fn the_values_of_an_object_can_be_changed() {
+        let fields = vec![
+            ("sled".to_owned(), 1_u32.into()),
+            ("yoke".to_owned(), Value::Null),
+        ];
+        let mut object = Object::new(fields).expect("the keys differ");
+        for (key, value) in object.iter_mut() {
+            *value = key.into();
+        }
+        let printed = Value::Object(object).to_string();
+        assert_eq!(printed, r#"{"sled":"sled","yoke":"yoke"}"#);
     }
 
     #[test]

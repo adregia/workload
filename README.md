@@ -361,7 +361,8 @@ object in the order that `Program::to_json` provides.
   line, and rejects the entry unless its parsed values match what the
   parser gives. The next rule covers `descriptions` and `notes`.
   - Spans are counted from the entry's `span.start`. So an entry may move
-    to another place in the program when all of its spans move with it.
+    to another place in the program when all of its spans move with it,
+    if the lines stay in source order.
   - To change an entry, change its text and send the values that the new
     text parses to. A change to a parsed value alone, such as a name in
     `header`, is rejected. This limit goes away once Workload can print
@@ -371,6 +372,8 @@ object in the order that `Program::to_json` provides.
   one description.
 - Only the first week, and the first day of a week, may have a `null`
   heading, and such a week or day is never empty.
+- The week, day, and exercise lines are in source order: each starts on a
+  later line than the one before it ends on.
 
 An error names the path of the first value that breaks a rule, such as
 `weeks[0].days[1].entries[0].header.variants[0].name`.

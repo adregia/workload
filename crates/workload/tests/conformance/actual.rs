@@ -8,7 +8,7 @@ use workload::{
     PropertyValue, Reps, Reuse, Section, SectionKind, SetGroup, SetList,
 };
 
-use workload::json::Value;
+use workload::json::{Object, Value};
 
 type Fields = Vec<(&'static str, Value)>;
 
@@ -331,22 +331,16 @@ fn note(note: &Note) -> Value {
 }
 
 fn object(fields: Fields) -> Value {
-    Value::Object(
-        fields
-            .into_iter()
-            .map(|(key, value)| (key.to_owned(), value))
-            .collect(),
-    )
+    let fields = fields
+        .into_iter()
+        .map(|(key, value)| (key.to_owned(), value));
+    Value::Object(Object::new(fields.collect()).expect("a shape has no key twice"))
 }
 
 fn tagged(kind: &str, fields: Fields) -> Value {
-    let mut tagged = vec![("kind".to_owned(), kind.into())];
-    tagged.extend(
-        fields
-            .into_iter()
-            .map(|(key, value)| (key.to_owned(), value)),
-    );
-    Value::Object(tagged)
+    let mut all = vec![("kind", kind.into())];
+    all.extend(fields);
+    object(all)
 }
 
 fn array<T>(items: &[T], item: impl Fn(&T) -> Value) -> Value {

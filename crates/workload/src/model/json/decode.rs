@@ -57,6 +57,14 @@
 //! - Such a week holds at least one day, and such a day at least one entry,
 //!   as [`Program::from_tree`] builds them.
 //!
+//! ## Order of the lines
+//!
+//! - Each week, day, and exercise line starts on a later line than the one
+//!   before it ends on. So the diagnostics that follow the order of the
+//!   arrays, such as [`Program::structure_errors`], are in source order.
+//! - The lines need not be next to each other, because blank lines,
+//!   descriptions, and notes may come between them.
+//!
 //! ## Text that is parsed again
 //!
 //! It is always followed by `\r\n`. So nothing after it can join it, and a
@@ -66,7 +74,7 @@ use std::fmt;
 
 use super::{content as encode_content, entry as encode_entry};
 use crate::annotation::Gap;
-use crate::json::Value;
+use crate::json::{Object, Value};
 use crate::model::{
     Day, Description, Entry, Heading, Location, Note, Program, Span, Week, entry_text,
     heading_line, heading_name,
@@ -109,6 +117,8 @@ impl Program {
     ///   value of the entry except its descriptions and notes must equal
     ///   what the parser gives for that text at the entry's `span.start`. An
     ///   entry may move to another place with all of its spans.
+    /// - The week, day, and exercise lines are in source order: each starts
+    ///   on a later line than the one before it ends on.
     /// - A heading's name, a note's text and a description's mark and
     ///   content must be ones that the parser can give.
     /// - Only the first week, and the first day of a week, may have no
@@ -166,7 +176,40 @@ fn program(value: &Value, path: &Path<'_>) -> Result<Program, JsonError> {
         empty: week.days.is_empty(),
     });
     check_unwritten(&path, slots, &WEEKS)?;
+    check_order(&path, &weeks)?;
     Ok(Program::new(weeks))
+}
+
+fn check_order(path: &Path<'_>, weeks: &[Week]) -> Result<(), JsonError> {
+    let mut last = 0;
+    let mut check = |path: &Path<'_>, span: Span| {
+        let start = span.start.line;
+        if start <= last {
+            let message =
+                format!("starts on line {start}, but the one before it ends on line {last}");
+            return Err(path.key("span").error(message));
+        }
+        last = span.end.line;
+        Ok(())
+    };
+    for (index, week) in weeks.iter().enumerate() {
+        let path = path.index(index);
+        if let Some(heading) = &week.heading {
+            check(&path.key("heading"), heading.span)?;
+        }
+        let path = path.key("days");
+        for (index, day) in week.days.iter().enumerate() {
+            let path = path.index(index);
+            if let Some(heading) = &day.heading {
+                check(&path.key("heading"), heading.span)?;
+            }
+            let path = path.key("entries");
+            for (index, entry) in day.entries.iter().enumerate() {
+                check(&path.index(index), entry.span)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn week(value: &Value, path: &Path<'_>) -> Result<Week, JsonError> {
@@ -354,13 +397,14 @@ fn moved(mut entry: Entry, start: Location) -> Option<Entry> {
 
 fn same(expected: &Value, actual: &Value, path: &Path<'_>) -> Result<(), JsonError> {
     match (expected, actual) {
-        (Value::Object(wanted), Value::Object(fields)) => {
-            for (key, want) in wanted {
+        (Value::Object(wanted), Value::Object(object)) => {
+            for (key, want) in wanted.fields() {
                 let missing = || path.error(format!("missing key `{key}`"));
                 same(want, actual.get(key).ok_or_else(missing)?, &path.key(key))?;
             }
-            let keys: Vec<_> = wanted.iter().map(|(key, _)| key.as_str()).collect();
-            exact_keys(fields, path, &keys)
+            let wanted = wanted.fields().iter();
+            let keys: Vec<_> = wanted.map(|(key, _)| key.as_str()).collect();
+            exact_keys(object, path, &keys)
         }
         (Value::Array(wanted), Value::Array(items)) if wanted.len() != items.len() => {
             let (want, have) = (wanted.len(), items.len());
@@ -497,22 +541,20 @@ fn object<'v, const N: usize>(
     path: &Path<'_>,
     keys: [&str; N],
 ) -> Result<[&'v Value; N], JsonError> {
-    let Value::Object(fields) = value else {
+    let Value::Object(object) = value else {
         return Err(expected(path, "an object", value));
     };
-    exact_keys(fields, path, &keys)?;
+    exact_keys(object, path, &keys)?;
     Ok(keys.map(|key| value.get(key).expect("exact_keys found every key")))
 }
 
-fn exact_keys(fields: &[(String, Value)], path: &Path<'_>, keys: &[&str]) -> Result<(), JsonError> {
-    for (index, (key, _)) in fields.iter().enumerate() {
+fn exact_keys(object: &Object, path: &Path<'_>, keys: &[&str]) -> Result<(), JsonError> {
+    let fields = object.fields();
+    for (key, _) in fields {
         if !keys.contains(&key.as_str()) {
             let shape: Vec<_> = keys.iter().map(|key| format!("`{key}`")).collect();
             let message = format!("unknown key; expected only {}", shape.join(", "));
             return Err(path.key(key).error(message));
-        }
-        if fields[..index].iter().any(|(earlier, _)| earlier == key) {
-            return Err(path.key(key).error("repeated key"));
         }
     }
     let missing = keys
@@ -645,14 +687,18 @@ mod tests {
         conformance.chain(SOURCES.map(str::to_owned)).collect()
     }
 
+    fn object_of(fields: Vec<(String, Value)>) -> Value {
+        Value::Object(Object::new(fields).expect("no key is repeated"))
+    }
+
     fn sorted(value: &Value) -> Value {
         match value {
-            Value::Object(fields) => {
-                let mut fields: Vec<_> = (fields.iter())
+            Value::Object(object) => {
+                let mut fields: Vec<_> = (object.fields().iter())
                     .map(|(key, value)| (key.clone(), sorted(value)))
                     .collect();
                 fields.sort_by(|(a, _), (b, _)| a.cmp(b));
-                Value::Object(fields)
+                object_of(fields)
             }
             Value::Array(items) => Value::Array(items.iter().map(sorted).collect()),
             other => other.clone(),
@@ -661,9 +707,9 @@ mod tests {
 
     fn reversed(value: &Value) -> Value {
         match value {
-            Value::Object(fields) => {
-                let fields = fields.iter().rev();
-                Value::Object(fields.map(|(k, v)| (k.clone(), reversed(v))).collect())
+            Value::Object(object) => {
+                let fields = object.fields().iter().rev();
+                object_of(fields.map(|(k, v)| (k.clone(), reversed(v))).collect())
             }
             Value::Array(items) => Value::Array(items.iter().map(reversed).collect()),
             other => other.clone(),
@@ -722,17 +768,18 @@ mod tests {
         };
         let mut edits = vec![(other_type, Edit::Changes)];
         match value {
-            Value::Object(fields) => {
+            Value::Object(object) => {
+                let fields = object.fields();
                 for index in 0..fields.len() {
-                    let mut fewer = fields.clone();
+                    let mut fewer = fields.to_vec();
                     fewer.remove(index);
-                    edits.push((Value::Object(fewer), Edit::Reshapes));
+                    edits.push((object_of(fewer), Edit::Reshapes));
                 }
-                let mut more = fields.clone();
+                let mut more = fields.to_vec();
                 more.push(("unknown".to_owned(), Value::Null));
-                edits.push((Value::Object(more), Edit::Reshapes));
+                edits.push((object_of(more), Edit::Reshapes));
                 let backwards = fields.iter().rev().cloned().collect();
-                edits.push((Value::Object(backwards), Edit::Reorders));
+                edits.push((object_of(backwards), Edit::Reorders));
             }
             Value::Number(number) => {
                 let number = number.as_u64().expect("the model holds whole numbers");
@@ -754,7 +801,10 @@ mod tests {
 
     fn children(value: &mut Value) -> Vec<(String, &mut Value)> {
         match value {
-            Value::Object(fields) => fields.iter_mut().map(|(k, v)| (k.clone(), v)).collect(),
+            Value::Object(object) => {
+                let fields = object.iter_mut();
+                fields.map(|(k, v)| (k.to_owned(), v)).collect()
+            }
             Value::Array(items) => {
                 let items = items.iter_mut().enumerate();
                 items
@@ -838,6 +888,23 @@ mod tests {
         let mut value = model(source).to_json();
         *at(&mut value, &keys(path)) = replacement;
         value
+    }
+
+    fn move_to_line(value: &mut Value, line: u32) {
+        let first = at(value, &keys("span.start.line")).to_string();
+        let first: u32 = first.parse().expect("a line is a whole number");
+        shift_lines(value, first, line);
+    }
+
+    fn shift_lines(value: &mut Value, from: u32, to: u32) {
+        for (key, child) in children(value) {
+            if key == "line" {
+                let line: u32 = child.to_string().parse().expect("a line is a whole number");
+                *child = (line - from + to).into();
+            } else {
+                shift_lines(child, from, to);
+            }
+        }
     }
 
     fn rewritten(source: &str, from: &str, to: &str) -> Value {
@@ -935,9 +1002,6 @@ mod tests {
                 "name": "Base"}}]}"#,
         );
         assert_eq!(Program::from_json(&backwards), Ok(model("# Base")));
-        let weeks = ("weeks".to_owned(), Value::Array(vec![]));
-        let repeated = Value::Object(vec![weeks.clone(), weeks]);
-        assert_eq!(error(&repeated), rejected("weeks", "repeated key"));
     }
 
     #[test]
@@ -994,6 +1058,51 @@ mod tests {
             let value = edited(source, path, Value::Null);
             assert_eq!(error(&value), rejected(at, message), "{source:?}");
         }
+    }
+
+    #[test]
+    fn each_line_starts_on_a_later_line_than_the_one_before_it_ends_on() {
+        let source = "# Base\n## Push\nSled Push / 3x8 \\\n  / 90s\nYoke Walk\n## Pull\n# Peak";
+        let cases = [
+            ("weeks.0.days.0.heading", 1, 1),
+            ("weeks.0.days.0.entries.0", 2, 2),
+            ("weeks.0.days.0.entries.1", 4, 4),
+            ("weeks.0.days.0.entries.1", 3, 4),
+            ("weeks.0.days.1.heading", 5, 5),
+            ("weeks.1.heading", 1, 6),
+        ];
+        for (path, line, last) in cases {
+            let mut value = model(source).to_json();
+            move_to_line(at(&mut value, &keys(path)), line);
+            let mut shown = String::new();
+            for key in keys(path) {
+                shown += &match key.parse::<usize>() {
+                    Ok(index) => format!("[{index}]"),
+                    Err(_) => format!(".{key}"),
+                };
+            }
+            let span = format!("{}.span", &shown[1..]);
+            let message =
+                format!("starts on line {line}, but the one before it ends on line {last}");
+            assert_eq!(error(&value), rejected(&span, &message), "{path} {line}");
+        }
+        let mut value = model(source).to_json();
+        move_to_line(at(&mut value, &keys("weeks.1.heading")), 40);
+        let program = Program::from_json(&value).expect("a later line may leave a gap");
+        assert_eq!(program.to_json(), value);
+    }
+
+    #[test]
+    fn diagnostics_of_a_decoded_program_cannot_be_out_of_source_order() {
+        let mut value = model("Sled Push\nYoke Walk").to_json();
+        move_to_line(at(&mut value, &keys("weeks.0.days.0.entries.0")), 3);
+        assert_eq!(
+            error(&value),
+            rejected(
+                "weeks[0].days[0].entries[1].span",
+                "starts on line 2, but the one before it ends on line 3"
+            )
+        );
     }
 
     #[test]

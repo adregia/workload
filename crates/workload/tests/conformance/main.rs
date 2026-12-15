@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use workload::json::{self, Value};
+use workload::json::{self, Object, Value};
 use workload::model::Program;
 
 #[test]
@@ -73,10 +73,11 @@ fn rule_ids(root: &Path, failures: &mut Vec<String>) -> BTreeSet<String> {
 }
 
 fn rule_id(rule: &Value) -> Result<&str, String> {
-    let Value::Object(fields) = rule else {
+    let Value::Object(object) = rule else {
         return Err("expected an object with `id`, `rule` and `source`".to_owned());
     };
-    if let Some((key, _)) = fields
+    if let Some((key, _)) = object
+        .fields()
         .iter()
         .find(|(k, _)| !["id", "rule", "source"].contains(&k.as_str()))
     {
@@ -157,14 +158,14 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
         Ok(input) => input,
         Err(error) => return vec![format!("cannot read the `.wkl` input: {error}")],
     };
-    let Value::Object(fields) = &expectation else {
+    let Value::Object(object) = &expectation else {
         return vec!["expected a JSON object".to_owned()];
     };
     let mut messages = Vec::new();
     let mut expected = Vec::new();
     let mut expected_model = None;
     let mut expected_structure = None;
-    for (key, value) in fields {
+    for (key, value) in object.fields() {
         match key.as_str() {
             "rules" => check_rules(value, rules, cited, &mut messages),
             "diagnostics" | "tree" => expected.push((key.clone(), value.clone())),
@@ -191,7 +192,7 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
         ));
     }
     match_expectation(
-        &Value::Object(expected),
+        &Value::Object(Object::new(expected).expect("a parsed object has no key twice")),
         &actual::actual(&parse),
         "",
         &mut messages,
@@ -237,8 +238,8 @@ fn check_rules(
 
 fn match_expectation(expected: &Value, actual: &Value, path: &str, messages: &mut Vec<String>) {
     match (expected, actual) {
-        (Value::Object(expected_fields), Value::Object(actual_fields)) => {
-            for (key, expected) in expected_fields {
+        (Value::Object(expected_object), Value::Object(actual_object)) => {
+            for (key, expected) in expected_object.fields() {
                 let at = if path.is_empty() {
                     key.clone()
                 } else {
@@ -247,7 +248,8 @@ fn match_expectation(expected: &Value, actual: &Value, path: &str, messages: &mu
                 match actual.get(key) {
                     Some(actual) => match_expectation(expected, actual, &at, messages),
                     None => {
-                        let keys: Vec<_> = actual_fields.iter().map(|(k, _)| k.as_str()).collect();
+                        let fields = actual_object.fields().iter();
+                        let keys: Vec<_> = fields.map(|(k, _)| k.as_str()).collect();
                         messages.push(format!(
                             "{at}: no such key in the output; the keys here are {}",
                             keys.join(", ")

@@ -10,7 +10,7 @@ mod decode;
 pub use decode::JsonError;
 
 use super::{Day, Description, Entry, Heading, Location, Note, Program, Section, Span, Week};
-use crate::json::Value;
+use crate::json::{Object, Value};
 use crate::{
     CustomCall, CustomScript, Decimal, DescriptionContent, Header, Increment, LoadUnit, Modifier,
     Position, Progress, PropertyValue, Reps, Reuse, SectionKind, SetGroup, SetList, StateVariable,
@@ -384,7 +384,7 @@ fn object(fields: Fields) -> Value {
     let fields = fields
         .into_iter()
         .map(|(key, value)| (key.to_owned(), value));
-    Value::Object(fields.collect())
+    Value::Object(Object::new(fields.collect()).expect("a shape has no key twice"))
 }
 
 fn tagged(kind: &str, fields: Fields) -> Value {
@@ -885,8 +885,8 @@ mod tests {
     fn depth(value: &Value) -> usize {
         match value {
             Value::Array(items) => 1 + items.iter().map(depth).max().unwrap_or(0),
-            Value::Object(fields) => {
-                1 + (fields.iter().map(|(_, value)| depth(value)).max()).unwrap_or(0)
+            Value::Object(object) => {
+                1 + (object.fields().iter().map(|(_, value)| depth(value)).max()).unwrap_or(0)
             }
             _ => 0,
         }

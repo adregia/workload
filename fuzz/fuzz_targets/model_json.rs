@@ -1,17 +1,21 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use workload::json::{self, Value};
+use workload::json::{self, Object, Value};
 use workload::model::Program;
+
+fn object(fields: Vec<(String, Value)>) -> Value {
+    Value::Object(Object::new(fields).expect("no key is repeated"))
+}
 
 fn sorted(value: &Value) -> Value {
     match value {
         Value::Object(fields) => {
-            let mut fields: Vec<_> = (fields.iter())
+            let mut fields: Vec<_> = (fields.fields().iter())
                 .map(|(key, value)| (key.clone(), sorted(value)))
                 .collect();
             fields.sort_by(|(a, _), (b, _)| a.cmp(b));
-            Value::Object(fields)
+            object(fields)
         }
         Value::Array(items) => Value::Array(items.iter().map(sorted).collect()),
         other => other.clone(),
@@ -21,8 +25,8 @@ fn sorted(value: &Value) -> Value {
 fn reversed(value: &Value) -> Value {
     match value {
         Value::Object(fields) => {
-            let fields = fields.iter().rev();
-            Value::Object(fields.map(|(k, v)| (k.clone(), reversed(v))).collect())
+            let fields = fields.fields().iter().rev();
+            object(fields.map(|(k, v)| (k.clone(), reversed(v))).collect())
         }
         Value::Array(items) => Value::Array(items.iter().map(reversed).collect()),
         other => other.clone(),
