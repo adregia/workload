@@ -363,6 +363,7 @@ mod tests {
             column,
             found: "{~".to_owned(),
             expected: Expected::Line(LineExpected::ScriptBlockClose),
+            week: None,
         }
     }
 
@@ -526,6 +527,7 @@ mod tests {
                 column: 1,
                 found: "}".to_owned(),
                 expected: Expected::Header(HeaderExpected::NameText),
+                week: None,
             }]
         );
     }
@@ -549,12 +551,14 @@ mod tests {
                     column: 0,
                     found: "/".to_owned(),
                     expected: Expected::Header(HeaderExpected::ExerciseName),
+                    week: None,
                 },
                 Diagnostic {
                     line: 7,
                     column: 1,
                     found: "#".to_owned(),
                     expected: Expected::Header(HeaderExpected::NameText),
+                    week: None,
                 },
             ],
         );
@@ -618,6 +622,7 @@ mod tests {
                 column: 0,
                 found: "#".to_owned(),
                 expected: Expected::Exercise(ExerciseExpected::SectionAfterContinuation),
+                week: None,
             }],
         );
     }

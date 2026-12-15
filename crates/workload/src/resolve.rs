@@ -1,5 +1,7 @@
-//! Checks the exercise names of a program against the exercises its caller
-//! knows.
+//! Resolves a program; checks its exercise names against the exercises its
+//! caller knows, places each exercise line in every week it repeats in, and
+//! resolves reuse between lines. The rules for placing lines are in
+//! `repeats`, and the rules for reuse and section-wide values in `reuse`.
 //!
 //! # Rules
 //!
@@ -35,13 +37,19 @@
 //!   holds the name as written. Errors come in source order, one for each
 //!   name written. (Our own choice.)
 //!   **(pending)** Where upstream reports an unknown name.
+//! - The errors of every step come together in source order, by line and
+//!   then column. An error about one week of the program names that week,
+//!   counted from 1 among the weeks with a week line. (Our own choice.)
+
+mod repeats;
+mod reuse;
 
 use std::collections::HashMap;
 use std::fmt;
 
 use crate::diagnostic::Diagnostic;
-use crate::model::{Day, Entry, Program, Week};
-use crate::{PropertyValue, SectionKind};
+use crate::model::{Day, Entry, Heading, Location, Program, Week};
+use crate::{PropertyValue, SectionKind, SetList};
 
 /// What the resolver expected where it found a problem.
 #[non_exhaustive]
@@ -49,12 +57,33 @@ use crate::{PropertyValue, SectionKind};
 pub enum ResolveExpected {
     /// An exercise in the caller's exercise list.
     KnownExercise,
+    /// An exercise that no other line of the day has, by label and name.
+    ExerciseOncePerDay,
+    /// An exercise line that the reuse names.
+    ReuseTarget,
+    /// The line to reuse on one day of the week, or a bracket that gives
+    /// the day.
+    TargetOnOneDay,
+    /// A line to reuse that has no reuse of its own.
+    TargetWithoutReuse,
+    /// A line to reuse with one exercise, and no `|` variants.
+    TargetWithoutVariants,
+    /// At most one reuse on an exercise line.
+    OneReusePerLine,
 }
 
 impl fmt::Display for ResolveExpected {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::KnownExercise => "an exercise from the exercise list",
+            Self::ExerciseOncePerDay => "an exercise that is not already on this day",
+            Self::ReuseTarget => "an exercise line that the reuse names",
+            Self::TargetOnOneDay => {
+                "the line to reuse on one day of the week, or its day as `[day]` or `[week:day]`"
+            }
+            Self::TargetWithoutReuse => "a line to reuse that does not reuse another line",
+            Self::TargetWithoutVariants => "a line to reuse without `|` variants",
+            Self::OneReusePerLine => "one reuse per exercise line",
         })
     }
 }
@@ -119,17 +148,94 @@ impl ExerciseList {
     }
 }
 
-/// What resolving a program found.
+/// What resolving a program found: the program with its repeats and reuse
+/// resolved, and the problems found.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Resolved {
+pub struct Resolved<'p> {
+    /// The weeks that have a week line, in order.
+    pub weeks: Vec<ResolvedWeek<'p>>,
     /// The problems found, in source order.
     pub errors: Vec<Diagnostic>,
 }
 
-/// Checks every exercise name of the program against the list, and
-/// reports each name that the list does not hold.
-pub fn resolve(program: &Program, exercises: &ExerciseList) -> Resolved {
+/// A week of the resolved program.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedWeek<'p> {
+    heading: &'p Heading,
+    days: Vec<ResolvedDay<'p>>,
+}
+
+impl<'p> ResolvedWeek<'p> {
+    /// Its week line.
+    pub fn heading(&self) -> &'p Heading {
+        self.heading
+    }
+
+    /// The days that have a day line, in order.
+    pub fn days(&self) -> &[ResolvedDay<'p>] {
+        &self.days
+    }
+}
+
+/// A day of a resolved week.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedDay<'p> {
+    heading: &'p Heading,
+    exercises: Vec<ResolvedExercise<'p>>,
+}
+
+impl<'p> ResolvedDay<'p> {
+    /// Its day line.
+    pub fn heading(&self) -> &'p Heading {
+        self.heading
+    }
+
+    /// The exercises, in the order that their order numbers give.
+    pub fn exercises(&self) -> &[ResolvedExercise<'p>] {
+        &self.exercises
+    }
+}
+
+/// An exercise of a resolved day: a line written on that day, or repeated
+/// there from another week.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedExercise<'p> {
+    entry: &'p Entry,
+    reused: Option<&'p Entry>,
+    set_lists: Vec<SetList>,
+}
+
+impl<'p> ResolvedExercise<'p> {
+    /// The exercise line as written, in the week it is written in.
+    pub fn entry(&self) -> &'p Entry {
+        self.entry
+    }
+
+    /// The line that this one reuses, if its reuse found one.
+    pub fn reused(&self) -> Option<&'p Entry> {
+        self.reused
+    }
+
+    /// The set lists, with every section-wide value applied: the line's
+    /// own, or the reused line's when it has none of its own.
+    pub fn set_lists(&self) -> &[SetList] {
+        &self.set_lists
+    }
+}
+
+/// Resolves the program; checks every exercise name against the list,
+/// places each exercise line in the weeks it repeats in, and resolves
+/// reuse. The module documentation explains the rules.
+pub fn resolve<'p>(program: &'p Program, exercises: &ExerciseList) -> Resolved<'p> {
+    let mut errors = unknown_names(program, exercises);
+    let grid = repeats::place(program, &mut errors);
+    let weeks = reuse::resolve(program, &grid, &mut errors);
+    errors.sort_by_key(|error| (error.line, error.column));
+    Resolved { weeks, errors }
+}
+
+fn unknown_names(program: &Program, exercises: &ExerciseList) -> Vec<Diagnostic> {
     let mut errors = Vec::new();
     let entries = program.weeks().iter().flat_map(Week::days);
     for entry in entries.flat_map(Day::entries) {
@@ -141,11 +247,13 @@ pub fn resolve(program: &Program, exercises: &ExerciseList) -> Resolved {
         }
         for (variant, column) in header.variants().iter().zip(name_columns(entry)) {
             if exercises.lookup(variant.name()).is_none() {
-                errors.push(unknown_exercise(entry, column, variant.name()));
+                let start = entry.header_span().start();
+                let expected = ResolveExpected::KnownExercise;
+                errors.push(error_at(start, column, variant.name(), expected, None));
             }
         }
     }
-    Resolved { errors }
+    errors
 }
 
 fn fold(name: &str) -> String {
@@ -177,13 +285,19 @@ fn utf16_len(text: &str) -> usize {
     text.chars().map(char::len_utf16).sum()
 }
 
-fn unknown_exercise(entry: &Entry, column: usize, name: &str) -> Diagnostic {
-    let start = entry.header_span().start();
+fn error_at(
+    start: Location,
+    column: usize,
+    found: &str,
+    expected: ResolveExpected,
+    week_index: Option<usize>,
+) -> Diagnostic {
     Diagnostic {
         line: widen(start.line()),
         column: widen(start.column()).saturating_add(column),
-        found: name.to_owned(),
-        expected: ResolveExpected::KnownExercise.into(),
+        found: found.to_owned(),
+        expected: expected.into(),
+        week: week_index.map(|index| index + 1),
     }
 }
 
@@ -192,11 +306,76 @@ fn widen(n: u32) -> usize {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use crate::model::Section;
     use crate::{Expected, parse};
 
     use ExerciseOrigin::{BuiltIn, Custom};
+
+    pub(crate) type Error = (usize, usize, Option<usize>, String, Expected);
+
+    pub(crate) fn exercises<T>(
+        source: &str,
+        each: impl Fn(&ResolvedExercise<'_>) -> T,
+    ) -> Vec<Vec<Vec<T>>> {
+        let program = Program::from_tree(&parse(source).tree);
+        let resolved = resolve(&program, &ExerciseList::default());
+        let weeks = resolved.weeks.iter();
+        weeks
+            .map(|week| {
+                let days = week.days().iter();
+                days.map(|day| day.exercises().iter().map(&each).collect())
+                    .collect()
+            })
+            .collect()
+    }
+
+    pub(crate) fn placed(source: &str) -> Vec<Vec<Vec<String>>> {
+        exercises(source, |exercise| header(exercise.entry()))
+    }
+
+    pub(crate) fn set_lists(source: &str) -> Vec<Vec<Vec<String>>> {
+        exercises(source, |exercise| {
+            let lists = exercise.set_lists().iter().map(ToString::to_string);
+            lists.collect::<Vec<_>>().join(" / ")
+        })
+    }
+
+    pub(crate) fn reused(source: &str) -> Vec<Vec<Vec<Option<String>>>> {
+        exercises(source, |exercise| exercise.reused().map(header))
+    }
+
+    fn header(entry: &Entry) -> String {
+        entry.header_text().trim().to_owned()
+    }
+
+    pub(crate) fn errors_except_unknown_names(source: &str) -> Vec<Error> {
+        let program = Program::from_tree(&parse(source).tree);
+        let errors = resolve(&program, &ExerciseList::default()).errors;
+        let unknown = Expected::Resolve(ResolveExpected::KnownExercise);
+        let errors = errors.into_iter().filter(|error| error.expected != unknown);
+        let errors = errors.map(|error| {
+            (
+                error.line,
+                error.column,
+                error.week,
+                error.found,
+                error.expected,
+            )
+        });
+        errors.collect()
+    }
+
+    pub(crate) fn error_in_week(
+        line: usize,
+        column: usize,
+        week: usize,
+        found: &str,
+        expected: ResolveExpected,
+    ) -> Error {
+        (line, column, Some(week), found.to_owned(), expected.into())
+    }
 
     const KNOWN: [&str; 4] = ["Yoke Walk", "Keg Load", "Sandbag Over Bar", "Épée Lunge"];
 
@@ -391,6 +570,113 @@ mod tests {
             unknown_names(source, &known()),
             places(&[(6, 0, "Odd Lift")])
         );
+    }
+
+    #[test]
+    fn errors_come_in_source_order_and_an_error_about_one_week_names_it() {
+        let source = "# Base\n## Heavy\nKeg Load / ...Sled Drag\nkeg load\n# Build\n## Heavy\nTyre Toss / ...Keg Load\n";
+        let program = Program::from_tree(&parse(source).tree);
+        let errors = resolve(&program, &known()).errors;
+        let messages: Vec<_> = errors.iter().map(ToString::to_string).collect();
+        assert_eq!(
+            messages,
+            [
+                "line 3, column 11, in week 1: expected an exercise line that the reuse names, found `...Sled Drag`",
+                "line 4, column 0, in week 1: expected an exercise that is not already on this day, found `keg load`",
+                "line 7, column 0: expected an exercise from the exercise list, found `Tyre Toss`",
+                "line 7, column 12, in week 2: expected an exercise line that the reuse names, found `...Keg Load`",
+            ]
+        );
+    }
+
+    #[test]
+    fn every_short_program_resolves_to_lines_from_their_weeks_with_errors_in_place() {
+        let pieces = [
+            "# Base\n## Heavy",
+            "## Light",
+            "Keg Load [1-3] / 3x5 / 60s",
+            "Keg Load / ...Log Press",
+            "top: Log Press | Keg Load [2, 0-2] / 2x2 @8",
+            "Log Press [1] / ...top: Log Press / ...Keg Load[2]",
+            "  log press, band [3-1] / 1x1 / 90s / ...Keg Load[1:1]",
+            "Keg Load | / 3x5",
+            "# Peak",
+        ];
+        let mut source = String::new();
+        for len in 0..=5 {
+            for mut n in 0..pieces.len().pow(len) {
+                source.clear();
+                for _ in 0..len {
+                    source.push_str(pieces[n % pieces.len()]);
+                    source.push('\n');
+                    n /= pieces.len();
+                }
+                check_resolved(&source);
+            }
+        }
+    }
+
+    fn check_resolved(source: &str) {
+        let program = Program::from_tree(&parse(source).tree);
+        let resolved = resolve(&program, &ExerciseList::default());
+        let mut written = HashMap::new();
+        let weeks = program
+            .weeks()
+            .iter()
+            .filter(|week| week.heading().is_some());
+        for (w, week) in weeks.enumerate() {
+            let days = week.days().iter().filter(|day| day.heading().is_some());
+            for (d, day) in days.enumerate() {
+                for entry in day.entries() {
+                    written.insert(std::ptr::from_ref(entry), (w, d));
+                }
+            }
+        }
+        for (w, week) in resolved.weeks.iter().enumerate() {
+            for (d, day) in week.days().iter().enumerate() {
+                let mut identities = Vec::new();
+                for exercise in day.exercises() {
+                    let entry = exercise.entry();
+                    let header = entry.header().expect("a placed line has a header");
+                    let names = header.variants().iter().map(|v| fold(v.name()));
+                    let identity = (header.label(), names.collect::<Vec<_>>());
+                    assert!(!identities.contains(&identity), "{source:?}");
+                    identities.push(identity);
+                    let (written_week, written_day) = written[&std::ptr::from_ref(entry)];
+                    let range = header.position().and_then(crate::Position::weeks);
+                    let week_number = u32::try_from(w + 1).unwrap();
+                    let in_range = range
+                        .is_some_and(|range| (range.first()..=range.last()).contains(&week_number));
+                    assert!(written_week == w || in_range, "{source:?}");
+                    assert_eq!(written_day, d, "{source:?}");
+                    if let Some(target) = exercise.reused() {
+                        assert!(!std::ptr::eq(target, entry), "{source:?}");
+                        let kinds = target.sections().iter().map(Section::kind);
+                        let reuses = kinds.filter(|kind| matches!(kind, SectionKind::Reuse(_)));
+                        assert_eq!(reuses.count(), 0, "{source:?}");
+                        assert_eq!(target.header().unwrap().variants().len(), 1);
+                    }
+                }
+            }
+        }
+        let places: Vec<_> = (resolved.errors.iter())
+            .map(|error| (error.line, error.column))
+            .collect();
+        assert!(places.is_sorted(), "{source:?}");
+        for error in &resolved.errors {
+            let unknown_name = error.expected == ResolveExpected::KnownExercise.into();
+            let weeks = 1..=resolved.weeks.len();
+            let in_a_week = error.week.is_some_and(|week| weeks.contains(&week));
+            assert_eq!(in_a_week, !unknown_name, "{source:?}");
+            assert_eq!(error.week.is_none(), unknown_name, "{source:?}");
+            let start: usize = (source.split_inclusive('\n'))
+                .take(error.line - 1)
+                .map(str::len)
+                .sum();
+            let physical = source[start..].split('\n').next().unwrap();
+            let at = start + crate::exercise::tests::byte_at_column(physical, error.column);
+            assert!(source[at..].starts_with(&error.found), "{source:?}");
+        }
     }
 
     #[test]

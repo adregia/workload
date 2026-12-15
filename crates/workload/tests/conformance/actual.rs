@@ -660,6 +660,30 @@ mod tests {
                 "resolve.known-exercise",
             ),
             (
+                Expected::Resolve(ResolveExpected::ExerciseOncePerDay),
+                "resolve.exercise-once-per-day",
+            ),
+            (
+                Expected::Resolve(ResolveExpected::ReuseTarget),
+                "resolve.reuse-target",
+            ),
+            (
+                Expected::Resolve(ResolveExpected::TargetOnOneDay),
+                "resolve.target-on-one-day",
+            ),
+            (
+                Expected::Resolve(ResolveExpected::TargetWithoutReuse),
+                "resolve.target-without-reuse",
+            ),
+            (
+                Expected::Resolve(ResolveExpected::TargetWithoutVariants),
+                "resolve.target-without-variants",
+            ),
+            (
+                Expected::Resolve(ResolveExpected::OneReusePerLine),
+                "resolve.one-reuse-per-line",
+            ),
+            (
                 Expected::Property(PropertyExpected::Progression),
                 "property.progression",
             ),

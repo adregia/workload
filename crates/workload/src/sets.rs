@@ -52,8 +52,8 @@
 //! - **(doc)** Section-wide values are a rest time, a weight, a percentage
 //!   or an RPE for every set of the line, written as in a set group.
 //!   **(observed)** They override the values in set groups, and a later
-//!   section overrides an earlier one. They are kept in order, and applying
-//!   them is left to the resolver.
+//!   section overrides an earlier one. They are kept in order, and the
+//!   resolver applies them.
 //!   **(pending)** Open question 9: whether `?+` and `auto` may be
 //!   section-wide values. Until then they, set timers and set labels are
 //!   accepted like in a set group, and checked later.
@@ -61,6 +61,19 @@
 //!   each is an error where it is written.
 //!   A number among them needs a unit, so a number with no `lb`, `kg`, `%`
 //!   or `s` is an error after the number. (Our own choice.)
+//! - One section of section-wide values applies to each set group as a
+//!   unit: it removes the group's values of the kinds it holds, then adds
+//!   its own values in order. So `100lb 80%` in one section stays two
+//!   loads, as it would in a set group. (Our own choice.)
+//!   **(pending)** How upstream applies a section that holds two values of
+//!   one kind, and whether a percentage there replaces a weight in a group.
+//! - The kinds are a load, which is a weight, a percentage, or `?+`; an
+//!   RPE; `auto`; a set label; a rest; and a set timer. A set timer
+//!   replaces both the set timers and the rests of the group. A rest added
+//!   to a group with a set timer becomes the timer's rest, and the timer
+//!   keeps its seconds. So of a rest and a set timer in one section, the
+//!   later one gives the rest. (Our own choice.)
+//!   **(pending)** How upstream combines a rest with a set timer.
 //! - **(doc)** A warmup set list is written like a set list, without RPE.
 //!   Its sets may hold a weight, a percentage and a rest time. An `@` in it
 //!   is an error at the `@`. (Our own choice for the error.)
@@ -179,6 +192,69 @@ impl fmt::Display for Overrides {
     }
 }
 
+pub(crate) struct SectionWideValues {
+    values: Vec<Modifier>,
+    replaced: [bool; ModifierKind::COUNT],
+    rest_after_timers: Option<u32>,
+}
+
+impl SectionWideValues {
+    pub(crate) fn new<'a>(sections: impl Iterator<Item = &'a Overrides>) -> Self {
+        let mut last_section = [None; ModifierKind::COUNT];
+        let mut rest_after_timers = None;
+        let mut written = Vec::new();
+        for (section, overrides) in sections.enumerate() {
+            for modifier in &overrides.modifiers {
+                last_section[modifier.kind() as usize] = Some(section);
+                match modifier {
+                    Modifier::Rest(seconds) => rest_after_timers = Some(*seconds),
+                    Modifier::Timer(_) => rest_after_timers = None,
+                    _ => {}
+                }
+                written.push((section, modifier));
+            }
+        }
+        let mut replaced = last_section.map(|section| section.is_some());
+        let timed = replaced[ModifierKind::Timer as usize];
+        replaced[ModifierKind::Rest as usize] |= timed;
+        let values = written
+            .into_iter()
+            .filter(|(section, modifier)| last_section[modifier.kind() as usize] == Some(*section))
+            .filter(|(_, modifier)| !(timed && modifier.kind() == ModifierKind::Rest))
+            .map(|(_, modifier)| modifier.clone());
+        let mut values: Vec<_> = values.collect();
+        set_timer_rests(&mut values, rest_after_timers);
+        Self {
+            values,
+            replaced,
+            rest_after_timers,
+        }
+    }
+
+    pub(crate) fn apply(&self, list: &mut SetList) {
+        for group in &mut list.groups {
+            group
+                .modifiers
+                .retain(|modifier| !self.replaced[modifier.kind() as usize]);
+            let timed = set_timer_rests(&mut group.modifiers, self.rest_after_timers);
+            let values = self.values.iter();
+            let values = values.filter(|value| !(timed && value.kind() == ModifierKind::Rest));
+            group.modifiers.extend(values.cloned());
+        }
+    }
+}
+
+fn set_timer_rests(modifiers: &mut [Modifier], rest: Option<u32>) -> bool {
+    let mut timed = false;
+    for modifier in modifiers {
+        if let Modifier::Timer(timer) = modifier {
+            timer.rest = rest.or(timer.rest);
+            timed = true;
+        }
+    }
+    timed
+}
+
 /// A number of sets that share their reps and modifiers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SetGroup {
@@ -277,6 +353,33 @@ pub enum Modifier {
     Auto,
     /// A label in parentheses, without them.
     Label(String),
+}
+
+impl Modifier {
+    fn kind(&self) -> ModifierKind {
+        match self {
+            Self::Load(_) | Self::AskLoad => ModifierKind::Load,
+            Self::Rpe(_) => ModifierKind::Rpe,
+            Self::Rest(_) => ModifierKind::Rest,
+            Self::Timer(_) => ModifierKind::Timer,
+            Self::Auto => ModifierKind::Auto,
+            Self::Label(_) => ModifierKind::Label,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ModifierKind {
+    Load,
+    Rpe,
+    Rest,
+    Timer,
+    Auto,
+    Label,
+}
+
+impl ModifierKind {
+    const COUNT: usize = Self::Label as usize + 1;
 }
 
 impl fmt::Display for Modifier {
@@ -1192,6 +1295,59 @@ mod tests {
         let parsed = overrides("Drag / 3x8 / 90s  60kg+ @ 8");
         assert_eq!(parsed[0].to_string(), "90s 60kg+ @8");
         assert_eq!(overrides(&format!("Drag / {}", parsed[0])), parsed);
+    }
+
+    fn applied(line: &str) -> Vec<String> {
+        let source = format!("# Base\n## Heavy\n{line}\n");
+        let weeks = crate::resolve::tests::set_lists(&source);
+        weeks.into_iter().flatten().flatten().collect()
+    }
+
+    #[test]
+    fn one_section_replaces_the_values_of_the_kinds_it_holds_as_a_unit() {
+        assert_eq!(
+            applied("Keg Load / 3x5 100kg @8 (top), 1x3 / 80% 90lb"),
+            ["3x5 @8 (top) 80% 90lb, 1x3 80% 90lb"]
+        );
+    }
+
+    #[test]
+    fn a_weight_a_percentage_and_ask_weight_are_one_kind() {
+        assert_eq!(applied("Keg Load / 3x5 ?+ @8 / 100kg"), ["3x5 @8 100kg"]);
+        assert_eq!(applied("Keg Load / 3x5 80% 90lb+ / ?+"), ["3x5 ?+"]);
+    }
+
+    #[test]
+    fn rpe_auto_a_set_label_and_a_rest_each_replace_their_own_kind() {
+        assert_eq!(
+            applied("Keg Load / 1x5 @7 auto (top) 60s / @9 / auto / (back off) / 90s"),
+            ["1x5 @9 auto (back off) 90s"]
+        );
+    }
+
+    #[test]
+    fn a_rest_becomes_the_rest_of_a_set_timer_which_keeps_its_seconds() {
+        assert_eq!(
+            applied("Plank / 1x1 30s+|?, 2x1 / 45s"),
+            ["1x1 30s+|45s, 2x1 45s"]
+        );
+        assert_eq!(
+            applied("Plank / 1x1 30s|20s 10s / 45s 50s"),
+            ["1x1 30s|50s"]
+        );
+        assert_eq!(applied("Plank / 1x1 15s / 30s|20s 50s"), ["1x1 30s|50s"]);
+    }
+
+    #[test]
+    fn a_set_timer_replaces_both_the_set_timers_and_the_rests() {
+        assert_eq!(
+            applied("Plank / 1x1 30s|60s 90s @8 / 20s|40s"),
+            ["1x1 @8 20s|40s"]
+        );
+        assert_eq!(
+            applied("Plank / 1x1 15s, 1x1 30s|10s / 50s 20s|40s"),
+            ["1x1 20s|40s, 1x1 20s|40s"]
+        );
     }
 
     #[test]

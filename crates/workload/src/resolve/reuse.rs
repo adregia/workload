@@ -1,0 +1,661 @@
+//! Resolves the reuse of each placed line, and gives each its set lists
+//! with every section-wide value applied.
+//!
+//! # Rules
+//!
+//! - **(observed)** A reuse is resolved for each placed copy of a line, in
+//!   the week of that copy, after repeats are placed. It finds a line by
+//!   its label and its name, as identity does. A line with several
+//!   variants is found by any of its names. (Our own choice for variants.)
+//! - **(doc)** A reuse without a bracket finds the line on any day of the
+//!   same week, `[day]` on that day of the same week, and `[week:day]` on
+//!   that day of that week. **(observed)** So `[week:day]` finds the same
+//!   line for every repeated copy.
+//! - **(observed, session 13)** Without a bracket, finding the line on more
+//!   than one day of the week is an error, which asks for a day, or a week
+//!   and a day. A bracket gives one day, so it cannot happen there.
+//! - A line never finds itself, so it does not count as one of those days.
+//!   Each day counts once, however many of its lines match. On one day, a
+//!   line with one variant is found before a line with several, and then
+//!   the first in the order of the day. (Our own choice.)
+//!   **(pending)** Whether upstream lets a line find itself, and which
+//!   line of one day it finds.
+//! - **(observed)** A reuse that finds no line is an error, and so is one
+//!   that finds a line with a reuse of its own. **(doc)** A line with
+//!   several variants cannot be reused, so finding one is an error too.
+//!   The errors are tested in this order: no line, more than one day, a
+//!   line with a reuse, a line with variants. (Our own choice for the
+//!   order.)
+//! - The error is at the `...` of the written line, with the reuse as
+//!   written without the whitespace and continuations around it, and it
+//!   names the week of the copy. **(observed)** for the line and the week.
+//!   Each written line gives one error, for the first week where its reuse
+//!   fails. (Our own choice for the column and for reporting once.) A line
+//!   whose reuse fails stays on its day, reuses nothing, and keeps only its
+//!   own set lists.
+//! - Finding no line is not an error when the name belongs to a line that
+//!   is not placed, because its header has a syntax error or it has no day
+//!   or week line above it: that line has its own error. When the header
+//!   has a syntax error, its names are its pieces between `,`, `\`, and the
+//!   characters a name cannot hold. (Our own choice.)
+//! - A second reuse on a line is an error at its `...`, naming the week
+//!   the line is written in, and so is every later one. The first is used.
+//!   (Our own choice.)
+//!   **(pending)** What upstream does with two reuses on a line.
+//! - A line found with no set lists gives no set lists. (Our own choice.)
+//!   **(pending)** What upstream does.
+//! - A line with a reuse and set lists of its own keeps its own set lists
+//!   in place of the reused ones. (Our own choice.)
+//!   **(pending)** Open question 8.
+//! - A template line, with `used: none`, is placed and reused like any
+//!   other line. Leaving templates out comes later. The warmups and
+//!   progressions of the line found are not copied yet; the resolved
+//!   exercise gives the line found.
+//! - **(observed)** Section-wide values override the values in set groups
+//!   and the reused values, and a later section overrides an earlier one.
+//!   Where they are written among the set lists and the reuse does not
+//!   matter. (Our own choice for a section before the reuse.)
+//!   **(pending)** Whether upstream applies a section written before the
+//!   reuse.
+//! - The reused set lists are those of the line found, with its own
+//!   section-wide values applied. The line's own section-wide values apply
+//!   after them. Each section applies to every set list. (Our own choice.)
+
+use std::collections::{HashMap, HashSet};
+
+use super::repeats::{Grid, PlacedLine};
+use super::{
+    ResolveExpected, ResolvedDay, ResolvedExercise, ResolvedWeek, error_at, fold, utf16_len, widen,
+};
+use crate::diagnostic::Diagnostic;
+use crate::header::NOT_IN_NAME;
+use crate::model::{Entry, Program, Section};
+use crate::scan::is_whitespace_or_continuation;
+use crate::sets::SectionWideValues;
+use crate::{Header, Reuse, SectionKind, SetList};
+
+pub(super) fn resolve<'p>(
+    program: &'p Program,
+    grid: &Grid<'p>,
+    errors: &mut Vec<Diagnostic>,
+) -> Vec<ResolvedWeek<'p>> {
+    let targets = Targets::new(program, grid);
+    let own: Vec<_> = grid
+        .lines
+        .iter()
+        .map(|line| own_set_lists(line.entry))
+        .collect();
+    for line in &grid.lines {
+        for (section, _) in reuses(line.entry).skip(1) {
+            let expected = ResolveExpected::OneReusePerLine;
+            errors.push(reuse_error(section, expected, line.week_index));
+        }
+    }
+    let mut reported = vec![false; grid.lines.len()];
+    let mut weeks = Vec::with_capacity(grid.weeks.len());
+    for (week_index, week) in grid.weeks.iter().enumerate() {
+        let mut days = Vec::with_capacity(week.days.len());
+        for day in &week.days {
+            let mut exercises = Vec::with_capacity(day.line_indexes.len());
+            for &index in &day.line_indexes {
+                let entry = grid.lines[index].entry;
+                let found = reuses(entry).next().map(|(section, reuse)| {
+                    let target = targets.find(week_index, index, reuse, &grid.lines);
+                    (section, target)
+                });
+                let reused = match found {
+                    Some((_, Lookup::Found(target))) => Some(target),
+                    Some((section, Lookup::Failed(expected))) if !reported[index] => {
+                        reported[index] = true;
+                        errors.push(reuse_error(section, expected, week_index));
+                        None
+                    }
+                    _ => None,
+                };
+                let set_lists = match reused {
+                    Some(target) if own[index].is_empty() => {
+                        let mut lists = own[target].clone();
+                        apply_section_wide_values(&mut lists, entry);
+                        lists
+                    }
+                    _ => own[index].clone(),
+                };
+                exercises.push(ResolvedExercise {
+                    entry,
+                    reused: reused.map(|target| grid.lines[target].entry),
+                    set_lists,
+                });
+            }
+            days.push(ResolvedDay {
+                heading: day.heading,
+                exercises,
+            });
+        }
+        weeks.push(ResolvedWeek {
+            heading: week.heading,
+            days,
+        });
+    }
+    weeks
+}
+
+struct Targets<'p> {
+    name_ids: HashMap<String, usize>,
+    matches: HashMap<TargetKey<'p>, Vec<DayMatches>>,
+    unplaced_names: HashSet<String>,
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct TargetKey<'a> {
+    week_index: usize,
+    label: Option<&'a str>,
+    name_id: usize,
+}
+
+enum Lookup {
+    Found(usize),
+    Failed(ResolveExpected),
+    ExplainedByUnplacedLine,
+}
+
+impl<'p> Targets<'p> {
+    fn new(program: &Program, grid: &Grid<'p>) -> Self {
+        let mut name_ids = HashMap::new();
+        let mut name_id = |name: &str| {
+            let next = name_ids.len();
+            *name_ids.entry(fold(name)).or_insert(next)
+        };
+        let line_names: Vec<Vec<usize>> = (grid.lines.iter())
+            .map(|line| {
+                let variants = line.header.variants().iter();
+                let mut ids: Vec<_> = variants.map(|v| name_id(v.name())).collect();
+                ids.sort_unstable();
+                ids.dedup();
+                ids
+            })
+            .collect();
+        let mut matches: HashMap<_, Vec<DayMatches>> = HashMap::new();
+        for (week_index, week) in grid.weeks.iter().enumerate() {
+            for (day_index, day) in week.days.iter().enumerate() {
+                for &line in &day.line_indexes {
+                    let header = grid.lines[line].header;
+                    for &name_id in &line_names[line] {
+                        let key = TargetKey {
+                            week_index,
+                            label: header.label(),
+                            name_id,
+                        };
+                        let days = matches.entry(key).or_default();
+                        if days.last().is_none_or(|last| last.day_index != day_index) {
+                            days.push(DayMatches::new(day_index));
+                        }
+                        let last = days.len() - 1;
+                        days[last].add(line, header);
+                    }
+                }
+            }
+        }
+        Self {
+            name_ids,
+            matches,
+            unplaced_names: unplaced_names(program),
+        }
+    }
+
+    fn find(
+        &self,
+        week_index: usize,
+        line: usize,
+        reuse: &Reuse,
+        lines: &[PlacedLine<'_>],
+    ) -> Lookup {
+        let name = fold(reuse.name());
+        let week_index = reuse.week().map_or(Some(week_index), index_of);
+        let key = week_index
+            .zip(self.name_ids.get(&name))
+            .map(|(week_index, &name_id)| TargetKey {
+                week_index,
+                label: reuse.label(),
+                name_id,
+            });
+        let days = key.and_then(|key| self.matches.get(&key));
+        let days = days.map_or(&[][..], Vec::as_slice);
+        let days = match reuse.day() {
+            Some(day) => {
+                let at = index_of(day).and_then(|day_index| {
+                    let at = days.binary_search_by_key(&day_index, |day| day.day_index);
+                    at.ok()
+                });
+                at.map_or(&[][..], |at| &days[at..=at])
+            }
+            None => days,
+        };
+        let mut found = days.iter().filter_map(|day| day.other_than(line));
+        let target = match (found.next(), found.next()) {
+            (Some(_), Some(_)) => return Lookup::Failed(ResolveExpected::TargetOnOneDay),
+            (Some(target), None) => target,
+            (None, _) if self.unplaced_names.contains(&name) => {
+                return Lookup::ExplainedByUnplacedLine;
+            }
+            (None, _) => return Lookup::Failed(ResolveExpected::ReuseTarget),
+        };
+        let found = &lines[target];
+        if reuses(found.entry).next().is_some() {
+            Lookup::Failed(ResolveExpected::TargetWithoutReuse)
+        } else if found.header.variants().len() > 1 {
+            Lookup::Failed(ResolveExpected::TargetWithoutVariants)
+        } else {
+            Lookup::Found(target)
+        }
+    }
+}
+
+struct DayMatches {
+    day_index: usize,
+    with_one_variant: Vec<usize>,
+    with_several_variants: Vec<usize>,
+}
+
+impl DayMatches {
+    fn new(day_index: usize) -> Self {
+        Self {
+            day_index,
+            with_one_variant: Vec::new(),
+            with_several_variants: Vec::new(),
+        }
+    }
+
+    fn add(&mut self, line: usize, header: &Header) {
+        if header.variants().len() == 1 {
+            self.with_one_variant.push(line);
+        } else {
+            self.with_several_variants.push(line);
+        }
+    }
+
+    fn other_than(&self, line: usize) -> Option<usize> {
+        let lines = self.with_one_variant.iter();
+        let mut lines = lines.chain(&self.with_several_variants).copied();
+        lines.find(|&other| other != line)
+    }
+}
+
+fn index_of(number: u32) -> Option<usize> {
+    widen(number).checked_sub(1)
+}
+
+fn unplaced_names(program: &Program) -> HashSet<String> {
+    let mut names = HashSet::new();
+    for week in program.weeks() {
+        for day in week.days() {
+            let placed = week.heading().is_some() && day.heading().is_some();
+            for entry in day.entries() {
+                if placed && entry.header().is_some() {
+                    continue;
+                }
+                if let Some(header) = entry.header() {
+                    names.extend(header.variants().iter().map(|v| fold(v.name())));
+                    continue;
+                }
+                let text = entry.header_text();
+                let pieces = text.split(|c| NOT_IN_NAME.contains(&c) || c == ',' || c == '\\');
+                names.extend(pieces.map(str::trim).filter(|p| !p.is_empty()).map(fold));
+            }
+        }
+    }
+    names
+}
+
+fn reuses(entry: &Entry) -> impl Iterator<Item = (&Section, &Reuse)> {
+    entry
+        .sections()
+        .iter()
+        .filter_map(|section| match section.kind() {
+            SectionKind::Reuse(reuse) => Some((section, reuse)),
+            _ => None,
+        })
+}
+
+fn reuse_error(section: &Section, expected: ResolveExpected, week_index: usize) -> Diagnostic {
+    let text = section.text();
+    let reuse = text.trim_start_matches(is_whitespace_or_continuation);
+    let before = &text[..text.len() - reuse.len()];
+    let found = reuse.trim_end_matches(is_whitespace_or_continuation);
+    let start = section.span().start();
+    error_at(start, utf16_len(before), found, expected, Some(week_index))
+}
+
+fn own_set_lists(entry: &Entry) -> Vec<SetList> {
+    let mut lists: Vec<_> = (entry.sections().iter())
+        .filter_map(|section| match section.kind() {
+            SectionKind::Sets(list) => Some(list.clone()),
+            _ => None,
+        })
+        .collect();
+    apply_section_wide_values(&mut lists, entry);
+    lists
+}
+
+fn apply_section_wide_values(lists: &mut [SetList], entry: &Entry) {
+    let sections = entry.sections().iter();
+    let overrides = sections.filter_map(|section| match section.kind() {
+        SectionKind::Overrides(overrides) => Some(overrides),
+        _ => None,
+    });
+    let values = SectionWideValues::new(overrides);
+    for list in lists {
+        values.apply(list);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::ResolveExpected::{
+        OneReusePerLine, ReuseTarget, TargetOnOneDay, TargetWithoutReuse, TargetWithoutVariants,
+    };
+    use crate::resolve::tests::{
+        error_in_week, errors_except_unknown_names, placed, reused, set_lists,
+    };
+
+    fn header(text: &str) -> Option<String> {
+        Some(text.to_owned())
+    }
+
+    #[test]
+    fn a_reuse_is_resolved_in_the_week_of_each_copy() {
+        let source = "# Base\n## Heavy\nKeg Load / 3x5\n## Light\nLog Press [1-2] / ...Keg Load\n# Build\n## Heavy\nKeg Load / 5x1\n## Light\n";
+        assert_eq!(errors_except_unknown_names(source), []);
+        assert_eq!(
+            set_lists(source),
+            [
+                vec![vec!["3x5"], vec!["3x5"]],
+                vec![vec!["5x1"], vec!["5x1"]]
+            ]
+        );
+    }
+
+    #[test]
+    fn a_week_and_day_bracket_finds_the_same_line_for_every_copy() {
+        let source = "# Base\n## Heavy\nKeg Load / 3x5\nLog Press [1-2] / ...Keg Load[1:1]\n# Build\n## Heavy\nKeg Load / 5x1\n";
+        assert_eq!(errors_except_unknown_names(source), []);
+        assert_eq!(
+            set_lists(source),
+            [vec![vec!["3x5", "3x5"]], vec![vec!["3x5", "5x1"]]]
+        );
+    }
+
+    #[test]
+    fn a_reuse_finds_a_line_repeated_from_another_week() {
+        let source =
+            "# Base\n## Heavy\nKeg Load [1-2] / 3x5\n# Build\n## Heavy\nLog Press / ...Keg Load\n";
+        assert_eq!(errors_except_unknown_names(source), []);
+        assert_eq!(
+            set_lists(source),
+            [vec![vec!["3x5"]], vec![vec!["3x5", "3x5"]]]
+        );
+    }
+
+    #[test]
+    fn a_label_or_equipment_of_a_line_that_is_not_placed_does_not_excuse_a_missing_line() {
+        let source = "# Base\nheavy: Sled Drag, sandbag / 3x5\n## Heavy\nLog Press / ...Sandbag\nYoke Walk / ...Heavy\nTyre Flip / ...Sled Drag\n";
+        assert_eq!(
+            errors_except_unknown_names(source),
+            [
+                error_in_week(4, 12, 1, "...Sandbag", ReuseTarget),
+                error_in_week(5, 12, 1, "...Heavy", ReuseTarget),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_reuse_finds_a_line_by_label_and_name_whatever_the_case_of_the_name() {
+        let source = "# Base\n## Heavy\nheavy: Keg Load / 3x5\nKeg Load / 2x2\nLog Press / ...heavy: KEG load\nYoke Walk / ...Heavy: Keg Load\nSled Drag / ...keg load\n";
+        assert_eq!(
+            errors_except_unknown_names(source),
+            [error_in_week(6, 12, 1, "...Heavy: Keg Load", ReuseTarget)]
+        );
+        assert_eq!(
+            set_lists(source),
+            [vec![vec!["3x5", "2x2", "3x5", "", "2x2"]]]
+        );
+    }
+
+    #[test]
+    fn without_a_bracket_a_reuse_finds_the_line_on_another_day_of_the_week() {
+        let source = "# Base\n## Heavy\nLog Press / ...Keg Load\n## Light\nKeg Load / 3x5\n";
+        assert_eq!(errors_except_unknown_names(source), []);
+        assert_eq!(set_lists(source), [vec![vec!["3x5"], vec!["3x5"]]]);
+    }
+
+    #[test]
+    fn without_a_bracket_finding_the_line_on_several_days_is_an_error_and_a_bracket_picks_one() {
+        let source = "# Base\n## Heavy\nKeg Load / 3x5\n## Light\nKeg Load / 2x2\n## Spare\nLog Press / ...Keg Load\n";
+        assert_eq!(
+            errors_except_unknown_names(source),
+            [error_in_week(7, 12, 1, "...Keg Load", TargetOnOneDay)]
+        );
+        assert_eq!(reused(source), [vec![vec![None], vec![None], vec![None]]]);
+        let by_day = source.replace("...Keg Load", "...Keg Load[2]");
+        assert_eq!(errors_except_unknown_names(&by_day), []);
+        assert_eq!(
+            set_lists(&by_day),
+            [vec![vec!["3x5"], vec!["2x2"], vec!["2x2"]]]
+        );
+        let by_week_and_day = source.replace("...Keg Load", "...Keg Load[1:1]");
+        assert_eq!(errors_except_unknown_names(&by_week_and_day), []);
+        assert_eq!(
+            set_lists(&by_week_and_day),
+            [vec![vec!["3x5"], vec!["2x2"], vec!["3x5"]]]
+        );
+    }
+
+    #[test]
+    fn a_repeated_line_that_finds_several_days_only_in_a_later_week_names_that_week() {
+        let source = "# Base\n## Heavy\nKeg Load / 3x5\n## Light\nLog Press [1-2] / ...Keg Load\n# Build\n## Heavy\nKeg Load / 5x1\n## Light\nKeg Load / 1x1\n";
+        assert_eq!(
+            errors_except_unknown_names(source),
+            [error_in_week(5, 18, 2, "...Keg Load", TargetOnOneDay)]
+        );
+        assert_eq!(
+            set_lists(source),
+            [
+                vec![vec!["3x5"], vec!["3x5"]],
+                vec![vec!["5x1"], vec!["", "1x1"]]
+            ]
+        );
+    }
+
+    #[test]
+    fn a_line_never_finds_itself() {
+        let other_day = "# Base\n## Heavy\nKeg Load / 3x5\n## Light\nKeg Load / ...Keg Load\n";
+        assert_eq!(errors_except_unknown_names(other_day), []);
+        assert_eq!(
+            reused(other_day),
+            [vec![vec![None], vec![header("Keg Load")]]]
+        );
+        let alone =
+            "# Base\n## Heavy\nKeg Load / 3x5 / ...Keg Load\nLog Press / 2x2 / ...Log Press[1]\n";
+        assert_eq!(
+            errors_except_unknown_names(alone),
+            [
+                error_in_week(3, 17, 1, "...Keg Load", ReuseTarget),
+                error_in_week(4, 18, 1, "...Log Press[1]", ReuseTarget),
+            ]
+        );
+        assert_eq!(set_lists(alone), [vec![vec!["3x5", "2x2"]]]);
+    }
+
+    #[test]
+    fn each_day_counts_once_and_a_line_with_one_variant_is_found_first() {
+        let source = "# Base\n## Heavy\nLog Press | Keg Load / 4x4\nKeg Load | Yoke Walk / 2x2\nKeg Load / 3x5\nYoke Walk | Keg Load / 1x1\n## Light\nSled Drag / ...Keg Load\n";
+        assert_eq!(errors_except_unknown_names(source), []);
+        assert_eq!(
+            reused(source),
+            [vec![vec![None, None, None, None], vec![header("Keg Load")]]]
+        );
+        let itself = "# Base\n## Heavy\nKeg Load / 3x5 / ...Keg Load\nYoke Walk | Keg Load / 1x1\n";
+        assert_eq!(
+            errors_except_unknown_names(itself),
+            [error_in_week(
+                3,
+                17,
+                1,
+                "...Keg Load",
+                TargetWithoutVariants
+            )]
+        );
+    }
+
+    #[test]
+    fn finding_no_line_is_an_error_at_the_ellipsis_once_for_the_first_week_where_it_fails() {
+        let source = "# Base\n## Heavy\nKeg Load / 3x5\n# Build\n## Heavy\n\tLog Press [1, 1-2] / 2x2 /  ...Keg Load[2] \\\n  / 60s\n";
+        assert_eq!(
+            errors_except_unknown_names(source),
+            [error_in_week(6, 29, 1, "...Keg Load[2]", ReuseTarget)]
+        );
+        assert_eq!(
+            set_lists(source),
+            [vec![vec!["2x2 60s", "3x5"]], vec![vec!["2x2 60s"]]]
+        );
+        assert_eq!(reused(source), [vec![vec![None, None]], vec![vec![None]]]);
+        let no_such_week_or_day = "# Base\n## Heavy\nKeg Load / 3x5\nLog Press / ...Keg Load[0:1]\nYoke Walk / ...Keg Load[0]\n";
+        assert_eq!(
+            errors_except_unknown_names(no_such_week_or_day),
+            [
+                error_in_week(4, 12, 1, "...Keg Load[0:1]", ReuseTarget),
+                error_in_week(5, 12, 1, "...Keg Load[0]", ReuseTarget),
+            ]
+        );
+    }
+
+    #[test]
+    fn finding_a_line_with_a_reuse_of_its_own_is_an_error() {
+        let source =
+            "# Base\n## Heavy\nKeg Load / 3x5\nLog Press / ...Keg Load\nYoke Walk / ...Log Press\n";
+        assert_eq!(
+            errors_except_unknown_names(source),
+            [error_in_week(5, 12, 1, "...Log Press", TargetWithoutReuse)]
+        );
+        assert_eq!(reused(source), [vec![vec![None, header("Keg Load"), None]]]);
+        assert_eq!(set_lists(source), [vec![vec!["3x5", "3x5", ""]]]);
+    }
+
+    #[test]
+    fn finding_a_line_with_several_variants_is_an_error_and_it_is_found_by_any_name() {
+        let source = "# Base\n## Heavy\nKeg Load | Log Press / 3x5\nYoke Walk / ...log press\n";
+        assert_eq!(
+            errors_except_unknown_names(source),
+            [error_in_week(
+                4,
+                12,
+                1,
+                "...log press",
+                TargetWithoutVariants
+            )]
+        );
+    }
+
+    #[test]
+    fn the_errors_are_tested_in_order_several_days_then_a_reuse_then_variants() {
+        let source = "# Base\n## Heavy\nKeg Load | Log Press / ...Yoke Walk\nYoke Walk / 3x5\nSled Drag / ...Keg Load[1]\n## Light\nKeg Load / ...Yoke Walk[1]\nTyre Flip / ...Keg Load\n";
+        assert_eq!(
+            errors_except_unknown_names(source),
+            [
+                error_in_week(5, 12, 1, "...Keg Load[1]", TargetWithoutReuse),
+                error_in_week(8, 12, 1, "...Keg Load", TargetOnOneDay),
+            ]
+        );
+        assert_eq!(
+            set_lists(source),
+            [vec![vec!["3x5", "3x5", ""], vec!["3x5", ""]]]
+        );
+    }
+
+    #[test]
+    fn a_line_found_with_no_set_lists_gives_none() {
+        let source = "# Base\n## Heavy\nKeg Load\nLog Press / ...Keg Load / 60s\n";
+        assert_eq!(errors_except_unknown_names(source), []);
+        assert_eq!(reused(source), [vec![vec![None, header("Keg Load")]]]);
+        assert_eq!(set_lists(source), [vec![vec!["", ""]]]);
+    }
+
+    #[test]
+    fn finding_no_line_is_not_an_error_when_the_name_belongs_to_a_line_that_is_not_placed() {
+        let source = "Sled Drag / 3x5\n## Heavy\nTyre Flip, sled / 1x1\n# Base\nFarmer Hold / 2x2\n## Heavy\nheavy: Keg Load | / 3x5\nLog Press \\\n/ 2x2\nYoke Walk / ...Sled Drag\nAtlas Stone / ...tyre flip\nStone Lap / ...Farmer Hold\nRope Pull / ...heavy: Keg Load\nProwler / ...Log Press\nBike Sprint / ...Sandbag Carry\n";
+        assert_eq!(
+            errors_except_unknown_names(source),
+            [error_in_week(15, 14, 1, "...Sandbag Carry", ReuseTarget)]
+        );
+        assert_eq!(
+            placed(source),
+            [vec![vec![
+                "Yoke Walk",
+                "Atlas Stone",
+                "Stone Lap",
+                "Rope Pull",
+                "Prowler",
+                "Bike Sprint"
+            ]]]
+        );
+    }
+
+    #[test]
+    fn every_reuse_after_the_first_on_a_line_is_an_error_and_the_first_is_used() {
+        let source = "# Base\n## Heavy\nKeg Load / 3x5\nLog Press / 2x2\nYoke Walk [1-2] / ...Log Press / ...Keg Load / ...Sled Drag\n# Build\n## Heavy\nLog Press / 4x4\n";
+        assert_eq!(
+            errors_except_unknown_names(source),
+            [
+                error_in_week(5, 33, 1, "...Keg Load", OneReusePerLine),
+                error_in_week(5, 47, 1, "...Sled Drag", OneReusePerLine),
+            ]
+        );
+        assert_eq!(
+            set_lists(source),
+            [vec![vec!["3x5", "2x2", "2x2"]], vec![vec!["4x4", "4x4"]]]
+        );
+    }
+
+    #[test]
+    fn a_line_with_set_lists_of_its_own_keeps_them_in_place_of_the_reused_ones() {
+        let source =
+            "# Base\n## Heavy\nKeg Load / 3x5 / 100kg\nLog Press / ...Keg Load / 2x2 / @8\n";
+        assert_eq!(reused(source), [vec![vec![None, header("Keg Load")]]]);
+        assert_eq!(set_lists(source), [vec![vec!["3x5 100kg", "2x2 @8"]]]);
+    }
+
+    #[test]
+    fn a_template_line_is_placed_and_reused_like_any_other() {
+        let source =
+            "# Base\n## Heavy\nBase Pattern / 3x5 / used: none\nKeg Load / ...Base Pattern\n";
+        assert_eq!(placed(source), [vec![vec!["Base Pattern", "Keg Load"]]]);
+        assert_eq!(set_lists(source), [vec![vec!["3x5", "3x5"]]]);
+    }
+
+    #[test]
+    fn section_wide_values_override_set_groups_and_reused_values_and_a_later_section_wins() {
+        let source = "# Base\n## Heavy\nKeg Load / 3x5 100kg, 1x3 110kg / 80kg / 90kg\nLog Press / ...Keg Load / 70kg\n";
+        assert_eq!(
+            set_lists(source),
+            [vec![vec!["3x5 90kg, 1x3 90kg", "3x5 70kg, 1x3 70kg"]]]
+        );
+    }
+
+    #[test]
+    fn section_wide_values_apply_to_every_set_list_wherever_they_are_written() {
+        let source =
+            "# Base\n## Heavy\nKeg Load / 60s / 3x5 / !2x2 @7\nLog Press / @9 / ...Keg Load\n";
+        assert_eq!(
+            set_lists(source),
+            [vec![vec![
+                "3x5 60s / !2x2 @7 60s",
+                "3x5 60s @9 / !2x2 60s @9"
+            ]]]
+        );
+    }
+
+    #[test]
+    fn the_reused_lines_section_wide_values_apply_before_the_lines_own() {
+        let source = "# Base\n## Heavy\nKeg Load / 3x5 / 60s / @8\nLog Press / ...Keg Load / 90s\n";
+        assert_eq!(set_lists(source), [vec![vec!["3x5 60s @8", "3x5 @8 90s"]]]);
+    }
+}
