@@ -1,0 +1,16 @@
+// Strength block for the schema check.
+/// Written to reach every kind in the schema.
+# Block A
+//! Lower body first.
+## Legs
+//
+
+// ...anchor: Goblet Squat
+/// Knees track the toes.
+anchor: !Goblet Squat | Box Squat, kettlebell [1, 1-2] / !4x6-8+ 24.5kg+ @7.5+ 90s (top) / 3x3 2x1 ?+ auto / 40s+|? / 20s|45s 70% / progress: lp(2.5kg, 3, 1, 5%, 2, 0) / warmup: 1x8 40%, 1x4 65lb / superset: hinge / id: tags(4, 18) / tempo: slow down
+// ...Goblet Squat[1:9] extra
+Step Up / ...anchor: Goblet Squat[1:1] / progress: dp(5lb, 8, 12) / warmup: none
+Wall Sit / 3x45 / progress: sum(60, 1kg) / used: none
+Calf Raise / 2x15 / progress: none / update: custom() {...anchor: Goblet Squat}
+Hip Hinge / 2x10 / progress: custom(step: 2.5kg, misses+: 0, cut: -10%) {~ state.misses += 1 ~}
+Leg Curl / 3X8

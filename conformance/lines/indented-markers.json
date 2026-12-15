@@ -1,5 +1,6 @@
 {
-  "rules": ["lines.marker-indent"],
+  "rules": ["lines.marker-indent", "lines.heading-name-leading-whitespace"],
+  "note": "The model's names leave out the space after the marker.",
   "diagnostics": [],
   "tree": {
     "lines": [
@@ -8,6 +9,28 @@
       { "kind": "description", "text": "   // Keep the chest up." },
       { "kind": "note", "text": "  /// Felt easy last time." },
       { "kind": "exercise" }
+    ]
+  },
+  "model": {
+    "weeks": [
+      {
+        "heading": { "name": "Week 1" },
+        "days": [
+          {
+            "heading": { "name": "Monday" },
+            "entries": [
+              {
+                "descriptions": [
+                  {
+                    "content": { "kind": "text", "text": "Keep the chest up." }
+                  }
+                ],
+                "notes": [{ "text": "Felt easy last time." }]
+              }
+            ]
+          }
+        ]
+      }
     ]
   }
 }

@@ -1,0 +1,22 @@
+{
+  "rules": ["program.exercise-needs-day"],
+  "note": "Reporting the run of exercise lines once, at its first line, and holding them in a week and a day that were not written, are Workload's own choices.",
+  "diagnostics": [],
+  "structure": [
+    {
+      "line": 1,
+      "column": 0,
+      "found": "Jump Rope / 3x50",
+      "expected": "program.day-line"
+    }
+  ],
+  "model": {
+    "weeks": [
+      { "heading": null, "days": [{ "heading": null, "entries": [{}, {}] }] },
+      {
+        "heading": { "name": "Mesocycle 1" },
+        "days": [{ "heading": { "name": "Monday" }, "entries": [{}] }]
+      }
+    ]
+  }
+}

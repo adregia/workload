@@ -1,8 +1,18 @@
 [
   {
     "id": "lines.heading-name-verbatim",
-    "rule": "The rest of a week or day line is its name, taken verbatim. Punctuation is allowed.",
+    "rule": "Punctuation in the rest of a week or day line is part of its name, kept as written.",
     "source": "observed, sessions 1, 4 and 6"
+  },
+  {
+    "id": "lines.heading-name-leading-whitespace",
+    "rule": "All whitespace between a week or day marker and the first other character is trimmed, so none of it is part of the name.",
+    "source": "observed, session 11"
+  },
+  {
+    "id": "lines.day-marker-extra-hashes",
+    "rule": "A day's marker is `##` and every `#` straight after it, so a day line may start with `###` or more and none of those `#` is part of its name. A `#` after whitespace is part of the name.",
+    "source": "observed, session 11"
   },
   {
     "id": "lines.marker-indent",
@@ -58,6 +68,21 @@
     "id": "lines.script-comment-close",
     "rule": "A `~}` inside a script comment still closes the block, so a later `~}` is stray text with an error at its `}`.",
     "source": "observed, session 8"
+  },
+  {
+    "id": "program.day-needs-week",
+    "rule": "A day line with no week line above it is an error, at column 0 of a day line that is not indented. The exercise lines under that day line give no error of their own.",
+    "source": "observed, session 12"
+  },
+  {
+    "id": "program.exercise-needs-day",
+    "rule": "An exercise line with no day line above it in its week is an error, at column 0 of an exercise line that is not indented. That covers an exercise line before the first heading, one between a week line and that week's first day line, and one in a program with no week or day line at all.",
+    "source": "observed, session 11"
+  },
+  {
+    "id": "program.empty-week-and-day",
+    "rule": "A week with no day lines is accepted, and so is a day with no exercise lines.",
+    "source": "observed, session 11"
   },
   {
     "id": "diagnostics.position",

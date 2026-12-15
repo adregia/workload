@@ -1,0 +1,18 @@
+{
+  "rules": ["program.exercise-needs-day"],
+  "note": "Upstream reports this error for a program with no week or day line, at line 1, column 0. The documentation calls such a program valid, and the observation overrides it. Reporting the run of exercise lines once, at its first line, and holding them in a week and a day that were not written, are Workload's own choices.",
+  "diagnostics": [],
+  "structure": [
+    {
+      "line": 1,
+      "column": 0,
+      "found": "Kettlebell Swing / 5x20",
+      "expected": "program.day-line"
+    }
+  ],
+  "model": {
+    "weeks": [
+      { "heading": null, "days": [{ "heading": null, "entries": [{}, {}] }] }
+    ]
+  }
+}

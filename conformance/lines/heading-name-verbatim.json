@@ -1,11 +1,25 @@
 {
-  "rules": ["lines.heading-name-verbatim"],
+  "rules": [
+    "lines.heading-name-verbatim",
+    "lines.heading-name-leading-whitespace"
+  ],
+  "note": "The model's names leave out the space after the marker.",
   "diagnostics": [],
   "tree": {
     "lines": [
       { "kind": "week", "text": "# Block 1: Base (deload?) | v2!" },
       { "kind": "day", "text": "## Day A, push/pull & [core] - 45 min" },
       { "kind": "exercise" }
+    ]
+  },
+  "model": {
+    "weeks": [
+      {
+        "heading": { "name": "Block 1: Base (deload?) | v2!" },
+        "days": [
+          { "heading": { "name": "Day A, push/pull & [core] - 45 min" } }
+        ]
+      }
     ]
   }
 }

@@ -1,0 +1,27 @@
+{
+  "rules": ["lines.day-marker-extra-hashes"],
+  "diagnostics": [],
+  "tree": {
+    "lines": [
+      { "kind": "week" },
+      { "kind": "day", "text": "### Heavy Singles" },
+      { "kind": "exercise" },
+      { "kind": "day", "text": "####Back-off" },
+      { "kind": "exercise" },
+      { "kind": "day", "text": "## #Accessories" },
+      { "kind": "exercise" }
+    ]
+  },
+  "model": {
+    "weeks": [
+      {
+        "heading": { "name": "Peaking" },
+        "days": [
+          { "heading": { "name": "Heavy Singles" }, "entries": [{}] },
+          { "heading": { "name": "Back-off" }, "entries": [{}] },
+          { "heading": { "name": "#Accessories" }, "entries": [{}] }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "rules": ["lines.heading-name-leading-whitespace"],
+  "diagnostics": [],
+  "tree": {
+    "lines": [
+      { "kind": "week", "text": "#   \tStrength Block" },
+      { "kind": "day", "text": "##\t Lower Body" },
+      { "kind": "exercise" }
+    ]
+  },
+  "model": {
+    "weeks": [
+      {
+        "heading": { "name": "Strength Block" },
+        "days": [{ "heading": { "name": "Lower Body" }, "entries": [{}] }]
+      }
+    ]
+  }
+}
