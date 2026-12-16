@@ -39,7 +39,7 @@ fn written_places(program: &Program) -> HashMap<*const Entry, (usize, usize)> {
 
 fn check_places(text: &str, program: &Program, resolved: &Resolved<'_>) {
     let written = written_places(program);
-    for (w, week) in resolved.weeks.iter().enumerate() {
+    for (w, week) in resolved.weeks().iter().enumerate() {
         for (d, day) in week.days().iter().enumerate() {
             let mut identities = HashSet::new();
             for exercise in day.exercises() {
@@ -73,7 +73,7 @@ fn check_errors(text: &str, resolved: &Resolved<'_>) {
     assert!(positions.is_sorted(), "{text:?}");
     for error in &resolved.errors {
         let unknown_name = error.expected == ResolveExpected::KnownExercise.into();
-        let weeks = 1..=resolved.weeks.len();
+        let weeks = 1..=resolved.weeks().len();
         let in_a_week = error.week.is_some_and(|week| weeks.contains(&week));
         assert_eq!(in_a_week, !unknown_name, "{text:?}");
         assert_eq!(error.week.is_none(), unknown_name, "{text:?}");

@@ -306,7 +306,7 @@ mod tests {
         let source = "Sled Drag [1-2]\n## Heavy\nYoke Walk [1-2]\n# Base\nLog Press [1-2]\n## Light\nKeg Load [1-2]\n# Build\n## Light\n";
         let program = Program::from_tree(&parse(source).tree);
         let resolved = resolve(&program, &ExerciseList::default());
-        let names: Vec<_> = (resolved.weeks.iter())
+        let names: Vec<_> = (resolved.weeks().iter())
             .map(|week| {
                 let days = week.days().iter().map(|day| day.heading().name());
                 (week.heading().name(), days.collect::<Vec<_>>())

@@ -47,9 +47,11 @@
 //! - A line with a reuse and set lists of its own keeps its own set lists
 //!   in place of the reused ones. (Our own choice.)
 //!   **(pending)** Open question 8.
-//! - A template line, with `used: none`, is placed and reused like any
-//!   other line. Leaving templates out comes later. The warmups and
-//!   progressions of the line found are not copied yet; the resolved
+//! - **(doc)** A template line, with `used: none`, can be reused like any
+//!   other line. It is also placed like any other line for now; leaving
+//!   templates out comes later. (Our own choice for placing it.)
+//! - **(doc)** A reuse also copies the warmups, and the progress and update
+//!   scripts, of the line found. They are not copied yet; the resolved
 //!   exercise gives the line found.
 //! - **(observed)** Section-wide values override the values in set groups
 //!   and the reused values, and a later section overrides an earlier one.
@@ -63,7 +65,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::repeats::{Grid, PlacedLine};
+use super::repeats::Grid;
 use super::{
     ResolveExpected, ResolvedDay, ResolvedExercise, ResolvedWeek, error_at, fold, utf16_len, widen,
 };
@@ -80,10 +82,8 @@ pub(super) fn resolve<'p>(
     errors: &mut Vec<Diagnostic>,
 ) -> Vec<ResolvedWeek<'p>> {
     let targets = Targets::new(program, grid);
-    let own: Vec<_> = grid
-        .lines
-        .iter()
-        .map(|line| own_set_lists(line.entry))
+    let lines: Vec<_> = (grid.lines.iter())
+        .map(|line| LineValues::new(line.entry))
         .collect();
     for line in &grid.lines {
         for (section, _) in reuses(line.entry).skip(1) {
@@ -98,9 +98,9 @@ pub(super) fn resolve<'p>(
         for day in &week.days {
             let mut exercises = Vec::with_capacity(day.line_indexes.len());
             for &index in &day.line_indexes {
-                let entry = grid.lines[index].entry;
-                let found = reuses(entry).next().map(|(section, reuse)| {
-                    let target = targets.find(week_index, index, reuse, &grid.lines);
+                let line = &lines[index];
+                let found = line.reuse.map(|(section, reuse)| {
+                    let target = targets.find(week_index, index, reuse, grid, &lines);
                     (section, target)
                 });
                 let reused = match found {
@@ -113,15 +113,15 @@ pub(super) fn resolve<'p>(
                     _ => None,
                 };
                 let set_lists = match reused {
-                    Some(target) if own[index].is_empty() => {
-                        let mut lists = own[target].clone();
-                        apply_section_wide_values(&mut lists, entry);
+                    Some(target) if line.set_lists.is_empty() => {
+                        let mut lists = lines[target].set_lists.clone();
+                        line.section_wide.apply(&mut lists);
                         lists
                     }
-                    _ => own[index].clone(),
+                    _ => line.set_lists.clone(),
                 };
                 exercises.push(ResolvedExercise {
-                    entry,
+                    entry: grid.lines[index].entry,
                     reused: reused.map(|target| grid.lines[target].entry),
                     set_lists,
                 });
@@ -137,6 +137,33 @@ pub(super) fn resolve<'p>(
         });
     }
     weeks
+}
+
+struct LineValues<'p> {
+    reuse: Option<(&'p Section, &'p Reuse)>,
+    set_lists: Vec<SetList>,
+    section_wide: SectionWideValues,
+}
+
+impl<'p> LineValues<'p> {
+    fn new(entry: &'p Entry) -> Self {
+        let mut set_lists = Vec::new();
+        let mut overrides = Vec::new();
+        for section in entry.sections() {
+            match section.kind() {
+                SectionKind::Sets(list) => set_lists.push(list.clone()),
+                SectionKind::Overrides(values) => overrides.push(values),
+                _ => {}
+            }
+        }
+        let section_wide = SectionWideValues::new(overrides.into_iter());
+        section_wide.apply(&mut set_lists);
+        Self {
+            reuse: reuses(entry).next(),
+            set_lists,
+            section_wide,
+        }
+    }
 }
 
 struct Targets<'p> {
@@ -207,7 +234,8 @@ impl<'p> Targets<'p> {
         week_index: usize,
         line: usize,
         reuse: &Reuse,
-        lines: &[PlacedLine<'_>],
+        grid: &Grid<'_>,
+        lines: &[LineValues<'_>],
     ) -> Lookup {
         let name = fold(reuse.name());
         let week_index = reuse.week().map_or(Some(week_index), index_of);
@@ -239,10 +267,9 @@ impl<'p> Targets<'p> {
             }
             (None, _) => return Lookup::Failed(ResolveExpected::ReuseTarget),
         };
-        let found = &lines[target];
-        if reuses(found.entry).next().is_some() {
+        if lines[target].reuse.is_some() {
             Lookup::Failed(ResolveExpected::TargetWithoutReuse)
-        } else if found.header.variants().len() > 1 {
+        } else if grid.lines[target].header.variants().len() > 1 {
             Lookup::Failed(ResolveExpected::TargetWithoutVariants)
         } else {
             Lookup::Found(target)
@@ -323,29 +350,6 @@ fn reuse_error(section: &Section, expected: ResolveExpected, week_index: usize) 
     let found = reuse.trim_end_matches(is_whitespace_or_continuation);
     let start = section.span().start();
     error_at(start, utf16_len(before), found, expected, Some(week_index))
-}
-
-fn own_set_lists(entry: &Entry) -> Vec<SetList> {
-    let mut lists: Vec<_> = (entry.sections().iter())
-        .filter_map(|section| match section.kind() {
-            SectionKind::Sets(list) => Some(list.clone()),
-            _ => None,
-        })
-        .collect();
-    apply_section_wide_values(&mut lists, entry);
-    lists
-}
-
-fn apply_section_wide_values(lists: &mut [SetList], entry: &Entry) {
-    let sections = entry.sections().iter();
-    let overrides = sections.filter_map(|section| match section.kind() {
-        SectionKind::Overrides(overrides) => Some(overrides),
-        _ => None,
-    });
-    let values = SectionWideValues::new(overrides);
-    for list in lists {
-        values.apply(list);
-    }
 }
 
 #[cfg(test)]

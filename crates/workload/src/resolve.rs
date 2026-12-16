@@ -153,10 +153,16 @@ impl ExerciseList {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Resolved<'p> {
-    /// The weeks that have a week line, in order.
-    pub weeks: Vec<ResolvedWeek<'p>>,
+    weeks: Vec<ResolvedWeek<'p>>,
     /// The problems found, in source order.
     pub errors: Vec<Diagnostic>,
+}
+
+impl<'p> Resolved<'p> {
+    /// The weeks that have a week line, in order.
+    pub fn weeks(&self) -> &[ResolvedWeek<'p>] {
+        &self.weeks
+    }
 }
 
 /// A week of the resolved program.
@@ -321,7 +327,7 @@ pub(crate) mod tests {
     ) -> Vec<Vec<Vec<T>>> {
         let program = Program::from_tree(&parse(source).tree);
         let resolved = resolve(&program, &ExerciseList::default());
-        let weeks = resolved.weeks.iter();
+        let weeks = resolved.weeks().iter();
         weeks
             .map(|week| {
                 let days = week.days().iter();
@@ -632,7 +638,7 @@ pub(crate) mod tests {
                 }
             }
         }
-        for (w, week) in resolved.weeks.iter().enumerate() {
+        for (w, week) in resolved.weeks().iter().enumerate() {
             for (d, day) in week.days().iter().enumerate() {
                 let mut identities = Vec::new();
                 for exercise in day.exercises() {
@@ -665,7 +671,7 @@ pub(crate) mod tests {
         assert!(places.is_sorted(), "{source:?}");
         for error in &resolved.errors {
             let unknown_name = error.expected == ResolveExpected::KnownExercise.into();
-            let weeks = 1..=resolved.weeks.len();
+            let weeks = 1..=resolved.weeks().len();
             let in_a_week = error.week.is_some_and(|week| weeks.contains(&week));
             assert_eq!(in_a_week, !unknown_name, "{source:?}");
             assert_eq!(error.week.is_none(), unknown_name, "{source:?}");

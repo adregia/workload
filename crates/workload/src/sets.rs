@@ -231,8 +231,8 @@ impl SectionWideValues {
         }
     }
 
-    pub(crate) fn apply(&self, list: &mut SetList) {
-        for group in &mut list.groups {
+    pub(crate) fn apply(&self, lists: &mut [SetList]) {
+        for group in lists.iter_mut().flat_map(|list| &mut list.groups) {
             group
                 .modifiers
                 .retain(|modifier| !self.replaced[modifier.kind() as usize]);
