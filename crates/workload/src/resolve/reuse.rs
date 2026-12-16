@@ -241,6 +241,16 @@ impl<'p> Targets<'p> {
                 days[last].add(index, header);
             }
         }
+        for days in matches.values_mut() {
+            let mut previous = None;
+            let mut run = 0;
+            for day in days {
+                let identity = day.first().map(|index| grid.identity(index));
+                run += usize::from(identity != previous);
+                previous = identity;
+                day.run = run;
+            }
+        }
         Self {
             name_ids,
             matches,
@@ -254,7 +264,12 @@ impl<'p> Targets<'p> {
         from_index: usize,
         reuse: &Reuse,
     ) -> Lookup<usize> {
-        self.find(&grid.instances, from_index, reuse, |_, _| false)
+        let from = &grid.instances[from_index];
+        let days = self.days(from, reuse).iter();
+        let mut found = days.filter_map(|day| day.other_than(from.line_index, &grid.instances));
+        let first = found.next();
+        let is_only = found.next().is_none();
+        self.lookup(reuse, first, is_only)
     }
 
     pub(super) fn one_exercise(
@@ -263,31 +278,35 @@ impl<'p> Targets<'p> {
         from_index: usize,
         reuse: &Reuse,
     ) -> Lookup<usize> {
-        let identity = |index: usize| grid.lines[grid.instances[index].line_index].identity;
-        self.find(&grid.instances, from_index, reuse, |first, other| {
-            identity(first) == identity(other)
-        })
+        let from = &grid.instances[from_index];
+        let days = self.days(from, reuse);
+        let own_day = days.binary_search_by_key(&from.day_index, |day| day.day_index);
+        let (start, end) = own_day.map_or_else(|at| (at, at), |at| (at, at + 1));
+        let (before, own_day, after) = (&days[..start], &days[start..end], &days[end..]);
+        let firsts = [before, own_day, after]
+            .into_iter()
+            .filter_map(<[_]>::first);
+        let mut found = firsts.filter_map(|day| day.other_than(from.line_index, &grid.instances));
+        let first = found.next();
+        let is_only = is_one_run(before)
+            && is_one_run(after)
+            && found.all(|other| first.is_some_and(|f| grid.identity(f) == grid.identity(other)));
+        self.lookup(reuse, first, is_only)
     }
 
-    fn find(
-        &self,
-        instances: &[Instance],
-        from_index: usize,
-        reuse: &Reuse,
-        may_both_match: impl Fn(usize, usize) -> bool,
-    ) -> Lookup<usize> {
-        let name = fold(reuse.name());
-        let week_index = (reuse.week()).map_or(Some(instances[from_index].week_index), index_of);
-        let key = week_index
-            .zip(self.name_ids.get(&name))
-            .map(|(week_index, &name_id)| TargetKey {
-                week_index,
-                label: reuse.label(),
-                name_id,
-            });
+    fn days<'a>(&'a self, from: &Instance, reuse: &'a Reuse) -> &'a [DayMatches] {
+        let week_index = reuse.week().map_or(Some(from.week_index), index_of);
+        let key =
+            week_index
+                .zip(self.name_ids.get(&fold(reuse.name())))
+                .map(|(week_index, &name_id)| TargetKey {
+                    week_index,
+                    label: reuse.label(),
+                    name_id,
+                });
         let days = key.and_then(|key| self.matches.get(&key));
         let days = days.map_or(&[][..], Vec::as_slice);
-        let days = match reuse.day() {
+        match reuse.day() {
             Some(day) => {
                 let at = index_of(day).and_then(|day_index| {
                     let at = days.binary_search_by_key(&day_index, |day| day.day_index);
@@ -296,20 +315,29 @@ impl<'p> Targets<'p> {
                 at.map_or(&[][..], |at| &days[at..=at])
             }
             None => days,
-        };
-        let line_index = instances[from_index].line_index;
-        let mut found = (days.iter()).filter_map(|day| day.other_than(line_index, instances));
-        match found.next() {
-            Some(first) if found.all(|other| may_both_match(first, other)) => Lookup::Found(first),
+        }
+    }
+
+    fn lookup(&self, reuse: &Reuse, first: Option<usize>, is_only: bool) -> Lookup<usize> {
+        match first {
+            Some(first) if is_only => Lookup::Found(first),
             Some(_) => Lookup::Failed(ResolveExpected::TargetOnOneDay),
-            None if self.unplaced_names.contains(&name) => Lookup::ExplainedByUnplacedLine,
+            None if self.unplaced_names.contains(&fold(reuse.name())) => {
+                Lookup::ExplainedByUnplacedLine
+            }
             None => Lookup::Failed(ResolveExpected::ReuseTarget),
         }
     }
 }
 
+fn is_one_run(days: &[DayMatches]) -> bool {
+    let ends = days.first().zip(days.last());
+    ends.is_none_or(|(first, last)| first.run == last.run)
+}
+
 struct DayMatches {
     day_index: usize,
+    run: usize,
     with_one_variant: Vec<usize>,
     with_several_variants: Vec<usize>,
 }
@@ -318,6 +346,7 @@ impl DayMatches {
     fn new(day_index: usize) -> Self {
         Self {
             day_index,
+            run: 0,
             with_one_variant: Vec::new(),
             with_several_variants: Vec::new(),
         }
@@ -331,9 +360,17 @@ impl DayMatches {
         }
     }
 
-    fn other_than(&self, line_index: usize, instances: &[Instance]) -> Option<usize> {
+    fn in_order(&self) -> impl Iterator<Item = usize> + '_ {
         let found = self.with_one_variant.iter();
-        let mut found = found.chain(&self.with_several_variants).copied();
+        found.chain(&self.with_several_variants).copied()
+    }
+
+    fn first(&self) -> Option<usize> {
+        self.in_order().next()
+    }
+
+    fn other_than(&self, line_index: usize, instances: &[Instance]) -> Option<usize> {
+        let mut found = self.in_order();
         found.find(|&other| instances[other].line_index != line_index)
     }
 }

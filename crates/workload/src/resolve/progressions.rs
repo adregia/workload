@@ -133,8 +133,9 @@ pub(super) fn progressions<'p>(
         let from_index = first_instances[progress.line_index];
         let found = targets.one_exercise(grid, from_index, reuse);
         let found = found_block(found, |instance_index| {
-            let identity = grid.lines[grid.instances[instance_index].line_index].identity;
-            let progress = by_identity.get(&identity).map(|&at| firsts[at].value);
+            let progress = by_identity
+                .get(&grid.identity(instance_index))
+                .map(|&at| firsts[at].value);
             progress.and_then(|progress| match progress {
                 Progress::Custom(call) => Some(call),
                 _ => None,
@@ -734,6 +735,37 @@ mod tests {
                 vec![vec![kept]]
             ]
         );
+    }
+
+    #[test]
+    fn a_line_on_one_of_the_several_days_does_not_count_for_its_own_reused_script() {
+        let own = "Log Press | Yoke Walk / progress: custom() { ...Log Press }";
+        let script = "Log Press / progress: custom() {~ a ~}";
+        let other = "Log Press | Sled Drag / progress: custom() {~ b ~}";
+        let source = |days: &[&str]| {
+            let days: String = days.iter().map(|day| format!("## Day\n{day}\n")).collect();
+            format!("# Base\n{days}")
+        };
+        let both = format!("{own}\n{other}");
+        for (days, line) in [
+            (vec![own, script, script], None),
+            (vec![script, own, script], None),
+            (vec![script, script, own], None),
+            (vec![other, own, script], Some(5)),
+            (vec![script, own, other], Some(5)),
+            (vec![own, script, script, other], Some(3)),
+            (vec![other, script, script, own], Some(9)),
+            (vec![script, &both, script], Some(5)),
+        ] {
+            let source = source(&days);
+            let errors =
+                line.map(|line| error_in_week(line, 45, 1, "...Log Press", TargetOnOneDay));
+            assert_eq!(
+                errors_except_unknown_names(&source),
+                errors.into_iter().collect::<Vec<_>>(),
+                "{source}"
+            );
+        }
     }
 
     #[test]

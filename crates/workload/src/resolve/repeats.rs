@@ -80,6 +80,12 @@ pub(super) struct Grid<'p> {
     pub(super) weeks: Vec<GridWeek<'p>>,
 }
 
+impl Grid<'_> {
+    pub(super) fn identity(&self, instance_index: usize) -> usize {
+        self.lines[self.instances[instance_index].line_index].identity
+    }
+}
+
 pub(super) struct PlacedLine<'p> {
     pub(super) entry: &'p Entry,
     pub(super) header: &'p Header,
