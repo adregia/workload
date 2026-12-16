@@ -41,7 +41,9 @@
 //! - A note must stay one line.
 //! - A description is written back as `//` lines above a line of its kind:
 //!   an exercise line for an entry, a week line for a heading. It must
-//!   parse back to the same mark and content.
+//!   parse back to the same mark and content. A reuse is written back as
+//!   its `text`. Its `column` leaves room for the `//` and the mark before
+//!   it, and is otherwise taken as it is, because the indent is not kept.
 //! - Invalid content holds no text to write back, so it is taken as it is.
 //!
 //! One case needs its own form. Above a week or day line, the `//` lines on
@@ -79,7 +81,7 @@ use crate::model::{
     Day, Description, Entry, Heading, Location, Note, Program, Span, Week, entry_text,
     heading_line, heading_name,
 };
-use crate::{Annotations, DescriptionContent, Line, Reuse, Tree, parse};
+use crate::{Annotations, DescriptionContent, DescriptionReuse, Line, Reuse, Tree, parse};
 
 /// Why [`Program::from_json`] rejected a value, and where.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -429,6 +431,13 @@ fn description(value: &Value, path: &Path<'_>, gap: Gap) -> Result<Description, 
     let current = boolean(current, &path.key("current"))?;
     let content_path = path.key("content");
     let content = self::content(content, &content_path)?;
+    if let DescriptionContent::Reuse(reuse) = &content {
+        let least = 2 + u32::from(current);
+        if reuse.column() < least {
+            let message = format!("is {}, but is at least {least} here", reuse.column());
+            return Err(content_path.key("column").error(message));
+        }
+    }
     check_written_back(current, &content, gap, &content_path)?;
     Ok(Description::new(span, current, content))
 }
@@ -442,13 +451,18 @@ fn content(value: &Value, path: &Path<'_>) -> Result<DescriptionContent, JsonErr
             Ok(DescriptionContent::Text(text.to_owned()))
         }
         "reuse" => {
-            let keys = ["kind", "label", "name", "week", "day"];
-            let [_, label, name, week, day] = object(value, path, keys)?;
-            Ok(DescriptionContent::Reuse(Reuse::new(
+            let keys = ["kind", "column", "text", "label", "name", "week", "day"];
+            let [_, column, text, label, name, week, day] = object(value, path, keys)?;
+            let column = whole(column, &path.key("column"))?;
+            let text = string(text, &path.key("text"))?.to_owned();
+            let target = Reuse::new(
                 optional(label, &path.key("label"), string)?.map(str::to_owned),
                 string(name, &path.key("name"))?.to_owned(),
                 optional(week, &path.key("week"), whole)?,
                 optional(day, &path.key("day"), whole)?,
+            );
+            Ok(DescriptionContent::Reuse(DescriptionReuse::new(
+                target, text, column,
             )))
         }
         "empty" => object(value, path, ["kind"]).map(|_| DescriptionContent::Empty),
@@ -468,7 +482,7 @@ fn check_written_back(
 ) -> Result<(), JsonError> {
     let text = match content {
         DescriptionContent::Text(text) => text.clone(),
-        DescriptionContent::Reuse(reuse) => reuse.to_string(),
+        DescriptionContent::Reuse(reuse) => reuse.text().to_owned(),
         DescriptionContent::Empty => String::new(),
         DescriptionContent::Invalid => return Ok(()),
     };
@@ -491,7 +505,7 @@ fn check_written_back(
         .flat_map(Annotations::descriptions)
         .map(|description| (description.is_current(), description.content()))
         .collect();
-    if read == [(current, content)] {
+    if matches!(read[..], [(mark, held)] if mark == current && same_content(held, content)) {
         return Ok(());
     }
     let read = read
@@ -499,6 +513,15 @@ fn check_written_back(
         .map_or(Value::Null, |(_, content)| encode_content(content));
     let message = format!("is not what a description can hold: {lines:?} holds {read}");
     Err(path.error(message))
+}
+
+fn same_content(read: &DescriptionContent, given: &DescriptionContent) -> bool {
+    match (read, given) {
+        (DescriptionContent::Reuse(read), DescriptionContent::Reuse(given)) => {
+            read.target() == given.target() && read.text() == given.text()
+        }
+        _ => read == given,
+    }
 }
 
 fn note(value: &Value, path: &Path<'_>) -> Result<Note, JsonError> {
@@ -1160,7 +1183,7 @@ mod tests {
         let source = "// Brace.\nPlank";
         let path = "weeks.0.days.0.entries.0.descriptions.0.content";
         let content_at = "weeks[0].days[0].entries[0].descriptions[0].content";
-        let reuse = r#"{"kind":"reuse","label":null,"name":"Row","week":null,"day":null}"#;
+        let reuse = r#"{"kind":"reuse","column":3,"text":"...Row","label":null,"name":"Row","week":null,"day":null}"#;
         let cases = [
             (
                 r#"{"kind": "text", "text": "...Row"}"#,
@@ -1178,14 +1201,24 @@ mod tests {
                 r#"is not what a description can hold: "// !Brace." holds {"kind":"text","text":"Brace."}"#.to_owned(),
             ),
             (
-                r#"{"kind": "reuse", "label": null, "name": "Row", "week": 2, "day": null}"#,
+                r#"{"kind": "reuse", "column": 3, "text": "...Row", "label": null, "name": "Row", "week": 2, "day": null}"#,
                 content_at.to_owned(),
                 format!(r#"is not what a description can hold: "// ...Row" holds {reuse}"#),
             ),
             (
-                r#"{"kind": "reuse", "label": null, "name": " Row", "week": null, "day": null}"#,
+                r#"{"kind": "reuse", "column": 3, "text": "...Row", "label": null, "name": " Row", "week": null, "day": null}"#,
                 content_at.to_owned(),
-                format!(r#"is not what a description can hold: "// ... Row" holds {reuse}"#),
+                format!(r#"is not what a description can hold: "// ...Row" holds {reuse}"#),
+            ),
+            (
+                r#"{"kind": "reuse", "column": 3, "text": "...Row ", "label": null, "name": "Row", "week": null, "day": null}"#,
+                content_at.to_owned(),
+                format!(r#"is not what a description can hold: "// ...Row " holds {reuse}"#),
+            ),
+            (
+                r#"{"kind": "reuse", "column": 1, "text": "...Row", "label": null, "name": "Row", "week": null, "day": null}"#,
+                format!("{content_at}.column"),
+                "is 1, but is at least 2 here".to_owned(),
             ),
             (
                 r#"{"kind": "note"}"#,
@@ -1210,7 +1243,7 @@ mod tests {
         }
         let accepted = [
             r#"{"kind": "text", "text": "Brace.\r\n  Breathe."}"#,
-            r#"{"kind": "reuse", "label": "a, b", "name": "Row", "week": 1, "day": 2}"#,
+            r#"{"kind": "reuse", "column": 9, "text": "...a, b : Row[ 1:2 ]", "label": "a, b", "name": "Row", "week": 1, "day": 2}"#,
             r#"{"kind": "invalid"}"#,
         ];
         for content in accepted {

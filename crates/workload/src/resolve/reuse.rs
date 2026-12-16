@@ -66,6 +66,7 @@
 //!   after them. Each section applies to every set list. (Our own choice.)
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use super::repeats::{Grid, Instance};
 use super::{ResolveExpected, fold, section_error, widen};
@@ -77,7 +78,7 @@ use crate::{Header, Reuse, SectionKind, SetList};
 
 pub(super) struct Reused {
     pub(super) instance_index: Option<usize>,
-    pub(super) set_lists: Vec<SetList>,
+    pub(super) set_lists: Arc<[SetList]>,
 }
 
 pub(super) fn resolve(
@@ -95,6 +96,7 @@ pub(super) fn resolve(
         }
     }
     let mut reported = vec![false; grid.lines.len()];
+    let mut copied = HashMap::new();
     let mut resolved = Vec::with_capacity(grid.instances.len());
     for (index, instance) in grid.instances.iter().enumerate() {
         let line = &lines[instance.line_index];
@@ -113,13 +115,12 @@ pub(super) fn resolve(
         };
         let set_lists = match target_index {
             Some(target_index) if line.set_lists.is_empty() => {
-                let mut lists = lines[grid.instances[target_index].line_index]
-                    .set_lists
-                    .clone();
-                line.section_wide.apply(&mut lists);
-                lists
+                let target_line_index = grid.instances[target_index].line_index;
+                let copy = copied.entry((instance.line_index, target_line_index));
+                let target = &lines[target_line_index].set_lists;
+                Arc::clone(copy.or_insert_with(|| line.section_wide.applied_to(target)))
             }
-            _ => line.set_lists.clone(),
+            _ => Arc::clone(&line.set_lists),
         };
         resolved.push(Reused {
             instance_index: target_index,
@@ -131,7 +132,7 @@ pub(super) fn resolve(
 
 struct LineValues<'p> {
     reuse: Option<(&'p Section, &'p Reuse)>,
-    set_lists: Vec<SetList>,
+    set_lists: Arc<[SetList]>,
     section_wide: SectionWideValues,
 }
 
@@ -150,7 +151,7 @@ impl<'p> LineValues<'p> {
         section_wide.apply(&mut set_lists);
         Self {
             reuse: reuses(entry).next(),
-            set_lists,
+            set_lists: set_lists.into(),
             section_wide,
         }
     }

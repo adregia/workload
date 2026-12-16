@@ -64,14 +64,15 @@
 use std::borrow::Cow;
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
+use std::ptr;
 
 use super::properties::{Properties, Written};
 use super::repeats::Grid;
 use super::reuse::{Lookup, Reused, Targets, reuses};
-use super::{ResolveExpected, error_at, first_line, section_error, utf16_len};
+use super::{ResolveExpected, error_at, first_line, section_error};
 use crate::diagnostic::Diagnostic;
 use crate::model::Section;
-use crate::scan::is_whitespace_or_continuation;
+use crate::scan::{is_whitespace_or_continuation, utf16_len};
 use crate::{CustomCall, CustomScript, Progress, Reuse};
 
 pub(super) fn progressions<'p>(
@@ -82,6 +83,7 @@ pub(super) fn progressions<'p>(
 ) -> Vec<Option<Cow<'p, Progress>>> {
     let mut firsts: Vec<Written<'p, &'p Progress>> = Vec::new();
     let mut by_identity = HashMap::new();
+    let mut value_ids = ValueIds::new(grid.lines.len());
     let mut reported = vec![false; grid.lines.len()];
     for (index, instance) in grid.instances.iter().enumerate() {
         let Some(progress) = written[index].progress else {
@@ -97,8 +99,9 @@ pub(super) fn progressions<'p>(
                 firsts.push(progress);
             }
             Entry::Occupied(first) => {
-                let first = firsts[*first.get()].value;
-                if first == progress.value || reported[instance.line_index] {
+                let first = firsts[*first.get()];
+                if value_ids.of(&first) == value_ids.of(&progress) || reported[instance.line_index]
+                {
                     continue;
                 }
                 reported[instance.line_index] = true;
@@ -115,19 +118,24 @@ pub(super) fn progressions<'p>(
     for (index, instance) in grid.instances.iter().enumerate().rev() {
         first_instances[instance.line_index] = index;
     }
+    let ids: Vec<_> = firsts.iter().map(|first| value_ids.of(first)).collect();
+    let origins = origins(firsts.len(), |at| {
+        let next = by_identity[&grid.lines[firsts[at].line_index].identity];
+        (ids[next] == ids[at]).then_some(next)
+    });
     let mut reported = vec![false; grid.lines.len()];
     let mut resolved = Vec::with_capacity(firsts.len());
-    let origins = origins(&firsts, |progress| {
-        by_identity[&grid.lines[progress.line_index].identity]
-    });
-    for origin in origins {
-        let progress = firsts[origin];
+    for (at, progress) in firsts.iter().enumerate() {
+        if origins[at] != at {
+            resolved.push(None);
+            continue;
+        }
         let call = match progress.value {
             Progress::Custom(call) => script_reuse(call),
             _ => None,
         };
         let Some((call, reuse)) = call else {
-            resolved.push(Cow::Borrowed(progress.value));
+            resolved.push(Some(Cow::Borrowed(progress.value)));
             continue;
         };
         let from_index = first_instances[progress.line_index];
@@ -142,11 +150,12 @@ pub(super) fn progressions<'p>(
             })
         });
         let week_index = grid.instances[from_index].week_index;
-        let merged = with_script(call, &progress, found, week_index, &mut reported, errors);
-        resolved.push(match merged {
+        let merged = found.and_then(|found| Lookup::Found(merge(call, found)));
+        let merged = with_script(call, progress, merged, week_index, &mut reported, errors);
+        resolved.push(Some(match merged {
             Cow::Owned(call) => Cow::Owned(Progress::Custom(call)),
             Cow::Borrowed(_) => Cow::Borrowed(progress.value),
-        });
+        }));
     }
     let instances = grid.instances.iter().zip(written);
     instances
@@ -155,27 +164,43 @@ pub(super) fn progressions<'p>(
                 return None;
             }
             let identity = grid.lines[instance.line_index].identity;
-            by_identity.get(&identity).map(|&at| resolved[at].clone())
+            let &at = by_identity.get(&identity)?;
+            resolved[origins[at]].clone()
         })
         .collect()
 }
 
-fn origins<'p>(
-    firsts: &[Written<'p, &'p Progress>],
-    written_for: impl Fn(&Written<'p, &'p Progress>) -> usize,
-) -> Vec<usize> {
-    let mut origins: Vec<_> = (0..firsts.len()).collect();
-    let mut seen = vec![false; firsts.len()];
-    for start in 0..firsts.len() {
+struct ValueIds<'p> {
+    by_value: HashMap<&'p Progress, usize>,
+    by_line: Vec<Option<usize>>,
+}
+
+impl<'p> ValueIds<'p> {
+    fn new(line_count: usize) -> Self {
+        Self {
+            by_value: HashMap::new(),
+            by_line: vec![None; line_count],
+        }
+    }
+
+    fn of(&mut self, progress: &Written<'p, &'p Progress>) -> usize {
+        *self.by_line[progress.line_index].get_or_insert_with(|| {
+            let next = self.by_value.len();
+            *self.by_value.entry(progress.value).or_insert(next)
+        })
+    }
+}
+
+fn origins(count: usize, copied_from: impl Fn(usize) -> Option<usize>) -> Vec<usize> {
+    let mut origins: Vec<_> = (0..count).collect();
+    let mut seen = vec![false; count];
+    for start in 0..count {
         let mut chain = Vec::new();
         let mut at = start;
         while !seen[at] {
             seen[at] = true;
             chain.push(at);
-            let next = written_for(&firsts[at]);
-            if firsts[next].value == firsts[at].value {
-                at = next;
-            }
+            at = copied_from(at).unwrap_or(at);
         }
         let origin = origins[at];
         for copy in chain {
@@ -192,6 +217,7 @@ pub(super) fn updates<'p>(
     written: &[Properties<'p>],
     errors: &mut Vec<Diagnostic>,
 ) -> Vec<Option<Cow<'p, CustomCall>>> {
+    let mut merges = HashMap::new();
     let mut reported = vec![false; grid.lines.len()];
     let mut own = Vec::with_capacity(grid.instances.len());
     for (index, instance) in grid.instances.iter().enumerate() {
@@ -208,8 +234,12 @@ pub(super) fn updates<'p>(
         let found = found_block(found, |instance_index| {
             written[instance_index].update.map(|w| w.value)
         });
+        let merged = found.and_then(|found| {
+            let merge_of = merges.entry((instance.line_index, ptr::from_ref(found)));
+            Lookup::Found(merge_of.or_insert_with(|| merge(call, found)).clone())
+        });
         let week_index = instance.week_index;
-        let merged = with_script(call, &update, found, week_index, &mut reported, errors);
+        let merged = with_script(call, &update, merged, week_index, &mut reported, errors);
         own.push(Some(merged));
     }
     let copied = |reused: &Reused| reused.instance_index.and_then(|at| own[at].clone());
@@ -243,13 +273,13 @@ fn found_block<'a>(
 fn with_script<'p, T>(
     call: &'p CustomCall,
     written: &Written<'p, T>,
-    found: Lookup<&CustomCall>,
+    merged: Lookup<CustomCall>,
     week_index: usize,
     reported: &mut [bool],
     errors: &mut Vec<Diagnostic>,
 ) -> Cow<'p, CustomCall> {
-    match found {
-        Lookup::Found(found) => return Cow::Owned(merge(call, found)),
+    match merged {
+        Lookup::Found(merged) => return Cow::Owned(merged),
         Lookup::Failed(expected) if !reported[written.line_index] => {
             reported[written.line_index] = true;
             errors.push(script_error(written.section, expected, week_index));
@@ -260,6 +290,9 @@ fn with_script<'p, T>(
 }
 
 fn merge(own: &CustomCall, found: &CustomCall) -> CustomCall {
+    if own.variables().is_empty() {
+        return found.clone();
+    }
     let mut own_by_name = HashMap::new();
     for variable in own.variables() {
         own_by_name.entry(variable.name()).or_insert(variable);
@@ -268,8 +301,7 @@ fn merge(own: &CustomCall, found: &CustomCall) -> CustomCall {
     let replaced =
         (found.variables().iter()).map(|v| own_by_name.get(v.name()).copied().unwrap_or(v));
     let rest = (own.variables().iter()).filter(|v| !found_names.contains(v.name()));
-    let variables = replaced.chain(rest).cloned().collect();
-    CustomCall::new(variables, found.script().cloned())
+    found.with_variables(replaced.chain(rest).cloned().collect())
 }
 
 fn script_error(section: &Section, expected: ResolveExpected, week_index: usize) -> Diagnostic {

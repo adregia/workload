@@ -75,17 +75,16 @@ fn check_description_reuses_print_back(parse: &Parse) {
         let DescriptionContent::Reuse(reuse) = description.content() else {
             continue;
         };
-        let printed = format!("// {reuse}\nR");
+        let printed = format!("// {}\nR", reuse.target());
         let reparse = workload::parse(&printed);
         assert!(reparse.errors.is_empty(), "{printed:?}");
         let reparsed = reparse.tree.lines()[1]
             .annotations()
             .expect("an exercise line has annotations");
-        assert_eq!(
-            reparsed.descriptions()[0].content(),
-            description.content(),
-            "{printed:?}"
-        );
+        let DescriptionContent::Reuse(reparsed) = reparsed.descriptions()[0].content() else {
+            panic!("{printed:?} is not a reuse");
+        };
+        assert_eq!(reparsed.target(), reuse.target(), "{printed:?}");
     }
 }
 

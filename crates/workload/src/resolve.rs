@@ -59,8 +59,8 @@
 //! - The errors of every step come together in source order, by line and
 //!   then column. An error about one week of the program names that week,
 //!   counted from 1 among the weeks with a week line. An error's `found` is
-//!   the text at its place, cut at the end of its physical line, except for
-//!   an error about a reused description. (Our own choice.)
+//!   the text at its place, cut at the end of its physical line. (Our own
+//!   choice.)
 
 mod descriptions;
 mod progressions;
@@ -72,10 +72,11 @@ mod warmups;
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
+use std::sync::Arc;
 
 use crate::diagnostic::Diagnostic;
 use crate::model::{Day, Entry, Heading, Location, Program, Section, Week};
-use crate::scan::is_whitespace_or_continuation;
+use crate::scan::{is_whitespace_or_continuation, utf16_len};
 use crate::{CustomCall, Progress, PropertyValue, SectionKind, SetList};
 
 /// What the resolver expected where it found a problem.
@@ -306,7 +307,7 @@ pub enum Warmup<'p> {
 pub struct ResolvedExercise<'p> {
     entry: &'p Entry,
     reused: Option<&'p Entry>,
-    set_lists: Vec<SetList>,
+    set_lists: Arc<[SetList]>,
     progress: Option<Cow<'p, Progress>>,
     update: Option<Cow<'p, CustomCall>>,
     warmup: Warmup<'p>,
@@ -458,10 +459,6 @@ fn name_columns(entry: &Entry) -> impl Iterator<Item = usize> + '_ {
         *column += utf16_len(piece) + 1;
         Some(at)
     })
-}
-
-fn utf16_len(text: &str) -> usize {
-    text.chars().map(char::len_utf16).sum()
 }
 
 fn error_at(
@@ -907,11 +904,6 @@ pub(crate) mod tests {
                 .map(str::len)
                 .sum();
             let physical = source[start..].split('\n').next().unwrap();
-            if error.found.starts_with("// ...") {
-                assert_eq!(error.column, 0, "{source:?}");
-                assert!(physical.trim_start().starts_with("//"), "{source:?}");
-                continue;
-            }
             let at = crate::exercise::tests::byte_at_column(physical, error.column);
             assert!(physical[at..].starts_with(&error.found), "{source:?}");
         }
@@ -985,6 +977,40 @@ pub(crate) mod tests {
             supersets,
             [vec![vec!["a", "b", "a", "", "A", ""]], vec![vec![""]]]
         );
+    }
+
+    #[test]
+    fn repeated_and_copied_lines_share_their_set_lists_and_scripts() {
+        let source = "# Base\n## Heavy\n\
+                      Log Press [1-2] / 3x5 / 2x8 / progress: custom(a: 1) {~ p ~} / update: custom(b: 1) {~ u ~}\n\
+                      Keg Load [1-2] / ...Log Press / 60s / progress: custom(c: 2) { ...Log Press } / update: custom(d: 2) { ...Log Press }\n\
+                      Yoke Walk [1-2] / ...Log Press / progress: custom() { ...Log Press }\n\
+                      Sled Drag [1-2] / progress: lp(5lb)\n\
+                      # Build\n## Heavy\n";
+        let program = Program::from_tree(&parse(source).tree);
+        let resolved = resolve(&program, &ExerciseList::default());
+        let in_week = |week: usize| resolved.weeks()[week].days()[0].exercises();
+        let places = |call: &CustomCall| {
+            let script = call.script().map(std::ptr::from_ref);
+            (script, call.variables().as_ptr())
+        };
+        let progress = |exercise: &ResolvedExercise<'_>| match exercise.progress() {
+            Some(Progress::Custom(call)) => Some(places(call)),
+            _ => None,
+        };
+        let update = |exercise: &ResolvedExercise<'_>| exercise.update().map(places);
+        for (base, build) in in_week(0).iter().zip(in_week(1)) {
+            assert_eq!(base.set_lists().as_ptr(), build.set_lists().as_ptr());
+            assert_eq!(progress(base), progress(build));
+            assert_eq!(update(base), update(build));
+        }
+        let (log, keg, yoke) = (&in_week(0)[0], &in_week(0)[1], &in_week(0)[2]);
+        assert_eq!(log.set_lists().as_ptr(), yoke.set_lists().as_ptr());
+        assert_eq!((progress(log), update(log)), (progress(yoke), update(yoke)));
+        let script = |places: Option<(Option<_>, _)>| places.and_then(|(script, _)| script);
+        assert!(script(progress(log)).is_some() && script(update(log)).is_some());
+        assert_eq!(script(progress(log)), script(progress(keg)));
+        assert_eq!(script(update(log)), script(update(keg)));
     }
 
     #[test]

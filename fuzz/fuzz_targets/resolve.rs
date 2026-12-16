@@ -128,11 +128,6 @@ fn check_errors(text: &str, resolved: &Resolved<'_>) {
             .split('\n')
             .nth(error.line - 1)
             .expect("the diagnostic's line exists");
-        if error.found.starts_with("// ...") {
-            assert_eq!(error.column, 0, "{text:?}");
-            assert!(physical.trim_start().starts_with("//"), "{text:?}");
-            continue;
-        }
         let at = byte_offset_of_utf16_column(physical, error.column)
             .unwrap_or_else(|| panic!("no character starts at the column in {text:?}"));
         assert!(physical[at..].starts_with(&error.found), "{text:?}");

@@ -305,7 +305,14 @@ fn description(description: &Description) -> Value {
     let lines = description.lines();
     let content = match description.content() {
         DescriptionContent::Text(text) => tagged("text", vec![("text", text.as_str().into())]),
-        DescriptionContent::Reuse(reuse) => tagged("reuse", reuse_fields(reuse)),
+        DescriptionContent::Reuse(reuse) => {
+            let mut fields = vec![
+                ("column", reuse.column().into()),
+                ("text", reuse.text().into()),
+            ];
+            fields.extend(reuse_fields(reuse.target()));
+            tagged("reuse", fields)
+        }
         DescriptionContent::Empty => tagged("empty", vec![]),
         DescriptionContent::Invalid => tagged("invalid", vec![]),
         other => panic!("the conformance suite does not handle description content {other:?}"),

@@ -31,25 +31,22 @@
 //!   One found with a reuse of its own is an error, so only one level is
 //!   followed. (Our own choice.)
 //!   **(pending)** What upstream does with a chain of reused descriptions.
-//! - An error about a reused description is at the start of the line that
-//!   starts it, because the model keeps no place for the `...`. Its
-//!   `found` is `//`, a space, and the reuse as it prints, so it can differ
-//!   from the text there. It names the week, once for each description
-//!   written, for the first week where the reuse fails. (Our own choice.)
+//! - An error about a reused description is at its `...`, with the reuse as
+//!   written without the whitespace around it. It names the week, once for
+//!   each description written, for the first week where the reuse fails.
+//!   (Our own choice.)
 //! - A reuse in a description above a week or day line is not resolved.
 //!   (Our own choice.)
 //!   **(pending)** Whether upstream resolves it. Open question 21.
 
 use std::collections::HashMap;
 
-use super::ResolveExpected;
-use super::error_at;
 use super::repeats::Grid;
 use super::reuse::{Lookup, Targets};
-use crate::DescriptionContent;
+use super::{ResolveExpected, error_at, widen};
 use crate::diagnostic::Diagnostic;
 use crate::model::{Description, Entry};
-use crate::reuse::Reuse;
+use crate::{DescriptionContent, DescriptionReuse};
 
 #[derive(Clone, Copy)]
 enum Unresolved<'p> {
@@ -57,7 +54,7 @@ enum Unresolved<'p> {
     Reuse {
         line_index: usize,
         description: &'p Description,
-        reuse: &'p Reuse,
+        reuse: &'p DescriptionReuse,
     },
     Nothing,
 }
@@ -100,7 +97,7 @@ pub(super) fn descriptions<'p>(
                 reuse,
             } => (line_index, description, reuse),
         };
-        let found = targets.on_one_day(grid, index, reuse);
+        let found = targets.on_one_day(grid, index, reuse.target());
         let found = found.and_then(|instance_index| match unresolved[instance_index] {
             Unresolved::Text(text) => Lookup::Found(Some(text)),
             Unresolved::Nothing => Lookup::Found(None),
@@ -110,10 +107,10 @@ pub(super) fn descriptions<'p>(
             Lookup::Found(text) => text,
             Lookup::Failed(expected) if !reported[line_index] => {
                 reported[line_index] = true;
-                let found = format!("// {reuse}");
                 let start = description.span().start();
+                let column = widen(reuse.column());
                 let week_index = Some(instance.week_index);
-                errors.push(error_at(start, 0, &found, expected, week_index));
+                errors.push(error_at(start, column, reuse.text(), expected, week_index));
                 None
             }
             _ => None,
@@ -210,7 +207,7 @@ mod tests {
         let not_found = source.replace("...Log [x", "...Log Press");
         assert_eq!(
             errors_except_unknown_names(&not_found),
-            [error_in_week(7, 0, 2, "// ...Log Press", ReuseTarget)]
+            [error_in_week(7, 3, 2, "...Log Press", ReuseTarget)]
         );
         assert_eq!(
             descriptions(&not_found),
@@ -276,7 +273,7 @@ mod tests {
     #[test]
     fn a_reused_description_must_be_found_on_one_day_without_a_reuse_of_its_own() {
         let source = "Sled Drag\n# Base\n## Heavy\n\
-                      \u{20} //  ...Tyre Flip\nKeg Load [1-2]\n\
+                      \u{20} // ! ...Tyre Flip[ 1 ] \nKeg Load [1-2]\n\
                       // ...Log Press\nYoke Walk\n\
                       Log Press\n\
                       // ...Yoke Walk\nAtlas Stone\n\
@@ -289,10 +286,10 @@ mod tests {
         assert_eq!(
             errors_except_unknown_names(source),
             [
-                error_in_week(4, 0, 1, "// ...Tyre Flip", ReuseTarget),
-                error_in_week(6, 0, 1, "// ...Log Press", TargetOnOneDay),
-                error_in_week(9, 0, 1, "// ...Yoke Walk", DescriptionWithoutReuse),
-                error_in_week(15, 0, 1, "// ...Log Press", TargetOnOneDay),
+                error_in_week(4, 7, 1, "...Tyre Flip[ 1 ]", ReuseTarget),
+                error_in_week(6, 3, 1, "...Log Press", TargetOnOneDay),
+                error_in_week(9, 3, 1, "...Yoke Walk", DescriptionWithoutReuse),
+                error_in_week(15, 3, 1, "...Log Press", TargetOnOneDay),
             ]
         );
         assert_eq!(

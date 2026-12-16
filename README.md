@@ -286,7 +286,7 @@ Script       { kind } and, by kind:
 Description  { lines: { start, end }, current, content: Content }
 Content      { kind } and, by kind:
                "text"       text
-               "reuse"      label, name, week, day
+               "reuse"      column, text, label, name, week, day
                "empty"      nothing more
                "invalid"    nothing more
 Note         { line, text }

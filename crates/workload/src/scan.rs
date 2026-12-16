@@ -58,6 +58,10 @@ fn token_len(rest: &str) -> usize {
     }
 }
 
+pub(crate) fn utf16_len(text: &str) -> usize {
+    text.chars().map(char::len_utf16).sum()
+}
+
 pub(crate) fn is_whitespace_or_continuation(c: char) -> bool {
     c.is_whitespace() || c == '\\'
 }
