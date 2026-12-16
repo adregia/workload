@@ -57,18 +57,33 @@
 //!   number, in source order. Then take the lines with one, by order and
 //!   then source order, and put each at place `n`, or just after the line
 //!   put before it if that is later, or at the end if the day is shorter.
+//! - A template line, with `used: none`, is placed like any other line, and
+//!   the rules for the same exercise twice on one day and for a written
+//!   line replacing a repeated one treat it like one. On its day it comes
+//!   after every line that is not a template, in source order, and takes
+//!   no place, so an order number counts only the other lines. (Our own
+//!   choice.)
+//!   **(pending)** Whether upstream counts a template when it orders a day.
 
 use std::collections::{HashMap, HashSet};
 use std::iter;
+use std::ops::Range;
 
-use super::{ResolveExpected, error_at, fold, utf16_len, widen};
+use super::{ResolveExpected, error_at, fold, is_template, utf16_len, widen};
 use crate::diagnostic::Diagnostic;
 use crate::model::{Entry, Heading, Program};
 use crate::{Header, Position};
 
 pub(super) struct Grid<'p> {
     pub(super) lines: Vec<PlacedLine<'p>>,
+    pub(super) instances: Vec<Instance>,
     pub(super) weeks: Vec<GridWeek<'p>>,
+}
+
+impl Grid<'_> {
+    pub(super) fn identity(&self, instance_index: usize) -> usize {
+        self.lines[self.instances[instance_index].line_index].identity
+    }
 }
 
 pub(super) struct PlacedLine<'p> {
@@ -76,7 +91,14 @@ pub(super) struct PlacedLine<'p> {
     pub(super) header: &'p Header,
     pub(super) week_index: usize,
     day_index: usize,
-    identity: usize,
+    pub(super) identity: usize,
+    pub(super) is_template: bool,
+}
+
+pub(super) struct Instance {
+    pub(super) line_index: usize,
+    pub(super) week_index: usize,
+    pub(super) day_index: usize,
 }
 
 pub(super) struct GridWeek<'p> {
@@ -86,14 +108,14 @@ pub(super) struct GridWeek<'p> {
 
 pub(super) struct GridDay<'p> {
     pub(super) heading: &'p Heading,
-    pub(super) line_indexes: Vec<usize>,
+    pub(super) instances: Range<usize>,
 }
 
 pub(super) fn place<'p>(program: &'p Program, errors: &mut Vec<Diagnostic>) -> Grid<'p> {
     let mut identities = HashMap::new();
     let mut written = HashSet::new();
     let mut lines = Vec::new();
-    let mut weeks = Vec::new();
+    let mut headings = Vec::new();
     for week in program.weeks() {
         let Some(heading) = week.heading() else {
             continue;
@@ -109,7 +131,7 @@ pub(super) fn place<'p>(program: &'p Program, errors: &mut Vec<Diagnostic>) -> G
                 };
                 let next = identities.len();
                 let identity = *identities.entry(identity_of(header)).or_insert(next);
-                let (week_index, day_index) = (weeks.len(), days.len());
+                let (week_index, day_index) = (headings.len(), days.len());
                 if written.insert((week_index, day_index, identity)) {
                     lines.push(PlacedLine {
                         entry,
@@ -117,23 +139,24 @@ pub(super) fn place<'p>(program: &'p Program, errors: &mut Vec<Diagnostic>) -> G
                         week_index,
                         day_index,
                         identity,
+                        is_template: is_template(entry),
                     });
                 } else {
                     errors.push(same_exercise(entry, week_index));
                 }
             }
-            days.push(GridDay {
-                heading: day_heading,
-                line_indexes: Vec::new(),
-            });
+            days.push(day_heading);
         }
-        weeks.push(GridWeek { heading, days });
+        headings.push((heading, days));
     }
+    let mut schedule: Vec<Vec<Vec<usize>>> = (headings.iter())
+        .map(|(_, days)| vec![Vec::new(); days.len()])
+        .collect();
     let mut repeated = HashSet::new();
     for (index, line) in lines.iter().enumerate() {
         let mut reported = false;
-        for week_index in weeks_of(line, weeks.len()) {
-            let Some(day) = weeks[week_index].days.get_mut(line.day_index) else {
+        for week_index in weeks_of(line, schedule.len()) {
+            let Some(day) = schedule[week_index].get_mut(line.day_index) else {
                 continue;
             };
             let key = (week_index, line.day_index, line.identity);
@@ -149,13 +172,37 @@ pub(super) fn place<'p>(program: &'p Program, errors: &mut Vec<Diagnostic>) -> G
                     continue;
                 }
             }
-            day.line_indexes.push(index);
+            day.push(index);
         }
     }
-    for day in weeks.iter_mut().flat_map(|week| &mut week.days) {
-        order(&mut day.line_indexes, &lines);
+    let mut instances = Vec::new();
+    let mut weeks = Vec::with_capacity(headings.len());
+    for (week_index, ((heading, day_headings), days)) in
+        headings.into_iter().zip(schedule).enumerate()
+    {
+        let mut grid_days = Vec::with_capacity(days.len());
+        for (day_index, (day_heading, day)) in day_headings.into_iter().zip(days).enumerate() {
+            let start = instances.len();
+            instances.extend(order(day, &lines).into_iter().map(|line_index| Instance {
+                line_index,
+                week_index,
+                day_index,
+            }));
+            grid_days.push(GridDay {
+                heading: day_heading,
+                instances: start..instances.len(),
+            });
+        }
+        weeks.push(GridWeek {
+            heading,
+            days: grid_days,
+        });
     }
-    Grid { lines, weeks }
+    Grid {
+        lines,
+        instances,
+        weeks,
+    }
 }
 
 fn identity_of(header: &Header) -> (Option<&str>, Vec<String>) {
@@ -176,18 +223,24 @@ fn weeks_of(line: &PlacedLine<'_>, count: usize) -> impl Iterator<Item = usize> 
     before.chain(iter::once(line.week_index)).chain(after)
 }
 
-fn order(day: &mut Vec<usize>, lines: &[PlacedLine<'_>]) {
+fn order(day: Vec<usize>, lines: &[PlacedLine<'_>]) -> Vec<usize> {
     let mut numbered = Vec::new();
     let mut unnumbered = Vec::new();
-    for &index in day.iter() {
-        match lines[index].header.position().and_then(Position::order) {
+    let mut templates = Vec::new();
+    for index in day {
+        let line = &lines[index];
+        if line.is_template {
+            templates.push(index);
+            continue;
+        }
+        match line.header.position().and_then(Position::order) {
             Some(order) => numbered.push((order.max(1), index)),
             None => unnumbered.push(index),
         }
     }
     numbered.sort_unstable();
     let mut unnumbered = unnumbered.into_iter();
-    let mut placed = Vec::with_capacity(day.len());
+    let mut placed = Vec::with_capacity(numbered.len() + unnumbered.len() + templates.len());
     for (order, index) in numbered {
         let next = placed.len();
         let at = widen(order - 1).clamp(next, next + unnumbered.len());
@@ -195,7 +248,8 @@ fn order(day: &mut Vec<usize>, lines: &[PlacedLine<'_>]) {
         placed.push(index);
     }
     placed.extend(unnumbered);
-    *day = placed;
+    placed.extend(templates);
+    placed
 }
 
 fn same_exercise(entry: &Entry, week_index: usize) -> Diagnostic {
@@ -491,6 +545,31 @@ mod tests {
         assert_eq!(
             placed(zero_written_last),
             [vec![vec!["Sled Drag [1]", "Yoke Walk [0]"]]]
+        );
+    }
+
+    #[test]
+    fn a_template_takes_no_place_so_order_numbers_count_only_the_other_lines() {
+        let source =
+            "# Base\n## Heavy\nBase Pattern [1] / used: none\nKeg Load\nLog Press\nYoke Walk [2]\n";
+        assert_eq!(
+            placed(source),
+            [vec![vec!["Keg Load", "Yoke Walk [2]", "Log Press"]]]
+        );
+    }
+
+    #[test]
+    fn a_template_counts_as_a_line_for_the_same_exercise_rule_and_for_replacing_a_repeat() {
+        let twice = "# Base\n## Heavy\nKeg Load / used: none\nkeg load / 3x5\n";
+        assert_eq!(
+            errors_except_unknown_names(twice),
+            [error_in_week(4, 0, 1, "keg load", ExerciseOncePerDay)]
+        );
+        assert_eq!(placed(twice), [vec![Vec::<String>::new()]]);
+        let replaced = "# Base\n## Heavy\nKeg Load [1-2] / 3x5\n# Build\n## Heavy\nKeg Load / used: none\nLog Press\n";
+        assert_eq!(
+            placed(replaced),
+            [vec![vec!["Keg Load [1-2]"]], vec![vec!["Log Press"]]]
         );
     }
 }

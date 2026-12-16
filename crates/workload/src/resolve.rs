@@ -1,7 +1,10 @@
 //! Resolves a program; checks its exercise names against the exercises its
-//! caller knows, places each exercise line in every week it repeats in, and
-//! resolves reuse between lines. The rules for placing lines are in
-//! `repeats`, and the rules for reuse and section-wide values in `reuse`.
+//! caller knows, places each exercise line in every week it repeats in,
+//! resolves reuse between lines, and gives each exercise its progression,
+//! update script, warmup, description, and superset. The rules for placing
+//! lines are in `repeats`, for reuse and section-wide values in `reuse`,
+//! for the properties a line has and copies in `properties`, and for
+//! inheritance in `progressions`, `warmups`, and `descriptions`.
 //!
 //! # Rules
 //!
@@ -37,19 +40,44 @@
 //!   holds the name as written. Errors come in source order, one for each
 //!   name written. (Our own choice.)
 //!   **(pending)** Where upstream reports an unknown name.
+//! - **(doc)** A template never appears in a workout, so it is left out of
+//!   the resolved days, and a reuse may still find it. Until it is left
+//!   out at the end, it takes part in every step like any other line: it
+//!   is placed, it inherits, and it passes on its progression, warmup, and
+//!   description to the same exercise. (Our own choice for what it passes
+//!   on.)
+//!   **(pending)** Whether a template passes these on upstream other than
+//!   through a reuse.
+//! - **(doc)** `superset:` puts an exercise in a group of its day. The
+//!   groups of a day come in the order of their first exercise, and each
+//!   holds its exercises in the order of the day. Group names compare
+//!   exactly, a group may have one exercise, and a template is never in
+//!   one. An exercise's group is its own line's; a set reuse does not copy
+//!   it, and it is not inherited. (Our own choice for these details.)
+//!   **(pending)** Whether upstream compares group names whatever their
+//!   case, and what it does with a group of one.
 //! - The errors of every step come together in source order, by line and
 //!   then column. An error about one week of the program names that week,
-//!   counted from 1 among the weeks with a week line. (Our own choice.)
+//!   counted from 1 among the weeks with a week line. An error's `found` is
+//!   the text at its place, cut at the end of its physical line. (Our own
+//!   choice.)
 
+mod descriptions;
+mod progressions;
+mod properties;
 mod repeats;
 mod reuse;
+mod warmups;
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
+use std::sync::Arc;
 
 use crate::diagnostic::Diagnostic;
-use crate::model::{Day, Entry, Heading, Location, Program, Week};
-use crate::{PropertyValue, SectionKind, SetList};
+use crate::model::{Day, Entry, Heading, Location, Program, Section, Week};
+use crate::scan::{is_whitespace_or_continuation, utf16_len};
+use crate::{CustomCall, Progress, PropertyValue, SectionKind, SetList};
 
 /// What the resolver expected where it found a problem.
 #[non_exhaustive]
@@ -70,6 +98,15 @@ pub enum ResolveExpected {
     TargetWithoutVariants,
     /// At most one reuse on an exercise line.
     OneReusePerLine,
+    /// At most one section of each of `progress:`, `update:`, `warmup:`,
+    /// and `superset:` on an exercise line.
+    OnePropertyPerLine,
+    /// The progression the exercise already has, or `progress: none`.
+    OneProgressionPerExercise,
+    /// A line whose script to reuse is a `{~`…`~}` block of its own.
+    TargetWithScript,
+    /// A line whose description to reuse does not reuse another.
+    DescriptionWithoutReuse,
 }
 
 impl fmt::Display for ResolveExpected {
@@ -84,6 +121,16 @@ impl fmt::Display for ResolveExpected {
             Self::TargetWithoutReuse => "a line to reuse that does not reuse another line",
             Self::TargetWithoutVariants => "a line to reuse without `|` variants",
             Self::OneReusePerLine => "one reuse per exercise line",
+            Self::OnePropertyPerLine => {
+                "at most one section of each of `progress:`, `update:`, `warmup:`, and `superset:` per exercise line"
+            }
+            Self::OneProgressionPerExercise => {
+                "the progression this exercise already has, or `progress: none`"
+            }
+            Self::TargetWithScript => "a line to reuse whose script is a `{~ ~}` block of its own",
+            Self::DescriptionWithoutReuse => {
+                "a line to reuse whose description does not reuse another"
+            }
         })
     }
 }
@@ -198,9 +245,60 @@ impl<'p> ResolvedDay<'p> {
     }
 
     /// The exercises, in the order that their order numbers give.
+    /// Templates are left out.
     pub fn exercises(&self) -> &[ResolvedExercise<'p>] {
         &self.exercises
     }
+
+    /// The superset groups, in the order of their first exercise.
+    pub fn supersets(&self) -> Vec<Superset<'_, 'p>> {
+        let mut groups: Vec<Superset<'_, 'p>> = Vec::new();
+        let mut by_name = HashMap::new();
+        for exercise in &self.exercises {
+            let Some(name) = exercise.superset else {
+                continue;
+            };
+            let at = *by_name.entry(name).or_insert_with(|| {
+                groups.push(Superset {
+                    name,
+                    exercises: Vec::new(),
+                });
+                groups.len() - 1
+            });
+            groups[at].exercises.push(exercise);
+        }
+        groups
+    }
+}
+
+/// The exercises of a day that `superset:` puts in one group.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Superset<'a, 'p> {
+    name: &'p str,
+    exercises: Vec<&'a ResolvedExercise<'p>>,
+}
+
+impl<'a, 'p> Superset<'a, 'p> {
+    /// The group name, as written.
+    pub fn name(&self) -> &'p str {
+        self.name
+    }
+
+    /// The exercises in the group, in the order of the day.
+    pub fn exercises(&self) -> &[&'a ResolvedExercise<'p>] {
+        &self.exercises
+    }
+}
+
+/// The warmup of a resolved exercise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Warmup<'p> {
+    /// No `warmup:` given or inherited, so the default warmup applies.
+    Default,
+    /// `warmup: none`.
+    None,
+    /// The warmup sets.
+    Sets(&'p SetList),
 }
 
 /// An exercise of a resolved day: a line written on that day, or repeated
@@ -209,7 +307,12 @@ impl<'p> ResolvedDay<'p> {
 pub struct ResolvedExercise<'p> {
     entry: &'p Entry,
     reused: Option<&'p Entry>,
-    set_lists: Vec<SetList>,
+    set_lists: Arc<[SetList]>,
+    progress: Option<Cow<'p, Progress>>,
+    update: Option<Cow<'p, CustomCall>>,
+    warmup: Warmup<'p>,
+    description: Option<&'p str>,
+    superset: Option<&'p str>,
 }
 
 impl<'p> ResolvedExercise<'p> {
@@ -228,15 +331,86 @@ impl<'p> ResolvedExercise<'p> {
     pub fn set_lists(&self) -> &[SetList] {
         &self.set_lists
     }
+
+    /// The progression of the exercise across the program, with a reused
+    /// script merged in. `None` when it has none, or `progress: none` turns
+    /// it off here. Never [`Progress::None`].
+    pub fn progress(&self) -> Option<&Progress> {
+        self.progress.as_deref()
+    }
+
+    /// The update script, its own or the reused line's, with a reused
+    /// script merged in.
+    pub fn update(&self) -> Option<&CustomCall> {
+        self.update.as_deref()
+    }
+
+    /// The warmup: its own, the reused line's, or inherited, or else the
+    /// default.
+    pub fn warmup(&self) -> Warmup<'p> {
+        self.warmup
+    }
+
+    /// The description text, its own or inherited, with a reuse resolved.
+    pub fn description(&self) -> Option<&'p str> {
+        self.description
+    }
+
+    /// The name of its superset group.
+    pub fn superset(&self) -> Option<&'p str> {
+        self.superset
+    }
 }
 
 /// Resolves the program; checks every exercise name against the list,
-/// places each exercise line in the weeks it repeats in, and resolves
-/// reuse. The module documentation explains the rules.
+/// places each exercise line in the weeks it repeats in, resolves reuse,
+/// and gives each exercise what it inherits. The module documentation
+/// explains the rules.
 pub fn resolve<'p>(program: &'p Program, exercises: &ExerciseList) -> Resolved<'p> {
     let mut errors = unknown_names(program, exercises);
     let grid = repeats::place(program, &mut errors);
-    let weeks = reuse::resolve(program, &grid, &mut errors);
+    let targets = reuse::Targets::new(program, &grid);
+    let reused = reuse::resolve(&grid, &targets, &mut errors);
+    let lines = properties::of_lines(&grid, &mut errors);
+    let written = properties::of_instances(&grid, &lines, &reused);
+    let progress = progressions::progressions(&grid, &targets, &written, &mut errors);
+    let updates = progressions::updates(&grid, &targets, &reused, &written, &mut errors);
+    let warmups = warmups::warmups(&grid, &written);
+    let descriptions = descriptions::descriptions(&grid, &targets, &mut errors);
+    let mut resolved = Vec::with_capacity(grid.instances.len());
+    let outputs = reused.into_iter().zip(progress).zip(updates);
+    for (index, ((reused, progress), update)) in outputs.enumerate() {
+        let line = &grid.lines[grid.instances[index].line_index];
+        let target = reused
+            .instance_index
+            .map(|at| grid.instances[at].line_index);
+        resolved.push((!line.is_template).then(|| ResolvedExercise {
+            entry: line.entry,
+            reused: target.map(|target| grid.lines[target].entry),
+            set_lists: reused.set_lists,
+            progress,
+            update,
+            warmup: warmups[index],
+            description: descriptions[index],
+            superset: written[index].superset,
+        }));
+    }
+    let mut resolved = resolved.into_iter();
+    let mut weeks = Vec::with_capacity(grid.weeks.len());
+    for week in &grid.weeks {
+        let mut days = Vec::with_capacity(week.days.len());
+        for day in &week.days {
+            let exercises = resolved.by_ref().take(day.instances.len());
+            days.push(ResolvedDay {
+                heading: day.heading,
+                exercises: exercises.flatten().collect(),
+            });
+        }
+        weeks.push(ResolvedWeek {
+            heading: week.heading,
+            days,
+        });
+    }
     errors.sort_by_key(|error| (error.line, error.column));
     Resolved { weeks, errors }
 }
@@ -287,10 +461,6 @@ fn name_columns(entry: &Entry) -> impl Iterator<Item = usize> + '_ {
     })
 }
 
-fn utf16_len(text: &str) -> usize {
-    text.chars().map(char::len_utf16).sum()
-}
-
 fn error_at(
     start: Location,
     column: usize,
@@ -305,6 +475,20 @@ fn error_at(
         expected: expected.into(),
         week: week_index.map(|index| index + 1),
     }
+}
+
+fn section_error(section: &Section, expected: ResolveExpected, week_index: usize) -> Diagnostic {
+    let text = section.text();
+    let found = text.trim_start_matches(is_whitespace_or_continuation);
+    let before = &text[..text.len() - found.len()];
+    let start = section.span().start();
+    let found = first_line(found);
+    error_at(start, utf16_len(before), found, expected, Some(week_index))
+}
+
+fn first_line(text: &str) -> &str {
+    let line = text.find('\n').map_or(text, |end| &text[..end]);
+    line.trim_end_matches(is_whitespace_or_continuation)
 }
 
 fn widen(n: u32) -> usize {
@@ -350,6 +534,32 @@ pub(crate) mod tests {
 
     pub(crate) fn reused(source: &str) -> Vec<Vec<Vec<Option<String>>>> {
         exercises(source, |exercise| exercise.reused().map(header))
+    }
+
+    pub(crate) fn progress(source: &str) -> Vec<Vec<Vec<String>>> {
+        exercises(source, |exercise| {
+            (exercise.progress()).map_or(String::new(), ToString::to_string)
+        })
+    }
+
+    pub(crate) fn updates(source: &str) -> Vec<Vec<Vec<String>>> {
+        exercises(source, |exercise| {
+            (exercise.update()).map_or(String::new(), ToString::to_string)
+        })
+    }
+
+    pub(crate) fn warmups(source: &str) -> Vec<Vec<Vec<String>>> {
+        exercises(source, |exercise| match exercise.warmup() {
+            Warmup::Default => "default".to_owned(),
+            Warmup::None => "none".to_owned(),
+            Warmup::Sets(sets) => sets.to_string(),
+        })
+    }
+
+    pub(crate) fn descriptions(source: &str) -> Vec<Vec<Vec<String>>> {
+        exercises(source, |exercise| {
+            exercise.description().unwrap_or_default().to_owned()
+        })
     }
 
     fn header(entry: &Entry) -> String {
@@ -600,13 +810,14 @@ pub(crate) mod tests {
         let pieces = [
             "# Base\n## Heavy",
             "## Light",
-            "Keg Load [1-3] / 3x5 / 60s",
-            "Keg Load / ...Log Press",
-            "top: Log Press | Keg Load [2, 0-2] / 2x2 @8",
-            "Log Press [1] / ...top: Log Press / ...Keg Load[2]",
-            "  log press, band [3-1] / 1x1 / 90s / ...Keg Load[1:1]",
+            "Keg Load [1-3] / 3x5 / 60s / progress: lp(5lb)",
+            "Keg Load / ...Log Press / progress: none / superset: b",
+            "top: Log Press | Keg Load [2, 0-2] / 2x2 @8 / superset: a",
+            "// ...Keg Load\nLog Press [1] / ...top: Log Press / ...Keg Load[2] / warmup: 1x5",
+            "  log press, band [3-1] / 1x1 / 90s / ...Keg Load[1:1] / used: none \\\n  / progress: custom() { ...Keg Load }",
             "Keg Load | / 3x5",
             "# Peak",
+            "// pull\nLog Press / progress: dp(5lb, 8, 12) / update: custom(a: 1) { ...log press } / superset: a",
         ];
         let mut source = String::new();
         for len in 0..=5 {
@@ -638,15 +849,28 @@ pub(crate) mod tests {
                 }
             }
         }
+        let mut progressions = HashMap::new();
         for (w, week) in resolved.weeks().iter().enumerate() {
             for (d, day) in week.days().iter().enumerate() {
+                check_supersets(source, day);
                 let mut identities = Vec::new();
                 for exercise in day.exercises() {
                     let entry = exercise.entry();
+                    assert!(!is_template(entry), "{source:?}");
                     let header = entry.header().expect("a placed line has a header");
                     let names = header.variants().iter().map(|v| fold(v.name()));
                     let identity = (header.label(), names.collect::<Vec<_>>());
                     assert!(!identities.contains(&identity), "{source:?}");
+                    let own_or_copied = first_progress(entry)
+                        .or_else(|| exercise.reused().and_then(first_progress));
+                    if own_or_copied == Some(&Progress::None) {
+                        assert_eq!(exercise.progress(), None, "{source:?}");
+                    }
+                    if let Some(progress) = exercise.progress() {
+                        assert_ne!(progress, &Progress::None, "{source:?}");
+                        let first = progressions.entry(identity.clone()).or_insert(progress);
+                        assert_eq!(*first, progress, "{source:?}");
+                    }
                     identities.push(identity);
                     let (written_week, written_day) = written[&std::ptr::from_ref(entry)];
                     let range = header.position().and_then(crate::Position::weeks);
@@ -680,9 +904,127 @@ pub(crate) mod tests {
                 .map(str::len)
                 .sum();
             let physical = source[start..].split('\n').next().unwrap();
-            let at = start + crate::exercise::tests::byte_at_column(physical, error.column);
-            assert!(source[at..].starts_with(&error.found), "{source:?}");
+            let at = crate::exercise::tests::byte_at_column(physical, error.column);
+            assert!(physical[at..].starts_with(&error.found), "{source:?}");
         }
+    }
+
+    fn check_supersets(source: &str, day: &ResolvedDay<'_>) {
+        let exercises = day.exercises().iter();
+        let mut ungrouped: Vec<_> = exercises.filter(|e| e.superset().is_some()).collect();
+        for group in day.supersets() {
+            let first = ungrouped.first().and_then(|e| e.superset());
+            assert_eq!(first, Some(group.name()), "{source:?}");
+            let (members, rest) = ungrouped
+                .into_iter()
+                .partition::<Vec<_>, _>(|e| e.superset() == Some(group.name()));
+            assert_eq!(group.exercises(), members, "{source:?}");
+            ungrouped = rest;
+        }
+        assert!(ungrouped.is_empty(), "{source:?}");
+    }
+
+    fn first_progress(entry: &Entry) -> Option<&Progress> {
+        entry
+            .sections()
+            .iter()
+            .find_map(|section| match section.kind() {
+                SectionKind::Property(property) => match property.value() {
+                    PropertyValue::Progress(progress) => Some(progress),
+                    _ => None,
+                },
+                _ => None,
+            })
+    }
+
+    #[test]
+    fn superset_groups_come_in_the_order_of_their_first_exercise_and_leave_out_templates() {
+        let source = "# Base\n## Heavy\n\
+                      Keg Load / superset: a\n\
+                      Log Press / superset: b\n\
+                      Atlas Stone / used: none / superset: a\n\
+                      Yoke Walk / superset: a\n\
+                      Sled Drag\n\
+                      Tyre Flip / superset: A\n\
+                      Farmer Hold / ...Keg Load\n\
+                      # Build\n## Heavy\n\
+                      Keg Load\n";
+        let program = Program::from_tree(&parse(source).tree);
+        let resolved = resolve(&program, &ExerciseList::default());
+        let groups: Vec<Vec<(&str, Vec<String>)>> = (resolved.weeks().iter())
+            .map(|week| {
+                let groups = week.days()[0].supersets();
+                let groups = groups.iter().map(|group| {
+                    let members = group.exercises().iter().map(|e| header(e.entry()));
+                    (group.name(), members.collect())
+                });
+                groups.collect()
+            })
+            .collect();
+        assert_eq!(
+            groups,
+            [
+                vec![
+                    ("a", vec!["Keg Load".to_owned(), "Yoke Walk".to_owned()]),
+                    ("b", vec!["Log Press".to_owned()]),
+                    ("A", vec!["Tyre Flip".to_owned()]),
+                ],
+                vec![],
+            ]
+        );
+        let supersets = exercises(source, |e| e.superset().unwrap_or_default().to_owned());
+        assert_eq!(
+            supersets,
+            [vec![vec!["a", "b", "a", "", "A", ""]], vec![vec![""]]]
+        );
+    }
+
+    #[test]
+    fn repeated_and_copied_lines_share_their_set_lists_and_scripts() {
+        let source = "# Base\n## Heavy\n\
+                      Log Press [1-2] / 3x5 / 2x8 / progress: custom(a: 1) {~ p ~} / update: custom(b: 1) {~ u ~}\n\
+                      Keg Load [1-2] / ...Log Press / 60s / progress: custom(c: 2) { ...Log Press } / update: custom(d: 2) { ...Log Press }\n\
+                      Yoke Walk [1-2] / ...Log Press / progress: custom() { ...Log Press }\n\
+                      Sled Drag [1-2] / progress: lp(5lb)\n\
+                      # Build\n## Heavy\n";
+        let program = Program::from_tree(&parse(source).tree);
+        let resolved = resolve(&program, &ExerciseList::default());
+        let in_week = |week: usize| resolved.weeks()[week].days()[0].exercises();
+        let places = |call: &CustomCall| {
+            let script = call.script().map(std::ptr::from_ref);
+            (script, call.variables().as_ptr())
+        };
+        let progress = |exercise: &ResolvedExercise<'_>| match exercise.progress() {
+            Some(Progress::Custom(call)) => Some(places(call)),
+            _ => None,
+        };
+        let update = |exercise: &ResolvedExercise<'_>| exercise.update().map(places);
+        for (base, build) in in_week(0).iter().zip(in_week(1)) {
+            assert_eq!(base.set_lists().as_ptr(), build.set_lists().as_ptr());
+            assert_eq!(progress(base), progress(build));
+            assert_eq!(update(base), update(build));
+        }
+        let (log, keg, yoke) = (&in_week(0)[0], &in_week(0)[1], &in_week(0)[2]);
+        assert_eq!(log.set_lists().as_ptr(), yoke.set_lists().as_ptr());
+        assert_eq!((progress(log), update(log)), (progress(yoke), update(yoke)));
+        let script = |places: Option<(Option<_>, _)>| places.and_then(|(script, _)| script);
+        assert!(script(progress(log)).is_some() && script(update(log)).is_some());
+        assert_eq!(script(progress(log)), script(progress(keg)));
+        assert_eq!(script(update(log)), script(update(keg)));
+    }
+
+    #[test]
+    fn what_a_superset_group_gives_outlives_the_resolved_program() {
+        fn first_member<'p>(day: &ResolvedDay<'p>) -> (&'p str, &'p Entry) {
+            let groups = day.supersets();
+            (groups[0].name(), groups[0].exercises()[0].entry())
+        }
+        let source = "# Base\n## Heavy\nKeg Load / superset: a\n";
+        let program = Program::from_tree(&parse(source).tree);
+        let resolved = resolve(&program, &ExerciseList::default());
+        let (name, entry) = first_member(&resolved.weeks()[0].days()[0]);
+        drop(resolved);
+        assert_eq!((name, header(entry)), ("a", "Keg Load".to_owned()));
     }
 
     #[test]

@@ -72,7 +72,7 @@ use std::mem;
 use std::ops::Range;
 
 use crate::reuse::{self, Reuse};
-use crate::scan::{Cursor, SyntaxError};
+use crate::scan::{Cursor, SyntaxError, utf16_len};
 
 /// What the description parser expected where it found a problem.
 #[non_exhaustive]
@@ -145,12 +145,46 @@ pub enum DescriptionContent {
     /// a week or day line, a space joins the text on each side of a gap.
     Text(String),
     /// Another exercise line whose description to reuse.
-    Reuse(Reuse),
+    Reuse(DescriptionReuse),
     /// Only whitespace. It stops an earlier description from carrying
     /// forward.
     Empty,
     /// A reuse with an error.
     Invalid,
+}
+
+/// A reuse that a description holds, and where it is written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DescriptionReuse {
+    target: Reuse,
+    text: String,
+    column: u32,
+}
+
+impl DescriptionReuse {
+    pub(crate) fn new(target: Reuse, text: String, column: u32) -> Self {
+        Self {
+            target,
+            text,
+            column,
+        }
+    }
+
+    /// The exercise line it names.
+    pub fn target(&self) -> &Reuse {
+        &self.target
+    }
+
+    /// The reuse as written, without the whitespace around it.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// The column of its `...` on the description's first line, counted
+    /// from 0 in UTF-16 code units.
+    pub fn column(&self) -> u32 {
+        self.column
+    }
 }
 
 /// A `///` line: a private note, which is never a description.
@@ -303,11 +337,16 @@ fn later_line(
     }
 }
 
-fn reuse(line: &str, start: usize) -> Result<Reuse, SyntaxError> {
+fn reuse(line: &str, start: usize) -> Result<DescriptionReuse, SyntaxError> {
     let end = line[start..].find('\\').map_or(line.len(), |at| start + at);
     let mut c = Cursor::new(line, start, end);
-    let reuse = reuse::parse(&mut c)?;
-    trailing(line, c.pos()).map_or(Ok(reuse), Err)
+    let target = reuse::parse(&mut c)?;
+    if let Some(error) = trailing(line, c.pos()) {
+        return Err(error);
+    }
+    let text = line[start..c.pos()].trim_end().to_owned();
+    let column = u32::try_from(utf16_len(&line[..start])).unwrap_or(u32::MAX);
+    Ok(DescriptionReuse::new(target, text, column))
 }
 
 fn trailing(line: &str, from: usize) -> Option<SyntaxError> {
@@ -365,15 +404,20 @@ mod tests {
         annotations.descriptions()[0].content().clone()
     }
 
-    fn reuses(source: &str) -> Vec<String> {
+    fn written_reuses(source: &str) -> Vec<DescriptionReuse> {
         annotations(source)
             .descriptions()
             .iter()
             .filter_map(|description| match description.content() {
-                DescriptionContent::Reuse(reuse) => Some(reuse.to_string()),
+                DescriptionContent::Reuse(reuse) => Some(reuse.clone()),
                 _ => None,
             })
             .collect()
+    }
+
+    fn reuses(source: &str) -> Vec<String> {
+        let reuses = written_reuses(source).into_iter();
+        reuses.map(|reuse| reuse.target().to_string()).collect()
     }
 
     fn errors(source: &str) -> Vec<(usize, usize, String, Expected)> {
@@ -635,6 +679,25 @@ mod tests {
     }
 
     #[test]
+    fn a_reuse_keeps_its_text_and_its_column_in_utf16_code_units() {
+        let cases = [
+            ("// ...Sled Push", "...Sled Push", 3),
+            ("//...Sled Push", "...Sled Push", 2),
+            (
+                "\t //  ! ...  Sled Push[ 2 : 1 ]  ",
+                "...  Sled Push[ 2 : 1 ]",
+                8,
+            ),
+            ("\u{2003}// ...🛷 : Sled", "...🛷 : Sled", 4),
+        ];
+        for (line, text, column) in cases {
+            let reuses = written_reuses(&format!("{line}\r\nRow"));
+            let found: Vec<_> = reuses.iter().map(|r| (r.text(), r.column())).collect();
+            assert_eq!(found, [(text, column)], "{line:?}");
+        }
+    }
+
+    #[test]
     fn three_dots_that_start_a_later_line_are_text() {
         assert_eq!(
             descriptions("// Grip.\n// ...Sled Push [x]\nRow / 3x8"),
@@ -755,9 +818,13 @@ mod tests {
             assert!(physical[at..].starts_with(&error.found), "{source:?}");
         }
         if let DescriptionContent::Reuse(reuse) = content {
-            let printed = format!("// {reuse}\nRow");
-            let reparsed = parse_description(&printed);
-            assert_eq!(&reparsed, content, "{source:?} printed {printed:?}");
+            let at = byte_at_column(physical, usize::try_from(reuse.column()).unwrap());
+            assert_eq!(physical[at..].trim_end(), reuse.text(), "{source:?}");
+            let printed = reuse.target().to_string();
+            let target = reuse.target().clone();
+            let expected = DescriptionReuse::new(target, printed.clone(), 3);
+            let reparsed = parse_description(&format!("// {printed}\nRow"));
+            assert_eq!(reparsed, DescriptionContent::Reuse(expected), "{source:?}");
         }
     }
 

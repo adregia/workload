@@ -80,6 +80,7 @@ use crate::scan::{
 };
 use crate::sets::{self, Decimal, LoadUnit, SetList, load_unit};
 use std::fmt;
+use std::sync::Arc;
 
 /// What the property parser expected where it found a problem.
 #[non_exhaustive]
@@ -240,7 +241,7 @@ impl fmt::Display for Tags {
 
 /// How an exercise progresses.
 #[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Progress {
     /// `none`.
     None,
@@ -268,7 +269,7 @@ impl fmt::Display for Progress {
 
 /// The arguments of `lp(…)`. Each optional one is given only if the one
 /// before it is.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct LinearProgression {
     increase: Increment,
     attempts_needed: Option<u32>,
@@ -325,7 +326,7 @@ impl fmt::Display for LinearProgression {
 }
 
 /// The arguments of `dp(…)`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DoubleProgression {
     increase: Increment,
     min_reps: u32,
@@ -361,7 +362,7 @@ impl fmt::Display for DoubleProgression {
 }
 
 /// The arguments of `sum(…)`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SumProgression {
     reps_threshold: u32,
     increase: Increment,
@@ -388,7 +389,7 @@ impl fmt::Display for SumProgression {
 
 /// An increase or decrease: a weight, or a percentage of the current
 /// weight, which may be negative.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Increment {
     value: Decimal,
     unit: LoadUnit,
@@ -413,13 +414,27 @@ impl fmt::Display for Increment {
 }
 
 /// `custom(…)`: state variables and an optional script.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct CustomCall {
-    variables: Vec<StateVariable>,
-    script: Option<CustomScript>,
+    variables: Arc<[StateVariable]>,
+    script: Option<Arc<CustomScript>>,
 }
 
 impl CustomCall {
+    pub(crate) fn new(variables: Vec<StateVariable>, script: Option<CustomScript>) -> Self {
+        Self {
+            variables: variables.into(),
+            script: script.map(Arc::new),
+        }
+    }
+
+    pub(crate) fn with_variables(&self, variables: Vec<StateVariable>) -> Self {
+        Self {
+            variables: variables.into(),
+            script: self.script.clone(),
+        }
+    }
+
     /// The state variables, in order.
     pub fn variables(&self) -> &[StateVariable] {
         &self.variables
@@ -427,19 +442,19 @@ impl CustomCall {
 
     /// The script after the call.
     pub fn script(&self) -> Option<&CustomScript> {
-        self.script.as_ref()
+        self.script.as_deref()
     }
 }
 
 impl fmt::Display for CustomCall {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let script = (self.script.as_ref()).map_or(String::new(), |script| format!(" {script}"));
-        write!(f, "{}{script}", call("custom", &self.variables))
+        write!(f, "{}{script}", call("custom", self.variables.iter()))
     }
 }
 
 /// A state variable of a custom progression and its starting value.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct StateVariable {
     name: String,
     prompt: bool,
@@ -471,7 +486,7 @@ impl fmt::Display for StateVariable {
 }
 
 /// A number, which may be negative, with an optional unit.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct StateValue {
     value: Decimal,
     unit: Option<LoadUnit>,
@@ -498,7 +513,7 @@ impl fmt::Display for StateValue {
 
 /// The script after `custom(…)`.
 #[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum CustomScript {
     /// The body of a `{~`…`~}` block, verbatim.
     Block(String),
@@ -704,7 +719,7 @@ fn custom(c: &mut Cursor<'_>) -> Result<CustomCall, SyntaxError> {
         variables.push(variable);
     }
     let script = script(c)?;
-    Ok(CustomCall { variables, script })
+    Ok(CustomCall::new(variables, script))
 }
 
 fn variable(c: &mut Cursor<'_>) -> Result<StateVariable, SyntaxError> {
@@ -994,10 +1009,7 @@ mod tests {
             ),
             (
                 "Drag / progress: custom()",
-                Progress::Custom(CustomCall {
-                    variables: Vec::new(),
-                    script: None,
-                }),
+                Progress::Custom(CustomCall::new(Vec::new(), None)),
             ),
         ];
         for (source, expected) in cases {
@@ -1363,14 +1375,12 @@ mod tests {
 
     #[test]
     fn custom_takes_named_state_variables_and_a_plus_prompts_for_a_value() {
-        let custom = CustomCall {
-            variables: vec![
-                var("laps", false, "3", None),
-                var("load", true, "-12.5", Some(LoadUnit::Kilograms)),
-                var("ratio", false, "0.5", Some(LoadUnit::Percent)),
-            ],
-            script: None,
-        };
+        let variables = vec![
+            var("laps", false, "3", None),
+            var("load", true, "-12.5", Some(LoadUnit::Kilograms)),
+            var("ratio", false, "0.5", Some(LoadUnit::Percent)),
+        ];
+        let custom = CustomCall::new(variables, None);
         assert_eq!(
             value("Drag / progress: custom(laps: 3, load+: -12.5kg, ratio: 0.5%)"),
             progress(Progress::Custom(custom.clone()))
@@ -1432,10 +1442,8 @@ mod tests {
 
     #[test]
     fn a_script_block_or_a_script_reuse_may_follow_custom() {
-        let block = CustomCall {
-            variables: Vec::new(),
-            script: Some(CustomScript::Block(" laps += 1\n ".to_owned())),
-        };
+        let script = CustomScript::Block(" laps += 1\n ".to_owned());
+        let block = CustomCall::new(Vec::new(), Some(script));
         assert_eq!(
             value("Drag / progress: custom() {~ laps += 1\n ~}"),
             progress(Progress::Custom(block.clone()))
@@ -1492,10 +1500,10 @@ mod tests {
     fn update_takes_custom_and_its_script() {
         assert_eq!(
             value("Drag / update: custom(sets+: 3) {~ ~}"),
-            PropertyValue::Update(CustomCall {
-                variables: vec![var("sets", true, "3", None)],
-                script: Some(CustomScript::Block(" ".to_owned())),
-            })
+            PropertyValue::Update(CustomCall::new(
+                vec![var("sets", true, "3", None)],
+                Some(CustomScript::Block(" ".to_owned())),
+            ))
         );
         let cases = [
             (

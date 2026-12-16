@@ -614,12 +614,14 @@
           }
         },
         {
-          "description": "A reference to the description of another exercise.",
+          "description": "A reference to the description of another exercise, as written, and the column where it starts on the description's first line.",
           "type": "object",
-          "required": ["kind", "label", "name", "week", "day"],
+          "required": ["kind", "column", "text", "label", "name", "week", "day"],
           "additionalProperties": false,
           "properties": {
             "kind": { "const": "reuse" },
+            "column": { "$ref": "#/$defs/WholeNumber" },
+            "text": { "type": "string" },
             "label": { "type": ["string", "null"] },
             "name": { "type": "string" },
             "week": {

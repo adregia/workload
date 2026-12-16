@@ -92,6 +92,7 @@
 
 use crate::scan::{Cursor, Number, NumberExpected, SyntaxError};
 use std::fmt;
+use std::sync::Arc;
 
 /// What the set list parser expected where it found a problem.
 #[non_exhaustive]
@@ -229,6 +230,15 @@ impl SectionWideValues {
             replaced,
             rest_after_timers,
         }
+    }
+
+    pub(crate) fn applied_to(&self, lists: &Arc<[SetList]>) -> Arc<[SetList]> {
+        if self.values.is_empty() {
+            return Arc::clone(lists);
+        }
+        let mut lists = lists.to_vec();
+        self.apply(&mut lists);
+        lists.into()
     }
 
     pub(crate) fn apply(&self, lists: &mut [SetList]) {
@@ -428,7 +438,7 @@ impl fmt::Display for Load {
 }
 
 /// What a load is measured in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LoadUnit {
     /// `lb`.
     Pounds,
@@ -519,7 +529,7 @@ impl fmt::Display for Timer {
 
 /// A decimal number as written, such as `72.5` or `-2.5`. Only a property
 /// value may be negative.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Decimal {
     text: String,
 }

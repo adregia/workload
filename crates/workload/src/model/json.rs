@@ -80,7 +80,7 @@ impl Program {
     /// Description  { span: Span, current, content: Content }
     /// Content      { kind } and, by kind:
     ///                "text"       text
-    ///                "reuse"      label, name, week, day
+    ///                "reuse"      column, text, label, name, week, day
     ///                "empty"      nothing more
     ///                "invalid"    nothing more
     /// Note         { span: Span, text }
@@ -359,7 +359,14 @@ fn description(description: &Description) -> Value {
 fn content(content: &DescriptionContent) -> Value {
     match content {
         DescriptionContent::Text(text) => tagged("text", vec![("text", text.as_str().into())]),
-        DescriptionContent::Reuse(reuse) => tagged("reuse", reuse_fields(reuse)),
+        DescriptionContent::Reuse(reuse) => {
+            let mut fields = vec![
+                ("column", reuse.column().into()),
+                ("text", reuse.text().into()),
+            ];
+            fields.extend(reuse_fields(reuse.target()));
+            tagged("reuse", fields)
+        }
         DescriptionContent::Empty => tagged("empty", vec![]),
         DescriptionContent::Invalid => tagged("invalid", vec![]),
     }
@@ -837,7 +844,7 @@ mod tests {
             {
                 "span": {"start": {"line": 3, "column": 0}, "end": {"line": 3, "column": 17}},
                 "current": false,
-                "content": {"kind": "reuse", "label": null, "name": "Front Squat", "week": null, "day": null}
+                "content": {"kind": "reuse", "column": 3, "text": "...Front Squat", "label": null, "name": "Front Squat", "week": null, "day": null}
             },
             {
                 "span": {"start": {"line": 5, "column": 0}, "end": {"line": 6, "column": 17}},

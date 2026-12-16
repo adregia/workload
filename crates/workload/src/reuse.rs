@@ -69,7 +69,7 @@ impl fmt::Display for ReuseExpected {
 
 /// A reference to another exercise line, by its label and name, and the
 /// day it is on.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Reuse {
     label: Option<String>,
     name: String,

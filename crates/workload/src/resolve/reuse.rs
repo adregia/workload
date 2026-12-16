@@ -1,5 +1,6 @@
-//! Resolves the reuse of each placed line, and gives each its set lists
-//! with every section-wide value applied.
+//! Resolves the reuse of each placed instance of a line, and gives each its
+//! set lists with every section-wide value applied. Its lookup also finds
+//! the lines that a reused script or description names.
 //!
 //! # Rules
 //!
@@ -47,12 +48,13 @@
 //! - A line with a reuse and set lists of its own keeps its own set lists
 //!   in place of the reused ones. (Our own choice.)
 //!   **(pending)** Open question 8.
-//! - **(doc)** A template line, with `used: none`, can be reused like any
-//!   other line. It is also placed like any other line for now; leaving
-//!   templates out comes later. (Our own choice for placing it.)
-//! - **(doc)** A reuse also copies the warmups, and the progress and update
-//!   scripts, of the line found. They are not copied yet; the resolved
-//!   exercise gives the line found.
+//! - **(doc)** A template line, with `used: none`, is found like any other
+//!   line, though it is left out of the resolved days.
+//! - A reused script or description is looked up by the same rules: the
+//!   week, the bracket, the line that never finds itself, and the order of
+//!   lines on one day. What finding several days, no line, or an unplaced
+//!   line means there is in `progressions` and `descriptions`. (Our own
+//!   choice.)
 //! - **(observed)** Section-wide values override the values in set groups
 //!   and the reused values, and a later section overrides an earlier one.
 //!   Where they are written among the set lists and the reuse does not
@@ -64,84 +66,73 @@
 //!   after them. Each section applies to every set list. (Our own choice.)
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
-use super::repeats::Grid;
-use super::{
-    ResolveExpected, ResolvedDay, ResolvedExercise, ResolvedWeek, error_at, fold, utf16_len, widen,
-};
+use super::repeats::{Grid, Instance};
+use super::{ResolveExpected, fold, section_error, widen};
 use crate::diagnostic::Diagnostic;
 use crate::header::NOT_IN_NAME;
 use crate::model::{Entry, Program, Section};
-use crate::scan::is_whitespace_or_continuation;
 use crate::sets::SectionWideValues;
 use crate::{Header, Reuse, SectionKind, SetList};
 
-pub(super) fn resolve<'p>(
-    program: &'p Program,
-    grid: &Grid<'p>,
+pub(super) struct Reused {
+    pub(super) instance_index: Option<usize>,
+    pub(super) set_lists: Arc<[SetList]>,
+}
+
+pub(super) fn resolve(
+    grid: &Grid<'_>,
+    targets: &Targets<'_>,
     errors: &mut Vec<Diagnostic>,
-) -> Vec<ResolvedWeek<'p>> {
-    let targets = Targets::new(program, grid);
+) -> Vec<Reused> {
     let lines: Vec<_> = (grid.lines.iter())
         .map(|line| LineValues::new(line.entry))
         .collect();
     for line in &grid.lines {
         for (section, _) in reuses(line.entry).skip(1) {
             let expected = ResolveExpected::OneReusePerLine;
-            errors.push(reuse_error(section, expected, line.week_index));
+            errors.push(section_error(section, expected, line.week_index));
         }
     }
     let mut reported = vec![false; grid.lines.len()];
-    let mut weeks = Vec::with_capacity(grid.weeks.len());
-    for (week_index, week) in grid.weeks.iter().enumerate() {
-        let mut days = Vec::with_capacity(week.days.len());
-        for day in &week.days {
-            let mut exercises = Vec::with_capacity(day.line_indexes.len());
-            for &index in &day.line_indexes {
-                let line = &lines[index];
-                let found = line.reuse.map(|(section, reuse)| {
-                    let target = targets.find(week_index, index, reuse, grid, &lines);
-                    (section, target)
-                });
-                let reused = match found {
-                    Some((_, Lookup::Found(target))) => Some(target),
-                    Some((section, Lookup::Failed(expected))) if !reported[index] => {
-                        reported[index] = true;
-                        errors.push(reuse_error(section, expected, week_index));
-                        None
-                    }
-                    _ => None,
-                };
-                let set_lists = match reused {
-                    Some(target) if line.set_lists.is_empty() => {
-                        let mut lists = lines[target].set_lists.clone();
-                        line.section_wide.apply(&mut lists);
-                        lists
-                    }
-                    _ => line.set_lists.clone(),
-                };
-                exercises.push(ResolvedExercise {
-                    entry: grid.lines[index].entry,
-                    reused: reused.map(|target| grid.lines[target].entry),
-                    set_lists,
-                });
+    let mut copied = HashMap::new();
+    let mut resolved = Vec::with_capacity(grid.instances.len());
+    for (index, instance) in grid.instances.iter().enumerate() {
+        let line = &lines[instance.line_index];
+        let found = line.reuse.map(|(section, reuse)| {
+            let target = set_target(targets, grid, &lines, index, reuse);
+            (section, target)
+        });
+        let target_index = match found {
+            Some((_, Lookup::Found(target_index))) => Some(target_index),
+            Some((section, Lookup::Failed(expected))) if !reported[instance.line_index] => {
+                reported[instance.line_index] = true;
+                errors.push(section_error(section, expected, instance.week_index));
+                None
             }
-            days.push(ResolvedDay {
-                heading: day.heading,
-                exercises,
-            });
-        }
-        weeks.push(ResolvedWeek {
-            heading: week.heading,
-            days,
+            _ => None,
+        };
+        let set_lists = match target_index {
+            Some(target_index) if line.set_lists.is_empty() => {
+                let target_line_index = grid.instances[target_index].line_index;
+                let copy = copied.entry((instance.line_index, target_line_index));
+                let target = &lines[target_line_index].set_lists;
+                Arc::clone(copy.or_insert_with(|| line.section_wide.applied_to(target)))
+            }
+            _ => Arc::clone(&line.set_lists),
+        };
+        resolved.push(Reused {
+            instance_index: target_index,
+            set_lists,
         });
     }
-    weeks
+    resolved
 }
 
 struct LineValues<'p> {
     reuse: Option<(&'p Section, &'p Reuse)>,
-    set_lists: Vec<SetList>,
+    set_lists: Arc<[SetList]>,
     section_wide: SectionWideValues,
 }
 
@@ -160,13 +151,33 @@ impl<'p> LineValues<'p> {
         section_wide.apply(&mut set_lists);
         Self {
             reuse: reuses(entry).next(),
-            set_lists,
+            set_lists: set_lists.into(),
             section_wide,
         }
     }
 }
 
-struct Targets<'p> {
+fn set_target(
+    targets: &Targets<'_>,
+    grid: &Grid<'_>,
+    lines: &[LineValues<'_>],
+    from_index: usize,
+    reuse: &Reuse,
+) -> Lookup<usize> {
+    let found = targets.on_one_day(grid, from_index, reuse);
+    found.and_then(|instance_index| {
+        let line_index = grid.instances[instance_index].line_index;
+        if lines[line_index].reuse.is_some() {
+            Lookup::Failed(ResolveExpected::TargetWithoutReuse)
+        } else if grid.lines[line_index].header.variants().len() > 1 {
+            Lookup::Failed(ResolveExpected::TargetWithoutVariants)
+        } else {
+            Lookup::Found(instance_index)
+        }
+    })
+}
+
+pub(super) struct Targets<'p> {
     name_ids: HashMap<String, usize>,
     matches: HashMap<TargetKey<'p>, Vec<DayMatches>>,
     unplaced_names: HashSet<String>,
@@ -179,14 +190,24 @@ struct TargetKey<'a> {
     name_id: usize,
 }
 
-enum Lookup {
-    Found(usize),
+pub(super) enum Lookup<T> {
+    Found(T),
     Failed(ResolveExpected),
     ExplainedByUnplacedLine,
 }
 
+impl<T> Lookup<T> {
+    pub(super) fn and_then<U>(self, next: impl FnOnce(T) -> Lookup<U>) -> Lookup<U> {
+        match self {
+            Self::Found(found) => next(found),
+            Self::Failed(expected) => Lookup::Failed(expected),
+            Self::ExplainedByUnplacedLine => Lookup::ExplainedByUnplacedLine,
+        }
+    }
+}
+
 impl<'p> Targets<'p> {
-    fn new(program: &Program, grid: &Grid<'p>) -> Self {
+    pub(super) fn new(program: &Program, grid: &Grid<'p>) -> Self {
         let mut name_ids = HashMap::new();
         let mut name_id = |name: &str| {
             let next = name_ids.len();
@@ -202,24 +223,33 @@ impl<'p> Targets<'p> {
             })
             .collect();
         let mut matches: HashMap<_, Vec<DayMatches>> = HashMap::new();
-        for (week_index, week) in grid.weeks.iter().enumerate() {
-            for (day_index, day) in week.days.iter().enumerate() {
-                for &line in &day.line_indexes {
-                    let header = grid.lines[line].header;
-                    for &name_id in &line_names[line] {
-                        let key = TargetKey {
-                            week_index,
-                            label: header.label(),
-                            name_id,
-                        };
-                        let days = matches.entry(key).or_default();
-                        if days.last().is_none_or(|last| last.day_index != day_index) {
-                            days.push(DayMatches::new(day_index));
-                        }
-                        let last = days.len() - 1;
-                        days[last].add(line, header);
-                    }
+        for (index, instance) in grid.instances.iter().enumerate() {
+            let header = grid.lines[instance.line_index].header;
+            for &name_id in &line_names[instance.line_index] {
+                let key = TargetKey {
+                    week_index: instance.week_index,
+                    label: header.label(),
+                    name_id,
+                };
+                let days = matches.entry(key).or_default();
+                if days
+                    .last()
+                    .is_none_or(|last| last.day_index != instance.day_index)
+                {
+                    days.push(DayMatches::new(instance.day_index));
                 }
+                let last = days.len() - 1;
+                days[last].add(index, header);
+            }
+        }
+        for days in matches.values_mut() {
+            let mut previous = None;
+            let mut run = 0;
+            for day in days {
+                let identity = day.first().map(|index| grid.identity(index));
+                run += usize::from(identity != previous);
+                previous = identity;
+                day.run = run;
             }
         }
         Self {
@@ -229,26 +259,55 @@ impl<'p> Targets<'p> {
         }
     }
 
-    fn find(
+    pub(super) fn on_one_day(
         &self,
-        week_index: usize,
-        line: usize,
-        reuse: &Reuse,
         grid: &Grid<'_>,
-        lines: &[LineValues<'_>],
-    ) -> Lookup {
-        let name = fold(reuse.name());
-        let week_index = reuse.week().map_or(Some(week_index), index_of);
-        let key = week_index
-            .zip(self.name_ids.get(&name))
-            .map(|(week_index, &name_id)| TargetKey {
-                week_index,
-                label: reuse.label(),
-                name_id,
-            });
+        from_index: usize,
+        reuse: &Reuse,
+    ) -> Lookup<usize> {
+        let from = &grid.instances[from_index];
+        let days = self.days(from, reuse).iter();
+        let mut found = days.filter_map(|day| day.other_than(from.line_index, &grid.instances));
+        let first = found.next();
+        let is_only = found.next().is_none();
+        self.lookup(reuse, first, is_only)
+    }
+
+    pub(super) fn one_exercise(
+        &self,
+        grid: &Grid<'_>,
+        from_index: usize,
+        reuse: &Reuse,
+    ) -> Lookup<usize> {
+        let from = &grid.instances[from_index];
+        let days = self.days(from, reuse);
+        let own_day = days.binary_search_by_key(&from.day_index, |day| day.day_index);
+        let (start, end) = own_day.map_or_else(|at| (at, at), |at| (at, at + 1));
+        let (before, own_day, after) = (&days[..start], &days[start..end], &days[end..]);
+        let firsts = [before, own_day, after]
+            .into_iter()
+            .filter_map(<[_]>::first);
+        let mut found = firsts.filter_map(|day| day.other_than(from.line_index, &grid.instances));
+        let first = found.next();
+        let is_only = is_one_run(before)
+            && is_one_run(after)
+            && found.all(|other| first.is_some_and(|f| grid.identity(f) == grid.identity(other)));
+        self.lookup(reuse, first, is_only)
+    }
+
+    fn days<'a>(&'a self, from: &Instance, reuse: &'a Reuse) -> &'a [DayMatches] {
+        let week_index = reuse.week().map_or(Some(from.week_index), index_of);
+        let key =
+            week_index
+                .zip(self.name_ids.get(&fold(reuse.name())))
+                .map(|(week_index, &name_id)| TargetKey {
+                    week_index,
+                    label: reuse.label(),
+                    name_id,
+                });
         let days = key.and_then(|key| self.matches.get(&key));
         let days = days.map_or(&[][..], Vec::as_slice);
-        let days = match reuse.day() {
+        match reuse.day() {
             Some(day) => {
                 let at = index_of(day).and_then(|day_index| {
                     let at = days.binary_search_by_key(&day_index, |day| day.day_index);
@@ -257,28 +316,29 @@ impl<'p> Targets<'p> {
                 at.map_or(&[][..], |at| &days[at..=at])
             }
             None => days,
-        };
-        let mut found = days.iter().filter_map(|day| day.other_than(line));
-        let target = match (found.next(), found.next()) {
-            (Some(_), Some(_)) => return Lookup::Failed(ResolveExpected::TargetOnOneDay),
-            (Some(target), None) => target,
-            (None, _) if self.unplaced_names.contains(&name) => {
-                return Lookup::ExplainedByUnplacedLine;
+        }
+    }
+
+    fn lookup(&self, reuse: &Reuse, first: Option<usize>, is_only: bool) -> Lookup<usize> {
+        match first {
+            Some(first) if is_only => Lookup::Found(first),
+            Some(_) => Lookup::Failed(ResolveExpected::TargetOnOneDay),
+            None if self.unplaced_names.contains(&fold(reuse.name())) => {
+                Lookup::ExplainedByUnplacedLine
             }
-            (None, _) => return Lookup::Failed(ResolveExpected::ReuseTarget),
-        };
-        if lines[target].reuse.is_some() {
-            Lookup::Failed(ResolveExpected::TargetWithoutReuse)
-        } else if grid.lines[target].header.variants().len() > 1 {
-            Lookup::Failed(ResolveExpected::TargetWithoutVariants)
-        } else {
-            Lookup::Found(target)
+            None => Lookup::Failed(ResolveExpected::ReuseTarget),
         }
     }
 }
 
+fn is_one_run(days: &[DayMatches]) -> bool {
+    let ends = days.first().zip(days.last());
+    ends.is_none_or(|(first, last)| first.run == last.run)
+}
+
 struct DayMatches {
     day_index: usize,
+    run: usize,
     with_one_variant: Vec<usize>,
     with_several_variants: Vec<usize>,
 }
@@ -287,23 +347,32 @@ impl DayMatches {
     fn new(day_index: usize) -> Self {
         Self {
             day_index,
+            run: 0,
             with_one_variant: Vec::new(),
             with_several_variants: Vec::new(),
         }
     }
 
-    fn add(&mut self, line: usize, header: &Header) {
+    fn add(&mut self, instance_index: usize, header: &Header) {
         if header.variants().len() == 1 {
-            self.with_one_variant.push(line);
+            self.with_one_variant.push(instance_index);
         } else {
-            self.with_several_variants.push(line);
+            self.with_several_variants.push(instance_index);
         }
     }
 
-    fn other_than(&self, line: usize) -> Option<usize> {
-        let lines = self.with_one_variant.iter();
-        let mut lines = lines.chain(&self.with_several_variants).copied();
-        lines.find(|&other| other != line)
+    fn in_order(&self) -> impl Iterator<Item = usize> + '_ {
+        let found = self.with_one_variant.iter();
+        found.chain(&self.with_several_variants).copied()
+    }
+
+    fn first(&self) -> Option<usize> {
+        self.in_order().next()
+    }
+
+    fn other_than(&self, line_index: usize, instances: &[Instance]) -> Option<usize> {
+        let mut found = self.in_order();
+        found.find(|&other| instances[other].line_index != line_index)
     }
 }
 
@@ -333,7 +402,7 @@ fn unplaced_names(program: &Program) -> HashSet<String> {
     names
 }
 
-fn reuses(entry: &Entry) -> impl Iterator<Item = (&Section, &Reuse)> {
+pub(super) fn reuses(entry: &Entry) -> impl Iterator<Item = (&Section, &Reuse)> {
     entry
         .sections()
         .iter()
@@ -341,15 +410,6 @@ fn reuses(entry: &Entry) -> impl Iterator<Item = (&Section, &Reuse)> {
             SectionKind::Reuse(reuse) => Some((section, reuse)),
             _ => None,
         })
-}
-
-fn reuse_error(section: &Section, expected: ResolveExpected, week_index: usize) -> Diagnostic {
-    let text = section.text();
-    let reuse = text.trim_start_matches(is_whitespace_or_continuation);
-    let before = &text[..text.len() - reuse.len()];
-    let found = reuse.trim_end_matches(is_whitespace_or_continuation);
-    let start = section.span().start();
-    error_at(start, utf16_len(before), found, expected, Some(week_index))
 }
 
 #[cfg(test)]
@@ -628,11 +688,18 @@ mod tests {
     }
 
     #[test]
-    fn a_template_line_is_placed_and_reused_like_any_other() {
-        let source =
-            "# Base\n## Heavy\nBase Pattern / 3x5 / used: none\nKeg Load / ...Base Pattern\n";
-        assert_eq!(placed(source), [vec![vec!["Base Pattern", "Keg Load"]]]);
-        assert_eq!(set_lists(source), [vec![vec!["3x5", "3x5"]]]);
+    fn a_template_line_is_left_out_of_its_day_and_still_found_by_a_reuse() {
+        let source = "# Base\n## Heavy\nBase Pattern / 3x5 / used: none\nKeg Load / ...Base Pattern\n## Light\nLog Press / ...Base Pattern / 60s\n";
+        assert_eq!(errors_except_unknown_names(source), []);
+        assert_eq!(placed(source), [vec![vec!["Keg Load"], vec!["Log Press"]]]);
+        assert_eq!(set_lists(source), [vec![vec!["3x5"], vec!["3x5 60s"]]]);
+        assert_eq!(
+            reused(source),
+            [vec![
+                vec![header("Base Pattern")],
+                vec![header("Base Pattern")]
+            ]]
+        );
     }
 
     #[test]

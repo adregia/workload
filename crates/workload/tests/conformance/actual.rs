@@ -305,7 +305,14 @@ fn description(description: &Description) -> Value {
     let lines = description.lines();
     let content = match description.content() {
         DescriptionContent::Text(text) => tagged("text", vec![("text", text.as_str().into())]),
-        DescriptionContent::Reuse(reuse) => tagged("reuse", reuse_fields(reuse)),
+        DescriptionContent::Reuse(reuse) => {
+            let mut fields = vec![
+                ("column", reuse.column().into()),
+                ("text", reuse.text().into()),
+            ];
+            fields.extend(reuse_fields(reuse.target()));
+            tagged("reuse", fields)
+        }
         DescriptionContent::Empty => tagged("empty", vec![]),
         DescriptionContent::Invalid => tagged("invalid", vec![]),
         other => panic!("the conformance suite does not handle description content {other:?}"),
@@ -682,6 +689,22 @@ mod tests {
             (
                 Expected::Resolve(ResolveExpected::OneReusePerLine),
                 "resolve.one-reuse-per-line",
+            ),
+            (
+                Expected::Resolve(ResolveExpected::OnePropertyPerLine),
+                "resolve.one-property-per-line",
+            ),
+            (
+                Expected::Resolve(ResolveExpected::OneProgressionPerExercise),
+                "resolve.one-progression-per-exercise",
+            ),
+            (
+                Expected::Resolve(ResolveExpected::TargetWithScript),
+                "resolve.target-with-script",
+            ),
+            (
+                Expected::Resolve(ResolveExpected::DescriptionWithoutReuse),
+                "resolve.description-without-reuse",
             ),
             (
                 Expected::Property(PropertyExpected::Progression),

@@ -17,7 +17,9 @@ mod reuse;
 mod scan;
 mod sets;
 
-pub use annotation::{Annotations, Description, DescriptionContent, DescriptionExpected, Note};
+pub use annotation::{
+    Annotations, Description, DescriptionContent, DescriptionExpected, DescriptionReuse, Note,
+};
 pub use diagnostic::{Diagnostic, Expected};
 pub use exercise::{ExerciseExpected, ExerciseLine, Section, SectionKind};
 pub use header::{Header, HeaderExpected, Position, Variant, WeekRange};
@@ -30,7 +32,7 @@ pub use property::{
 };
 pub use resolve::{
     Exercise, ExerciseList, ExerciseOrigin, ResolveExpected, Resolved, ResolvedDay,
-    ResolvedExercise, ResolvedWeek, resolve,
+    ResolvedExercise, ResolvedWeek, Superset, Warmup, resolve,
 };
 pub use reuse::{Reuse, ReuseExpected};
 pub use scan::NumberExpected;

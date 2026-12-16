@@ -6,7 +6,8 @@ use std::ptr;
 use libfuzzer_sys::fuzz_target;
 use workload::model::{Entry, Program};
 use workload::{
-    Exercise, ExerciseList, ExerciseOrigin, Position, ResolveExpected, Resolved, SectionKind,
+    Exercise, ExerciseList, ExerciseOrigin, Position, Progress, PropertyValue, ResolveExpected,
+    Resolved, ResolvedDay, SectionKind,
 };
 
 fuzz_target!(|data: &[u8]| {
@@ -37,17 +38,46 @@ fn written_places(program: &Program) -> HashMap<*const Entry, (usize, usize)> {
     places
 }
 
+fn properties(entry: &Entry) -> impl Iterator<Item = &PropertyValue> {
+    let sections = entry.sections().iter();
+    sections.filter_map(|section| match section.kind() {
+        SectionKind::Property(property) => Some(property.value()),
+        _ => None,
+    })
+}
+
+fn first_progress(entry: &Entry) -> Option<&Progress> {
+    properties(entry).find_map(|value| match value {
+        PropertyValue::Progress(progress) => Some(progress),
+        _ => None,
+    })
+}
+
 fn check_places(text: &str, program: &Program, resolved: &Resolved<'_>) {
     let written = written_places(program);
+    let mut progressions = HashMap::new();
     for (w, week) in resolved.weeks().iter().enumerate() {
         for (d, day) in week.days().iter().enumerate() {
+            check_supersets(text, day);
             let mut identities = HashSet::new();
             for exercise in day.exercises() {
                 let entry = exercise.entry();
+                let template = properties(entry).any(|value| *value == PropertyValue::Unused);
+                assert!(!template, "{text:?}");
                 let header = entry.header().expect("a placed line has a header");
                 let names = header.variants().iter().map(|v| v.name().to_lowercase());
                 let identity = (header.label(), names.collect::<Vec<_>>());
-                assert!(identities.insert(identity), "{text:?}");
+                assert!(identities.insert(identity.clone()), "{text:?}");
+                let own_or_copied =
+                    first_progress(entry).or_else(|| exercise.reused().and_then(first_progress));
+                if own_or_copied == Some(&Progress::None) {
+                    assert_eq!(exercise.progress(), None, "{text:?}");
+                }
+                if let Some(progress) = exercise.progress() {
+                    assert_ne!(progress, &Progress::None, "{text:?}");
+                    let first = progressions.entry(identity).or_insert(progress);
+                    assert_eq!(*first, progress, "{text:?}");
+                }
                 let (written_week, written_day) = written[&ptr::from_ref(entry)];
                 let range = header.position().and_then(Position::weeks);
                 let number = u32::try_from(w + 1).expect("the week number fits");
@@ -66,6 +96,23 @@ fn check_places(text: &str, program: &Program, resolved: &Resolved<'_>) {
             }
         }
     }
+}
+
+fn check_supersets(text: &str, day: &ResolvedDay<'_>) {
+    let exercises = day.exercises().iter();
+    let mut ungrouped: Vec<_> = exercises.filter(|e| e.superset().is_some()).collect();
+    for group in day.supersets() {
+        let first = ungrouped.first().and_then(|e| e.superset());
+        assert_eq!(first, Some(group.name()), "{text:?}");
+        let (members, rest) = ungrouped
+            .into_iter()
+            .partition::<Vec<_>, _>(|e| e.superset() == Some(group.name()));
+        let same = members.len() == group.exercises().len()
+            && (members.iter().zip(group.exercises())).all(|(a, b)| ptr::eq(*a, *b));
+        assert!(same, "{text:?}");
+        ungrouped = rest;
+    }
+    assert!(ungrouped.is_empty(), "{text:?}");
 }
 
 fn check_errors(text: &str, resolved: &Resolved<'_>) {
