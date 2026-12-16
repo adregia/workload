@@ -30,7 +30,7 @@ pub use property::{
 };
 pub use resolve::{
     Exercise, ExerciseList, ExerciseOrigin, ResolveExpected, Resolved, ResolvedDay,
-    ResolvedExercise, ResolvedWeek, resolve,
+    ResolvedExercise, ResolvedWeek, Superset, Warmup, resolve,
 };
 pub use reuse::{Reuse, ReuseExpected};
 pub use scan::NumberExpected;

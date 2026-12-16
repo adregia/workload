@@ -343,6 +343,10 @@ mod tests {
             Expected::Resolve(ResolveExpected::TargetWithoutReuse),
             Expected::Resolve(ResolveExpected::TargetWithoutVariants),
             Expected::Resolve(ResolveExpected::OneReusePerLine),
+            Expected::Resolve(ResolveExpected::OnePropertyPerLine),
+            Expected::Resolve(ResolveExpected::OneProgressionPerExercise),
+            Expected::Resolve(ResolveExpected::TargetWithScript),
+            Expected::Resolve(ResolveExpected::DescriptionWithoutReuse),
         ];
         let mut messages: Vec<_> = all.iter().map(Expected::to_string).collect();
         messages.sort();

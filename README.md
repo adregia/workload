@@ -53,8 +53,12 @@ tool, and a browser package.
 >   a name and an `ExerciseOrigin`, built in or custom. It also places each
 >   exercise line in every week of its range and orders each day by the
 >   lines' order numbers. It resolves reuse between lines and applies
->   section-wide values, so each `ResolvedExercise` has its set lists. Its
->   errors name the week they are in.
+>   section-wide values, so each `ResolvedExercise` has its set lists. Each
+>   also has its progression, update script, `Warmup`, description, and
+>   superset group, copied through a reuse or inherited from other weeks,
+>   and `ResolvedDay::supersets` groups a day's exercises. Template lines,
+>   with `used: none`, are left out of the days but can still be reused.
+>   Its errors name the week they are in.
 > - `workload::json` holds `Value`, the JSON value that the model uses, and
 >   `json::parse`, which reads JSON text.
 >

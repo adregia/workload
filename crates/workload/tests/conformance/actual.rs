@@ -684,6 +684,22 @@ mod tests {
                 "resolve.one-reuse-per-line",
             ),
             (
+                Expected::Resolve(ResolveExpected::OnePropertyPerLine),
+                "resolve.one-property-per-line",
+            ),
+            (
+                Expected::Resolve(ResolveExpected::OneProgressionPerExercise),
+                "resolve.one-progression-per-exercise",
+            ),
+            (
+                Expected::Resolve(ResolveExpected::TargetWithScript),
+                "resolve.target-with-script",
+            ),
+            (
+                Expected::Resolve(ResolveExpected::DescriptionWithoutReuse),
+                "resolve.description-without-reuse",
+            ),
+            (
                 Expected::Property(PropertyExpected::Progression),
                 "property.progression",
             ),

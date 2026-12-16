@@ -1,0 +1,766 @@
+//! Gives each placed instance its progression and its update script, and
+//! resolves a script that reuses another exercise's script.
+//!
+//! # Rules
+//!
+//! - **(doc)** An exercise has one progression across the program. The
+//!   first `progress:` other than `none` of an exercise, in the order of
+//!   weeks, days, and places in a day, is its progression, and every
+//!   instance of it has that progression, before it in the program too.
+//!   Its own `progress:` or the one its set reuse copies counts. (Our own
+//!   choice for the order.)
+//! - **(doc)** A later `progress:` of the exercise that is not the same as
+//!   written is an error, and the first is used. Two progressions are the
+//!   same when they hold the same values, whatever the spacing. The error
+//!   is at the `progress:` section, or at the `...` of the reuse that
+//!   copied it, with that section as written on its first line. It names
+//!   the week, once for each line, for the first week where it happens.
+//!   (Our own choice for where and how often.)
+//!   **(pending)** Where upstream reports two progressions of one
+//!   exercise.
+//! - **(doc)** `progress: none` turns the progression off for that one
+//!   instance, and for the copies of its line in other weeks. It is never
+//!   an error. (Our own choice for the copies.)
+//!   **(pending)** Whether upstream turns it off for more than that line.
+//! - `update:` is the instance's own, or the one its set reuse copies. It
+//!   does not spread to other instances of the exercise. (Our own choice.)
+//!   **(pending)** Whether upstream spreads an update script across the
+//!   program like a progression.
+//! - **(doc)** A script written as `{ ...Name }` reuses the script of the
+//!   line it names, and merges its state variables. The name is looked up
+//!   like a set reuse, and always for the line that has the script
+//!   written: a line that copies a progression or an update gets it with
+//!   its script already reused, and looks nothing up itself. (Our own
+//!   choice.)
+//!   **(pending)** How upstream looks up a reused script.
+//! - For a progression the name is looked up once, in the first week its
+//!   line is placed in. A copied progression that is the same as the one
+//!   the copied line's exercise has is that one, its script included,
+//!   through any number of copies. Exercises that copy theirs from each
+//!   other all have the script that one of their lines finds. The script is
+//!   that of the found exercise's progression, so finding that exercise on
+//!   several days is not an error. Finding different exercises on several
+//!   days, such as one line with variants and one without, is. (Our own
+//!   choice.)
+//! - For an update the name is looked up in the week of each instance of
+//!   the line, the script is that of the found instance's update, and
+//!   finding it on several days is an error. (Our own choice.)
+//! - Finding no line is an error, unless a line that is not placed has the
+//!   name. So is finding a line whose progression or update is not
+//!   `custom` with a `{~`…`~}` script block of its own. Only one level is
+//!   followed, so a reused script that reuses another is an error. The
+//!   error is at the `...` inside the braces, with the text from there to
+//!   the `}` without the whitespace before it. It names the week, once for
+//!   each written section, for the first week where it fails. The call
+//!   is then kept as written. (Our own choice.)
+//! - The merged call has the found call's state variables in order, each
+//!   replaced, value and prompt, by the first of the line's own with the
+//!   same name. The line's own variables with a name the found call does
+//!   not have follow, in order. Names compare exactly. The script is the
+//!   found script block. (Our own choice.)
+//!   **(pending)** The order and the case of names upstream uses when
+//!   merging.
+
+use std::borrow::Cow;
+use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
+
+use super::properties::{Properties, Written};
+use super::repeats::Grid;
+use super::reuse::{Lookup, Reused, Targets, reuses};
+use super::{ResolveExpected, error_at, first_line, section_error, utf16_len};
+use crate::diagnostic::Diagnostic;
+use crate::model::Section;
+use crate::scan::is_whitespace_or_continuation;
+use crate::{CustomCall, CustomScript, Progress, Reuse};
+
+pub(super) fn progressions<'p>(
+    grid: &Grid<'p>,
+    targets: &Targets<'_>,
+    written: &[Properties<'p>],
+    errors: &mut Vec<Diagnostic>,
+) -> Vec<Option<Cow<'p, Progress>>> {
+    let mut firsts: Vec<Written<'p, &'p Progress>> = Vec::new();
+    let mut by_identity = HashMap::new();
+    let mut reported = vec![false; grid.lines.len()];
+    for (index, instance) in grid.instances.iter().enumerate() {
+        let Some(progress) = written[index].progress else {
+            continue;
+        };
+        if *progress.value == Progress::None {
+            continue;
+        }
+        let identity = grid.lines[instance.line_index].identity;
+        match by_identity.entry(identity) {
+            Entry::Vacant(vacant) => {
+                vacant.insert(firsts.len());
+                firsts.push(progress);
+            }
+            Entry::Occupied(first) => {
+                let first = firsts[*first.get()].value;
+                if first == progress.value || reported[instance.line_index] {
+                    continue;
+                }
+                reported[instance.line_index] = true;
+                let at = match reuses(grid.lines[instance.line_index].entry).next() {
+                    Some((reuse, _)) if progress.line_index != instance.line_index => reuse,
+                    _ => progress.section,
+                };
+                let expected = ResolveExpected::OneProgressionPerExercise;
+                errors.push(section_error(at, expected, instance.week_index));
+            }
+        }
+    }
+    let mut first_instances = vec![0; grid.lines.len()];
+    for (index, instance) in grid.instances.iter().enumerate().rev() {
+        first_instances[instance.line_index] = index;
+    }
+    let mut reported = vec![false; grid.lines.len()];
+    let mut resolved = Vec::with_capacity(firsts.len());
+    let origins = origins(&firsts, |progress| {
+        by_identity[&grid.lines[progress.line_index].identity]
+    });
+    for origin in origins {
+        let progress = firsts[origin];
+        let call = match progress.value {
+            Progress::Custom(call) => script_reuse(call),
+            _ => None,
+        };
+        let Some((call, reuse)) = call else {
+            resolved.push(Cow::Borrowed(progress.value));
+            continue;
+        };
+        let from_index = first_instances[progress.line_index];
+        let found = targets.one_exercise(grid, from_index, reuse);
+        let found = found_block(found, |instance_index| {
+            let identity = grid.lines[grid.instances[instance_index].line_index].identity;
+            let progress = by_identity.get(&identity).map(|&at| firsts[at].value);
+            progress.and_then(|progress| match progress {
+                Progress::Custom(call) => Some(call),
+                _ => None,
+            })
+        });
+        let week_index = grid.instances[from_index].week_index;
+        let merged = with_script(call, &progress, found, week_index, &mut reported, errors);
+        resolved.push(match merged {
+            Cow::Owned(call) => Cow::Owned(Progress::Custom(call)),
+            Cow::Borrowed(_) => Cow::Borrowed(progress.value),
+        });
+    }
+    let instances = grid.instances.iter().zip(written);
+    instances
+        .map(|(instance, written)| {
+            if written.progress.is_some_and(|p| *p.value == Progress::None) {
+                return None;
+            }
+            let identity = grid.lines[instance.line_index].identity;
+            by_identity.get(&identity).map(|&at| resolved[at].clone())
+        })
+        .collect()
+}
+
+fn origins<'p>(
+    firsts: &[Written<'p, &'p Progress>],
+    written_for: impl Fn(&Written<'p, &'p Progress>) -> usize,
+) -> Vec<usize> {
+    let mut origins: Vec<_> = (0..firsts.len()).collect();
+    let mut seen = vec![false; firsts.len()];
+    for start in 0..firsts.len() {
+        let mut chain = Vec::new();
+        let mut at = start;
+        while !seen[at] {
+            seen[at] = true;
+            chain.push(at);
+            let next = written_for(&firsts[at]);
+            if firsts[next].value == firsts[at].value {
+                at = next;
+            }
+        }
+        let origin = origins[at];
+        for copy in chain {
+            origins[copy] = origin;
+        }
+    }
+    origins
+}
+
+pub(super) fn updates<'p>(
+    grid: &Grid<'p>,
+    targets: &Targets<'_>,
+    reused: &[Reused],
+    written: &[Properties<'p>],
+    errors: &mut Vec<Diagnostic>,
+) -> Vec<Option<Cow<'p, CustomCall>>> {
+    let mut reported = vec![false; grid.lines.len()];
+    let mut own = Vec::with_capacity(grid.instances.len());
+    for (index, instance) in grid.instances.iter().enumerate() {
+        let update = written[index].update;
+        let Some(update) = update.filter(|u| u.line_index == instance.line_index) else {
+            own.push(None);
+            continue;
+        };
+        let Some((call, reuse)) = script_reuse(update.value) else {
+            own.push(Some(Cow::Borrowed(update.value)));
+            continue;
+        };
+        let found = targets.on_one_day(grid, index, reuse);
+        let found = found_block(found, |instance_index| {
+            written[instance_index].update.map(|w| w.value)
+        });
+        let week_index = instance.week_index;
+        let merged = with_script(call, &update, found, week_index, &mut reported, errors);
+        own.push(Some(merged));
+    }
+    let copied = |reused: &Reused| reused.instance_index.and_then(|at| own[at].clone());
+    let instances = own.iter().zip(reused);
+    instances
+        .map(|(own, reused)| own.clone().or_else(|| copied(reused)))
+        .collect()
+}
+
+fn script_reuse(call: &CustomCall) -> Option<(&CustomCall, &Reuse)> {
+    match call.script() {
+        Some(CustomScript::Reuse(reuse)) => Some((call, reuse)),
+        _ => None,
+    }
+}
+
+fn found_block<'a>(
+    found: Lookup<usize>,
+    call_of: impl FnOnce(usize) -> Option<&'a CustomCall>,
+) -> Lookup<&'a CustomCall> {
+    found.and_then(|instance_index| {
+        let has_block = |call: &&CustomCall| matches!(call.script(), Some(CustomScript::Block(_)));
+        let call = call_of(instance_index).filter(has_block);
+        call.map_or(
+            Lookup::Failed(ResolveExpected::TargetWithScript),
+            Lookup::Found,
+        )
+    })
+}
+
+fn with_script<'p, T>(
+    call: &'p CustomCall,
+    written: &Written<'p, T>,
+    found: Lookup<&CustomCall>,
+    week_index: usize,
+    reported: &mut [bool],
+    errors: &mut Vec<Diagnostic>,
+) -> Cow<'p, CustomCall> {
+    match found {
+        Lookup::Found(found) => return Cow::Owned(merge(call, found)),
+        Lookup::Failed(expected) if !reported[written.line_index] => {
+            reported[written.line_index] = true;
+            errors.push(script_error(written.section, expected, week_index));
+        }
+        _ => {}
+    }
+    Cow::Borrowed(call)
+}
+
+fn merge(own: &CustomCall, found: &CustomCall) -> CustomCall {
+    let mut own_by_name = HashMap::new();
+    for variable in own.variables() {
+        own_by_name.entry(variable.name()).or_insert(variable);
+    }
+    let found_names: HashSet<_> = found.variables().iter().map(|v| v.name()).collect();
+    let replaced =
+        (found.variables().iter()).map(|v| own_by_name.get(v.name()).copied().unwrap_or(v));
+    let rest = (own.variables().iter()).filter(|v| !found_names.contains(v.name()));
+    let variables = replaced.chain(rest).cloned().collect();
+    CustomCall::new(variables, found.script().cloned())
+}
+
+fn script_error(section: &Section, expected: ResolveExpected, week_index: usize) -> Diagnostic {
+    let text = section.text();
+    let open = text.find('{').map_or(0, |brace| brace + 1);
+    let reuse = text[open..].trim_start_matches(is_whitespace_or_continuation);
+    let before = &text[..text.len() - reuse.len()];
+    let found = reuse.find('}').map_or(reuse, |close| &reuse[..close]);
+    let start = section.span().start();
+    let found = first_line(found);
+    error_at(start, utf16_len(before), found, expected, Some(week_index))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::ResolveExpected::{
+        OneProgressionPerExercise, ReuseTarget, TargetOnOneDay, TargetWithScript,
+    };
+    use crate::resolve::tests::{error_in_week, errors_except_unknown_names, progress, updates};
+
+    #[test]
+    fn a_different_progression_on_another_day_is_an_error_and_the_first_is_used() {
+        let source = "# Base\n## Heavy\nKeg Load / progress: lp(5lb)\n## Light\nKeg Load / progress: lp(10lb)\n";
+        assert_eq!(
+            errors_except_unknown_names(source),
+            [error_in_week(
+                5,
+                11,
+                1,
+                "progress: lp(10lb)",
+                OneProgressionPerExercise
+            )]
+        );
+        assert_eq!(progress(source), [vec![vec!["lp(5lb)"], vec!["lp(5lb)"]]]);
+    }
+
+    #[test]
+    fn a_conflict_is_reported_once_for_each_line_for_the_first_week_across_weeks_and_repeats() {
+        let source = "# Base\n## Heavy\nKeg Load / progress: lp(5lb)\n## Light\n\
+                      # Build\n## Heavy\n## Light\nKeg Load [1-3] / progress: dp(5lb, 8, 12)\n\
+                      # Peak\n## Heavy\nKeg Load / progress: sum(10, 5kg)\n## Light\n";
+        assert_eq!(
+            errors_except_unknown_names(source),
+            [
+                error_in_week(
+                    8,
+                    17,
+                    1,
+                    "progress: dp(5lb, 8, 12)",
+                    OneProgressionPerExercise
+                ),
+                error_in_week(
+                    11,
+                    11,
+                    3,
+                    "progress: sum(10, 5kg)",
+                    OneProgressionPerExercise
+                ),
+            ]
+        );
+        assert_eq!(
+            progress(source),
+            [
+                vec![vec!["lp(5lb)"], vec!["lp(5lb)"]],
+                vec![vec![], vec!["lp(5lb)"]],
+                vec![vec!["lp(5lb)"], vec!["lp(5lb)"]],
+            ]
+        );
+    }
+
+    #[test]
+    fn progressions_with_the_same_values_are_the_same_whatever_the_spacing() {
+        let source = "# Base\n## Heavy\nKeg Load / progress: lp(5lb, 3)\n## Light\nKeg Load / progress: lp( 5lb ,3 )\n# Build\n## Heavy\nKeg Load / progress:lp(5lb,3)\n";
+        assert_eq!(errors_except_unknown_names(source), []);
+        let lp = "lp(5lb, 3)";
+        assert_eq!(progress(source), [vec![vec![lp], vec![lp]], vec![vec![lp]]]);
+    }
+
+    #[test]
+    fn a_copied_progression_that_conflicts_is_an_error_at_the_reuse() {
+        let source = "# Base\n## Heavy\nKeg Load / progress: lp(5lb)\nLog Press / progress: dp(5lb, 8, 12)\n## Light\nLog Press / ...Keg Load\n";
+        assert_eq!(
+            errors_except_unknown_names(source),
+            [error_in_week(
+                6,
+                12,
+                1,
+                "...Keg Load",
+                OneProgressionPerExercise
+            )]
+        );
+        let dp = "dp(5lb, 8, 12)";
+        assert_eq!(progress(source), [vec![vec!["lp(5lb)", dp], vec![dp]]]);
+    }
+
+    #[test]
+    fn progress_none_turns_off_one_line_and_its_repeats_while_the_others_keep_it() {
+        let one_week = "# Base\n## Heavy\nKeg Load [1-3] / progress: lp(5lb)\n# Build\n## Heavy\nKeg Load / progress: none\n# Peak\n## Heavy\n";
+        assert_eq!(errors_except_unknown_names(one_week), []);
+        assert_eq!(
+            progress(one_week),
+            [vec![vec!["lp(5lb)"]], vec![vec![""]], vec![vec!["lp(5lb)"]]]
+        );
+        let repeated = "# Base\n## Heavy\nKeg Load / progress: lp(5lb)\n## Light\nKeg Load [1-2] / progress: none\n# Build\n## Heavy\nKeg Load\n## Light\n";
+        assert_eq!(errors_except_unknown_names(repeated), []);
+        assert_eq!(
+            progress(repeated),
+            [
+                vec![vec!["lp(5lb)"], vec![""]],
+                vec![vec!["lp(5lb)"], vec![""]]
+            ]
+        );
+    }
+
+    #[test]
+    fn a_progression_written_only_in_a_later_week_applies_to_earlier_weeks_too() {
+        let source =
+            "# Base\n## Heavy\nKeg Load\n# Build\n## Heavy\nKeg Load / progress: lp(5lb)\n";
+        assert_eq!(
+            progress(source),
+            [vec![vec!["lp(5lb)"]], vec![vec!["lp(5lb)"]]]
+        );
+    }
+
+    #[test]
+    fn a_template_passes_on_its_progression_and_conflicts_like_any_line() {
+        let source = "# Base\n## Heavy\nKeg Load / used: none / progress: lp(5lb)\n## Light\nKeg Load\n## Spare\nKeg Load / progress: lp(10lb)\n";
+        assert_eq!(
+            errors_except_unknown_names(source),
+            [error_in_week(
+                7,
+                11,
+                1,
+                "progress: lp(10lb)",
+                OneProgressionPerExercise
+            )]
+        );
+        assert_eq!(
+            progress(source),
+            [vec![vec![], vec!["lp(5lb)"], vec!["lp(5lb)"]]]
+        );
+    }
+
+    #[test]
+    fn an_update_belongs_to_its_line_and_does_not_spread_to_the_exercise() {
+        let source = "# Base\n## Heavy\nKeg Load [1-2] / update: custom() {~ a ~}\n## Light\nKeg Load\n# Build\n## Heavy\n## Light\n";
+        let update = "custom() {~ a ~}";
+        assert_eq!(
+            updates(source),
+            [vec![vec![update], vec![""]], vec![vec![update], vec![]]]
+        );
+    }
+
+    #[test]
+    fn a_reused_progression_script_merges_the_state_variables_of_both_calls() {
+        let source = "# Base\n## Heavy\n\
+                      Keg Load / progress: custom(step: 5lb, laps+: 3) {~ laps += 1 ~}\n\
+                      ## Light\n\
+                      Log Press / progress: custom(laps: 8, extra: 1) { ...Keg Load }\n\
+                      # Build\n## Light\nLog Press\n";
+        assert_eq!(errors_except_unknown_names(source), []);
+        let merged = "custom(step: 5lb, laps: 8, extra: 1) {~ laps += 1 ~}";
+        assert_eq!(
+            progress(source),
+            [
+                vec![
+                    vec!["custom(step: 5lb, laps+: 3) {~ laps += 1 ~}"],
+                    vec![merged]
+                ],
+                vec![vec![merged]],
+            ]
+        );
+    }
+
+    #[test]
+    fn a_reused_update_script_is_looked_up_and_merged_in_the_week_of_each_instance() {
+        let source = "# Base\n## Heavy\n\
+                      Keg Load / update: custom(n: 1, m: 2) {~ n += m ~}\n\
+                      Log Press [1-2] / update: custom(n: 5) { ...Keg Load }\n\
+                      # Build\n## Heavy\n\
+                      Keg Load / update: custom(m: 3) {~ m += 1 ~}\n";
+        assert_eq!(errors_except_unknown_names(source), []);
+        assert_eq!(
+            updates(source),
+            [
+                vec![vec![
+                    "custom(n: 1, m: 2) {~ n += m ~}",
+                    "custom(n: 5, m: 2) {~ n += m ~}"
+                ]],
+                vec![vec![
+                    "custom(m: 3, n: 5) {~ m += 1 ~}",
+                    "custom(m: 3) {~ m += 1 ~}"
+                ]],
+            ]
+        );
+    }
+
+    #[test]
+    fn a_reused_script_must_be_found_and_be_a_script_block_of_its_own() {
+        let source = "# Base\n## Heavy\n\
+                      Keg Load / progress: lp(5lb)\n\
+                      Log Press / progress: custom(a: 1) { ...Keg Load }\n\
+                      Yoke Walk / progress: custom() { ...Sled Drag }\n\
+                      Sled Push / progress: custom() { ...Log Press }\n\
+                      Tyre Flip / progress: custom(b: 1)\n\
+                      Farmer Hold / progress: custom() { ...Tyre Flip }\n\
+                      Atlas Stone / progress: custom() { ...Bike Sprint }\n\
+                      Bike Sprint / 3x5\n";
+        assert_eq!(
+            errors_except_unknown_names(source),
+            [
+                error_in_week(4, 37, 1, "...Keg Load", TargetWithScript),
+                error_in_week(5, 33, 1, "...Sled Drag", ReuseTarget),
+                error_in_week(6, 33, 1, "...Log Press", TargetWithScript),
+                error_in_week(8, 35, 1, "...Tyre Flip", TargetWithScript),
+                error_in_week(9, 35, 1, "...Bike Sprint", TargetWithScript),
+            ]
+        );
+        assert_eq!(
+            progress(source),
+            [vec![vec![
+                "lp(5lb)",
+                "custom(a: 1) { ...Keg Load }",
+                "custom() { ...Sled Drag }",
+                "custom() { ...Log Press }",
+                "custom(b: 1)",
+                "custom() { ...Tyre Flip }",
+                "custom() { ...Bike Sprint }",
+                "",
+            ]]]
+        );
+    }
+
+    #[test]
+    fn a_progression_script_may_be_found_on_several_days_but_an_update_script_may_not() {
+        let source = "Sled Drag / 3x5\n# Base\n## Heavy\n\
+                      Keg Load / progress: custom(a: 1) {~ a ~} / update: custom(u: 1) {~ u ~}\n\
+                      Log Press [1-2] / progress: custom() { ...Keg Load } / update: custom() { ...Keg Load }\n\
+                      Yoke Walk / progress: custom(c: 1) { ...Sled Drag }\n\
+                      ## Light\n\
+                      Keg Load / update: custom(u: 2) {~ u ~}\n\
+                      # Build\n## Heavy\n";
+        assert_eq!(
+            errors_except_unknown_names(source),
+            [error_in_week(5, 74, 1, "...Keg Load", TargetOnOneDay)]
+        );
+        let found = "custom(a: 1) {~ a ~}";
+        assert_eq!(
+            progress(source),
+            [
+                vec![
+                    vec![found, found, "custom(c: 1) { ...Sled Drag }"],
+                    vec![found]
+                ],
+                vec![vec![found]],
+            ]
+        );
+        let kept = "custom() { ...Keg Load }";
+        assert_eq!(
+            updates(source),
+            [
+                vec![
+                    vec!["custom(u: 1) {~ u ~}", kept, ""],
+                    vec!["custom(u: 2) {~ u ~}"]
+                ],
+                vec![vec![kept]],
+            ]
+        );
+    }
+
+    #[test]
+    fn a_copied_script_is_looked_up_for_the_line_that_has_it_written() {
+        for (line, reuse) in [
+            ("Keg Load", "...Keg Load[1:1]"),
+            ("Keg Load [1-2]", "...Keg Load"),
+        ] {
+            let source = format!(
+                "# Base\n## Heavy\n\
+                 Log Press / progress: custom(a: 1) {{~ a ~}}\n\
+                 {line} / progress: custom(b: 2) {{ ...Log Press }}\n\
+                 # Build\n## Heavy\n\
+                 Sled Drag / {reuse}\n"
+            );
+            assert_eq!(errors_except_unknown_names(&source), [], "{source}");
+            let build = &progress(&source)[1][0];
+            assert!(
+                build.iter().all(|p| p == "custom(a: 1, b: 2) {~ a ~}"),
+                "{source}"
+            );
+        }
+        let later = "# Base\n## Heavy\nSled Drag / ...Keg Load[2:1]\n\
+                     # Build\n## Heavy\n\
+                     Log Press / progress: custom(a: 1) {~ a ~} / update: custom() {~ u ~}\n\
+                     Keg Load / progress: custom() { ...Log Press } / update: custom() { ...Log Press }\n";
+        assert_eq!(errors_except_unknown_names(later), []);
+        assert_eq!(progress(later)[0], [vec!["custom(a: 1) {~ a ~}"]]);
+        assert_eq!(updates(later)[0], [vec!["custom() {~ u ~}"]]);
+    }
+
+    #[test]
+    fn a_copied_update_has_the_script_that_the_line_found_has() {
+        let source = "# Base\n## Heavy\n\
+                      Log Press / update: custom() {~ one ~}\n\
+                      Keg Load / update: custom(n: 1) { ...Log Press }\n\
+                      # Build\n## Heavy\n\
+                      Log Press / update: custom() {~ two ~}\n\
+                      Sled Drag / ...Keg Load[1:1]\n";
+        assert_eq!(errors_except_unknown_names(source), []);
+        let (one, two) = ("custom() {~ one ~}", "custom() {~ two ~}");
+        let merged = "custom(n: 1) {~ one ~}";
+        assert_eq!(
+            updates(source),
+            [vec![vec![one, merged]], vec![vec![two, merged]]]
+        );
+    }
+
+    #[test]
+    fn a_copied_progression_the_same_as_its_exercises_has_the_same_script() {
+        let source = "# Base\n## Heavy\n\
+                      Log Press / progress: custom() {~ one ~}\n\
+                      Keg Load / progress: custom() { ...Log Press }\n\
+                      # Build\n## Heavy\n\
+                      Log Press | Yoke Walk / progress: custom() {~ two ~}\n\
+                      Keg Load / progress: custom() { ...Log Press }\n\
+                      Sled Drag / ...Keg Load\n";
+        assert_eq!(errors_except_unknown_names(source), []);
+        let (one, two) = ("custom() {~ one ~}", "custom() {~ two ~}");
+        assert_eq!(
+            progress(source),
+            [vec![vec![one, one]], vec![vec![two, one, one]]]
+        );
+    }
+
+    #[test]
+    fn a_chain_of_copied_progressions_has_one_script() {
+        let chain = "# Base\n## Heavy\n\
+                     Log Press / progress: custom() {~ one ~}\n\
+                     Keg Load / progress: custom() { ...Log Press }\n\
+                     # Build\n## Heavy\n\
+                     Log Press | Yoke Walk / progress: custom() {~ two ~}\n\
+                     Keg Load / progress: custom() { ...Log Press }\n\
+                     Sled Drag / ...Keg Load\n\
+                     # Peak\n## Heavy\n\
+                     Sled Drag / progress: custom() { ...Log Press }\n\
+                     Tyre Flip / ...Sled Drag\n";
+        assert_eq!(errors_except_unknown_names(chain), []);
+        let (one, two) = ("custom() {~ one ~}", "custom() {~ two ~}");
+        assert_eq!(
+            progress(chain),
+            [
+                vec![vec![one, one]],
+                vec![vec![two, one, one]],
+                vec![vec![one, one]]
+            ]
+        );
+        let through_a_later_week = "# Base\n## Heavy\n\
+                                    Keg Load / ...Atlas Stone[3:1]\n\
+                                    # Build\n## Heavy\n\
+                                    Keg Load / progress: custom() { ...Log Press }\n\
+                                    Sled Drag / ...Keg Load\n\
+                                    # Peak\n## Heavy\n\
+                                    Log Press / progress: custom() {~ one ~}\n\
+                                    Atlas Stone / progress: custom() { ...Log Press }\n";
+        assert_eq!(errors_except_unknown_names(through_a_later_week), []);
+        assert_eq!(
+            progress(through_a_later_week),
+            [vec![vec![one]], vec![vec![one, one]], vec![vec![one, one]]]
+        );
+    }
+
+    #[test]
+    fn exercises_that_copy_their_progression_from_each_other_have_one_script() {
+        let source = "# Base\n## Heavy\n\
+                      Tyre Flip / ...Keg Load[2:1]\n\
+                      Keg Load / ...Sled Drag[3:1]\n\
+                      Sled Drag / ...Keg Load[2:1]\n\
+                      # Build\n## Heavy\n\
+                      Log Press | Yoke Walk / progress: custom() {~ two ~}\n\
+                      Keg Load / progress: custom() { ...Log Press }\n\
+                      # Peak\n## Heavy\n\
+                      Log Press / progress: custom() {~ three ~}\n\
+                      Sled Drag / progress: custom() { ...Log Press }\n";
+        assert_eq!(errors_except_unknown_names(source), []);
+        let (two, three) = ("custom() {~ two ~}", "custom() {~ three ~}");
+        assert_eq!(
+            progress(source),
+            [
+                vec![vec![three, three, three]],
+                vec![vec![two, three]],
+                vec![vec![three, three]]
+            ]
+        );
+    }
+
+    #[test]
+    fn a_copied_progression_its_exercise_does_not_use_keeps_the_script_its_line_names() {
+        let source = "# Base\n## Heavy\n\
+                      Keg Load / progress: lp(5lb)\n\
+                      # Build\n## Heavy\n\
+                      Log Press / progress: custom() {~ a ~}\n\
+                      Keg Load / progress: custom() { ...Log Press }\n\
+                      # Peak\n## Heavy\n\
+                      Sled Drag / ...Keg Load[2:1]\n";
+        let written = "progress: custom() { ...Log Press }";
+        assert_eq!(
+            errors_except_unknown_names(source),
+            [error_in_week(7, 11, 2, written, OneProgressionPerExercise)]
+        );
+        let script = "custom() {~ a ~}";
+        assert_eq!(
+            progress(source),
+            [
+                vec![vec!["lp(5lb)"]],
+                vec![vec![script, "lp(5lb)"]],
+                vec![vec![script]]
+            ]
+        );
+    }
+
+    #[test]
+    fn a_script_that_reuses_its_own_copy_is_the_same_error_in_either_order() {
+        for key in ["progress", "update"] {
+            let keg = format!("Keg Load / {key}: custom() {{ ...Sled Drag }}\n");
+            let sled = "Sled Drag / ...Keg Load\n";
+            let column = "Keg Load / : custom() { ".len() + key.len();
+            for (line, source) in [
+                (3, format!("# Base\n## Heavy\n{keg}{sled}")),
+                (4, format!("# Base\n## Heavy\n{sled}{keg}")),
+            ] {
+                assert_eq!(
+                    errors_except_unknown_names(&source),
+                    [error_in_week(
+                        line,
+                        column,
+                        1,
+                        "...Sled Drag",
+                        TargetWithScript
+                    )],
+                    "{source}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_copied_script_that_fails_is_one_error_in_the_first_week_its_own_line_fails() {
+        let source = "# Base\n## Heavy\n\
+                      Sled Drag / ...Keg Load[3:1]\n\
+                      Log Press / update: custom() {~ u ~}\n\
+                      Keg Load [1-3] / update: custom() { ...Log Press }\n\
+                      # Build\n## Heavy\n# Peak\n## Heavy\n";
+        assert_eq!(
+            errors_except_unknown_names(source),
+            [error_in_week(5, 36, 2, "...Log Press", ReuseTarget)]
+        );
+        let kept = "custom() { ...Log Press }";
+        let own = "custom() {~ u ~}";
+        assert_eq!(
+            updates(source),
+            [
+                vec![vec![kept, own, own]],
+                vec![vec![kept]],
+                vec![vec![kept]]
+            ]
+        );
+    }
+
+    #[test]
+    fn a_progression_script_found_on_several_days_must_be_of_one_exercise() {
+        let source = |heavy: &str, light: &str| {
+            format!(
+                "# Base\n## Heavy\n{heavy}\n## Light\n{light}\n## Spare\n\
+                 Keg Load / progress: custom() {{ ...Log Press }}\n"
+            )
+        };
+        let script = "Log Press / progress: custom() {~ own ~}";
+        for variants in [
+            "Log Press | Yoke Walk / progress: lp(5lb)",
+            "Log Press | Yoke Walk / progress: custom() {~ other ~}",
+        ] {
+            for source in [source(variants, script), source(script, variants)] {
+                assert_eq!(
+                    errors_except_unknown_names(&source),
+                    [error_in_week(7, 32, 1, "...Log Press", TargetOnOneDay)],
+                    "{source}"
+                );
+                assert_eq!(progress(&source)[0][2], ["custom() { ...Log Press }"]);
+            }
+        }
+        let both = "Log Press | Yoke Walk / progress: custom() {~ both ~}";
+        let source = source(both, "log press | yoke walk");
+        assert_eq!(errors_except_unknown_names(&source), []);
+        assert_eq!(progress(&source)[0][2], ["custom() {~ both ~}"]);
+    }
+}

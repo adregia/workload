@@ -420,6 +420,10 @@ pub struct CustomCall {
 }
 
 impl CustomCall {
+    pub(crate) fn new(variables: Vec<StateVariable>, script: Option<CustomScript>) -> Self {
+        Self { variables, script }
+    }
+
     /// The state variables, in order.
     pub fn variables(&self) -> &[StateVariable] {
         &self.variables
