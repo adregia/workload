@@ -228,6 +228,7 @@ fn structure_error(span: Span, found: String, expected: ProgramExpected) -> Diag
         column: 0,
         found,
         expected: expected.into(),
+        week: None,
     }
 }
 
@@ -1064,6 +1065,7 @@ mod tests {
             column: 0,
             found: found.to_owned(),
             expected: ProgramExpected::DayLine.into(),
+            week: None,
         }
     }
 
@@ -1141,6 +1143,7 @@ Walk";
             column: 0,
             found: found.to_owned(),
             expected: ProgramExpected::WeekLine.into(),
+            week: None,
         }
     }
 

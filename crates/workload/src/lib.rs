@@ -28,7 +28,10 @@ pub use property::{
     PropertyExpected, PropertyValue, StateValue, StateVariable, SumProgression, SupersetGroup,
     Tags,
 };
-pub use resolve::{Exercise, ExerciseList, ExerciseOrigin, ResolveExpected, Resolved, resolve};
+pub use resolve::{
+    Exercise, ExerciseList, ExerciseOrigin, ResolveExpected, Resolved, ResolvedDay,
+    ResolvedExercise, ResolvedWeek, resolve,
+};
 pub use reuse::{Reuse, ReuseExpected};
 pub use scan::NumberExpected;
 pub use sets::{

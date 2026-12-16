@@ -25,6 +25,10 @@ pub struct Diagnostic {
     pub found: String,
     /// What was expected instead.
     pub expected: Expected,
+    /// The week the problem is in, counted from 1 among the weeks with a
+    /// week line, or `None` when the problem is not about one week, as
+    /// with every parse error, structure error, and unknown exercise name.
+    pub week: Option<usize>,
 }
 
 impl fmt::Display for Diagnostic {
@@ -34,9 +38,12 @@ impl fmt::Display for Diagnostic {
         } else {
             format!("`{}`", self.found)
         };
+        let week = self
+            .week
+            .map_or(String::new(), |week| format!(", in week {week}"));
         write!(
             f,
-            "line {}, column {}: expected {}, found {found}",
+            "line {}, column {}{week}: expected {}, found {found}",
             self.line, self.column, self.expected
         )
     }
@@ -72,6 +79,7 @@ impl<'a> Locator<'a> {
             column,
             found: self.source[start..end].to_owned(),
             expected,
+            week: None,
         }
     }
 
@@ -231,6 +239,21 @@ mod tests {
     }
 
     #[test]
+    fn display_names_the_week_of_a_problem_in_one_week() {
+        let diagnostic = Diagnostic {
+            line: 5,
+            column: 8,
+            found: "...Sled Drag".to_owned(),
+            expected: Expected::Resolve(ResolveExpected::ReuseTarget),
+            week: Some(3),
+        };
+        assert_eq!(
+            diagnostic.to_string(),
+            "line 5, column 8, in week 3: expected an exercise line that the reuse names, found `...Sled Drag`"
+        );
+    }
+
+    #[test]
     fn display_names_the_end_of_the_line_when_nothing_was_found() {
         let diagnostic =
             Locator::new("Row |").diagnostic(5, 5, Expected::Header(HeaderExpected::ExerciseName));
@@ -314,6 +337,12 @@ mod tests {
             Expected::Program(ProgramExpected::DayLine),
             Expected::Program(ProgramExpected::WeekLine),
             Expected::Resolve(ResolveExpected::KnownExercise),
+            Expected::Resolve(ResolveExpected::ExerciseOncePerDay),
+            Expected::Resolve(ResolveExpected::ReuseTarget),
+            Expected::Resolve(ResolveExpected::TargetOnOneDay),
+            Expected::Resolve(ResolveExpected::TargetWithoutReuse),
+            Expected::Resolve(ResolveExpected::TargetWithoutVariants),
+            Expected::Resolve(ResolveExpected::OneReusePerLine),
         ];
         let mut messages: Vec<_> = all.iter().map(Expected::to_string).collect();
         messages.sort();

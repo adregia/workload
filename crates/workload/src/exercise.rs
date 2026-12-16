@@ -357,6 +357,7 @@ pub(crate) mod tests {
             column,
             found,
             expected,
+            ..
         } = &parse.errors[0];
         (*line, *column, found.clone(), *expected)
     }
@@ -557,6 +558,7 @@ pub(crate) mod tests {
             column,
             found: "{~".to_owned(),
             expected: Expected::Line(LineExpected::ScriptBlockClose),
+            week: None,
         };
         assert_eq!(parse("Drag ( / 2x9 {~ x").errors, [unclosed(13)]);
         assert_eq!(parse("Drag / 3x8 (top {~ x").errors, [unclosed(16)]);

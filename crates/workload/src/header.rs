@@ -228,6 +228,8 @@ fn variant(text: &str, start: usize, end: usize) -> Result<Variant, SyntaxError>
     })
 }
 
+pub(crate) const NOT_IN_NAME: [char; 11] = ['/', '{', '}', '(', ')', '#', '[', ']', '|', '!', ':'];
+
 pub(crate) fn name(
     text: &str,
     start: usize,
@@ -236,7 +238,7 @@ pub(crate) fn name(
     invalid: impl Into<Expected>,
 ) -> Result<String, SyntaxError> {
     let raw = &text[start..end];
-    if let Some(at) = raw.find(['/', '{', '}', '(', ')', '#', '[', ']', '|', '!', ':']) {
+    if let Some(at) = raw.find(NOT_IN_NAME) {
         return Err(SyntaxError::at(text, start + at, invalid));
     }
     let name = raw.trim();
