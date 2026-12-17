@@ -70,7 +70,7 @@
 //!   line's span leaves out its final line ending. (Our own choice for
 //!   these two.)
 
-mod json;
+pub(crate) mod json;
 
 pub use json::JsonError;
 

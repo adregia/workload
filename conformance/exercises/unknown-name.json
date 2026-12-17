@@ -1,0 +1,50 @@
+{
+  "rules": ["exercises.unknown-name"],
+  "note": "`Bulgarian Bag Spin` stands for a custom exercise: the resolver gets the user's custom exercises with the built-in ones and does not tell them apart. Checking every variant and the column of the error are Workload's own choices. That a template line with `used: none` is not checked is from the documentation, and a template is left out of its day.",
+  "diagnostics": [],
+  "exercises": ["Zercher Carry", "Reverse Hyper", "Bulgarian Bag Spin"],
+  "resolution": [
+    {
+      "line": 5,
+      "column": 16,
+      "found": "Glute Ham Bridge",
+      "expected": "resolve.known-exercise",
+      "week": null
+    }
+  ],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["zercher carry"]
+                }
+              },
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["bulgarian bag spin"]
+                }
+              },
+              {
+                "exercise": {
+                  "label": null,
+                  "names": [
+                    "reverse hyper",
+                    "glute ham bridge"
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

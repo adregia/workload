@@ -201,12 +201,32 @@ fn a_malformed_expectation_is_reported() {
         (
             "unknown-key",
             r#"{"rules": ["lines.blank"], "diagnostics": [], "three": {}}"#,
-            "unknown key `three`; a case has `rules`, `diagnostics`, an optional `tree`, an optional `structure`, an optional `model` and an optional `note`",
+            "unknown key `three`; a case has `rules` and `diagnostics`, and may have `tree`, `structure`, `model`, `exercises`, `resolution`, `resolved`, and `note`",
         ),
         (
-            "resolved",
+            "resolved-without-exercises",
             r#"{"rules": ["lines.blank"], "diagnostics": [], "resolved": {}}"#,
-            "`resolved` is not supported yet",
+            "`resolved` needs `exercises`, the exercise list that the resolver gets",
+        ),
+        (
+            "resolution-without-exercises",
+            r#"{"rules": ["lines.blank"], "diagnostics": [], "resolution": []}"#,
+            "`resolution` needs `exercises`, the exercise list that the resolver gets",
+        ),
+        (
+            "exercises-without-resolution",
+            r#"{"rules": ["lines.blank"], "diagnostics": [], "exercises": []}"#,
+            "missing the key `resolution`, which a case with `exercises` needs",
+        ),
+        (
+            "exercises-not-an-array",
+            r#"{"rules": ["lines.blank"], "diagnostics": [], "exercises": "Plank", "resolution": []}"#,
+            "exercises: expected an array of exercise names, found \"Plank\"",
+        ),
+        (
+            "exercises-not-names",
+            r#"{"rules": ["lines.blank"], "diagnostics": [], "exercises": ["Plank", 2], "resolution": []}"#,
+            "exercises: expected an array of exercise names, found [\"Plank\",2]",
         ),
         (
             "note-not-a-string",
@@ -327,9 +347,41 @@ fn a_structure_expectation_is_matched_against_the_structure_errors_of_the_progra
         "structure": [{"line": 2, "expected": "program.day-line"}]
     }"#;
     let expected = [
-        "conformance/lines/case.json: structure: expected length 1, actual length 2\n  expected: [{\"line\":2,\"expected\":\"program.day-line\"}]\n  actual:   [{\"line\":1,\"column\":0,\"found\":\"Plank\",\"expected\":\"program.day-line\"},{\"line\":3,\"column\":0,\"found\":\"  Hollow Hold\",\"expected\":\"program.day-line\"}]",
+        "conformance/lines/case.json: structure: expected length 1, actual length 2\n  expected: [{\"line\":2,\"expected\":\"program.day-line\"}]\n  actual:   [{\"line\":1,\"column\":0,\"found\":\"Plank\",\"expected\":\"program.day-line\",\"week\":null},{\"line\":3,\"column\":0,\"found\":\"  Hollow Hold\",\"expected\":\"program.day-line\",\"week\":null}]",
     ];
     assert_eq!(case_failures("structure-differs", input, differs), expected);
+}
+
+#[test]
+fn a_resolution_and_a_resolved_expectation_are_matched_against_the_resolver_given_the_exercises() {
+    let input = "# Base\n## Mon\nplank / 3x30\nHollow Hold / ...Plank[2]\nBird Dog\n";
+    let passes = r#"{
+        "rules": ["lines.blank"],
+        "diagnostics": [],
+        "exercises": ["Plank", "Hollow Hold"],
+        "resolution": [
+            {"line": 4, "column": 14, "found": "...Plank[2]", "expected": "resolve.day-in-week", "week": 1},
+            {"line": 5, "column": 0, "found": "Bird Dog", "expected": "resolve.known-exercise", "week": null}
+        ],
+        "resolved": {"weeks": [{"week": 1, "days": [{"day": 1, "exercises": [
+            {"exercise": {"label": null, "names": ["plank"]}, "setVariations": [{"sets": [{}, {}, {}]}]},
+            {"setVariations": []},
+            {"variants": [{"name": "Bird Dog", "current": true}]}
+        ]}]}], "progressions": []}
+    }"#;
+    assert_eq!(case_failures("resolved-passes", input, passes), [""; 0]);
+    let differs = r#"{
+        "rules": ["lines.blank"],
+        "diagnostics": [],
+        "exercises": ["Plank", "Hollow Hold", "Bird Dog"],
+        "resolution": [{"week": null}],
+        "resolved": {"weeks": [{"name": "Peak"}]}
+    }"#;
+    let expected = [
+        "conformance/lines/case.json: resolution[0].week: values differ\n  expected: null\n  actual:   1",
+        "conformance/lines/case.json: resolved.weeks[0].name: values differ\n  expected: \"Peak\"\n  actual:   \"Base\"",
+    ];
+    assert_eq!(case_failures("resolved-differs", input, differs), expected);
 }
 
 #[test]

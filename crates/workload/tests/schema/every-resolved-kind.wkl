@@ -1,0 +1,15 @@
+// Two weeks, written to reach every kind of the resolved schema.
+# Week A
+// Heavier week.
+## Pull
+// Brace before each set.
+top: Trap Bar Lift | !Snatch Grip Lift, hex bar [1-2] / !3x5+ 140kg @8+ (top) 120s / 2x8-10 70% ?+ / warmup: 1x5 40%, 1x3 60% 60s / progress: lp(5kg, 2, 0, 10%, 3, 0) / superset: hinge
+Kettlebell Swing / 3x20 32kg auto / 45s+|? / warmup: none / progress: dp(4kg, 15, 25) / superset: hinge
+Hip Airplane / 2x1 30s|30s / progress: sum(40, 2lb) / update: custom(round: 1) {~ state.round += 1 ~}
+Copenhagen Plank / 3x1 20s+|? / progress: custom(hold+: 20) {~ state.hold += 5 ~} / update: custom() { ...Hip Airplane }
+## Push
+Landmine Press / 4x6 / progress: custom() { ...Ghost Press }
+# Week B
+## Pull
+Kettlebell Swing / 5x10 24kg
+## Push

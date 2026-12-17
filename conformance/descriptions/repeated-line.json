@@ -1,0 +1,43 @@
+{
+  "rules": ["descriptions.repeated-line"],
+  "diagnostics": [],
+  "exercises": ["Cossack Lunge"],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              { "description": "Pause at the bottom." }
+            ]
+          }
+        ]
+      },
+      {
+        "week": 2,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              { "description": "Pause at the bottom." }
+            ]
+          }
+        ]
+      },
+      {
+        "week": 3,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              { "description": "Pause at the bottom." }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

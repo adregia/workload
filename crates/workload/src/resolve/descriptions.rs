@@ -43,7 +43,7 @@ use std::collections::HashMap;
 
 use super::repeats::Grid;
 use super::reuse::{Lookup, Targets};
-use super::{ResolveExpected, error_at, widen};
+use super::{ResolveExpected, current, error_at, widen};
 use crate::diagnostic::Diagnostic;
 use crate::model::{Description, Entry};
 use crate::{DescriptionContent, DescriptionReuse};
@@ -121,8 +121,7 @@ pub(super) fn descriptions<'p>(
 
 fn own(entry: &Entry, line_index: usize) -> Option<Unresolved<'_>> {
     let descriptions = entry.descriptions();
-    let current = descriptions.iter().find(|d| d.is_current());
-    let description = current.or(descriptions.first())?;
+    let description = &descriptions[current(descriptions, Description::is_current)?];
     Some(match description.content() {
         DescriptionContent::Text(text) => Unresolved::Text(text),
         DescriptionContent::Reuse(reuse) => Unresolved::Reuse {

@@ -39,6 +39,15 @@
 //!   or week line above it: that line has its own error. When the header
 //!   has a syntax error, its names are its pieces between `,`, `\`, and the
 //!   characters a name cannot hold. (Our own choice.)
+//! - Otherwise, finding no line is an error that says which part of the
+//!   reuse is wrong. A `[week:day]` whose week the program does not have
+//!   asks for a week that it has. A day that its week does not have, with
+//!   `[day]` in the week of the copy, asks for a day that the week has.
+//!   Anything else asks for a line that the reuse names. Weeks and days
+//!   are counted as the resolved program counts them, so week 0 and day 0
+//!   do not exist. (Our own choice.)
+//!   **(pending)** Whether upstream reports a week or a day that does not
+//!   exist apart from a line that is not found.
 //! - A second reuse on a line is an error at its `...`, naming the week
 //!   the line is written in, and so is every later one. The first is used.
 //!   (Our own choice.)
@@ -92,7 +101,7 @@ pub(super) fn resolve(
     for line in &grid.lines {
         for (section, _) in reuses(line.entry).skip(1) {
             let expected = ResolveExpected::OneReusePerLine;
-            errors.push(section_error(section, expected, line.week_index));
+            errors.push(section_error(section, expected, Some(line.week_index)));
         }
     }
     let mut reported = vec![false; grid.lines.len()];
@@ -108,7 +117,7 @@ pub(super) fn resolve(
             Some((_, Lookup::Found(target_index))) => Some(target_index),
             Some((section, Lookup::Failed(expected))) if !reported[instance.line_index] => {
                 reported[instance.line_index] = true;
-                errors.push(section_error(section, expected, instance.week_index));
+                errors.push(section_error(section, expected, Some(instance.week_index)));
                 None
             }
             _ => None,
@@ -270,7 +279,7 @@ impl<'p> Targets<'p> {
         let mut found = days.filter_map(|day| day.other_than(from.line_index, &grid.instances));
         let first = found.next();
         let is_only = found.next().is_none();
-        self.lookup(reuse, first, is_only)
+        self.lookup(grid, from, reuse, first, is_only)
     }
 
     pub(super) fn one_exercise(
@@ -292,7 +301,7 @@ impl<'p> Targets<'p> {
         let is_only = is_one_run(before)
             && is_one_run(after)
             && found.all(|other| first.is_some_and(|f| grid.identity(f) == grid.identity(other)));
-        self.lookup(reuse, first, is_only)
+        self.lookup(grid, from, reuse, first, is_only)
     }
 
     fn days<'a>(&'a self, from: &Instance, reuse: &'a Reuse) -> &'a [DayMatches] {
@@ -319,15 +328,36 @@ impl<'p> Targets<'p> {
         }
     }
 
-    fn lookup(&self, reuse: &Reuse, first: Option<usize>, is_only: bool) -> Lookup<usize> {
+    fn lookup(
+        &self,
+        grid: &Grid<'_>,
+        from: &Instance,
+        reuse: &Reuse,
+        first: Option<usize>,
+        is_only: bool,
+    ) -> Lookup<usize> {
         match first {
             Some(first) if is_only => Lookup::Found(first),
             Some(_) => Lookup::Failed(ResolveExpected::TargetOnOneDay),
             None if self.unplaced_names.contains(&fold(reuse.name())) => {
                 Lookup::ExplainedByUnplacedLine
             }
-            None => Lookup::Failed(ResolveExpected::ReuseTarget),
+            None => Lookup::Failed(missing_part(grid, from, reuse)),
         }
+    }
+}
+
+fn missing_part(grid: &Grid<'_>, from: &Instance, reuse: &Reuse) -> ResolveExpected {
+    let week_index = reuse.week().map_or(Some(from.week_index), index_of);
+    let Some(week) = week_index.and_then(|at| grid.weeks.get(at)) else {
+        return ResolveExpected::WeekInProgram;
+    };
+    let day_index = reuse.day().map(index_of);
+    match day_index {
+        Some(day_index) if day_index.is_none_or(|at| at >= week.days.len()) => {
+            ResolveExpected::DayInWeek
+        }
+        _ => ResolveExpected::ReuseTarget,
     }
 }
 
@@ -415,7 +445,8 @@ pub(super) fn reuses(entry: &Entry) -> impl Iterator<Item = (&Section, &Reuse)> 
 #[cfg(test)]
 mod tests {
     use crate::ResolveExpected::{
-        OneReusePerLine, ReuseTarget, TargetOnOneDay, TargetWithoutReuse, TargetWithoutVariants,
+        DayInWeek, OneReusePerLine, ReuseTarget, TargetOnOneDay, TargetWithoutReuse,
+        TargetWithoutVariants, WeekInProgram,
     };
     use crate::resolve::tests::{
         error_in_week, errors_except_unknown_names, placed, reused, set_lists,
@@ -572,22 +603,68 @@ mod tests {
 
     #[test]
     fn finding_no_line_is_an_error_at_the_ellipsis_once_for_the_first_week_where_it_fails() {
-        let source = "# Base\n## Heavy\nKeg Load / 3x5\n# Build\n## Heavy\n\tLog Press [1, 1-2] / 2x2 /  ...Keg Load[2] \\\n  / 60s\n";
+        let source = "# Base\n## Heavy\nKeg Load / 3x5\n## Light\n# Build\n## Heavy\n## Light\n\tLog Press [1, 1-2] / 2x2 /  ...Keg Load[2] \\\n  / 60s\n";
         assert_eq!(
             errors_except_unknown_names(source),
-            [error_in_week(6, 29, 1, "...Keg Load[2]", ReuseTarget)]
+            [error_in_week(8, 29, 1, "...Keg Load[2]", ReuseTarget)]
         );
         assert_eq!(
             set_lists(source),
-            [vec![vec!["2x2 60s", "3x5"]], vec![vec!["2x2 60s"]]]
-        );
-        assert_eq!(reused(source), [vec![vec![None, None]], vec![vec![None]]]);
-        let no_such_week_or_day = "# Base\n## Heavy\nKeg Load / 3x5\nLog Press / ...Keg Load[0:1]\nYoke Walk / ...Keg Load[0]\n";
-        assert_eq!(
-            errors_except_unknown_names(no_such_week_or_day),
             [
-                error_in_week(4, 12, 1, "...Keg Load[0:1]", ReuseTarget),
-                error_in_week(5, 12, 1, "...Keg Load[0]", ReuseTarget),
+                vec![vec!["3x5"], vec!["2x2 60s"]],
+                vec![vec![], vec!["2x2 60s"]]
+            ]
+        );
+        assert_eq!(
+            reused(source),
+            [vec![vec![None], vec![None]], vec![vec![], vec![None]]]
+        );
+    }
+
+    #[test]
+    fn a_week_or_day_that_does_not_exist_is_named_in_place_of_the_missing_line() {
+        let source = "Stone Lap / 1x1\n# Base\n## Heavy\nKeg Load / 3x5\n## Light\n\
+                      Log Press / ...Keg Load[0:1]\n\
+                      Yoke Walk / ...Keg Load[3:1]\n\
+                      Sled Drag / ...Keg Load[1:3]\n\
+                      Tyre Flip / ...Keg Load[0]\n\
+                      Atlas Stone / ...Keg Load[3]\n\
+                      Farmer Hold / ...Keg Load[1:2]\n\
+                      Rope Pull / ...Stone Lap[9:9]\n";
+        assert_eq!(
+            errors_except_unknown_names(source),
+            [
+                error_in_week(6, 12, 1, "...Keg Load[0:1]", WeekInProgram),
+                error_in_week(7, 12, 1, "...Keg Load[3:1]", WeekInProgram),
+                error_in_week(8, 12, 1, "...Keg Load[1:3]", DayInWeek),
+                error_in_week(9, 12, 1, "...Keg Load[0]", DayInWeek),
+                error_in_week(10, 14, 1, "...Keg Load[3]", DayInWeek),
+                error_in_week(11, 14, 1, "...Keg Load[1:2]", ReuseTarget),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_day_is_looked_for_in_the_week_of_each_copy() {
+        let source = "# Base\n## Heavy\nLog Press [1-2] / ...Keg Load[2]\n## Light\nKeg Load / 3x5\n# Build\n## Heavy\n";
+        assert_eq!(
+            errors_except_unknown_names(source),
+            [error_in_week(3, 18, 2, "...Keg Load[2]", DayInWeek)]
+        );
+        assert_eq!(
+            set_lists(source),
+            [vec![vec!["3x5"], vec!["3x5"]], vec![vec![""]]]
+        );
+    }
+
+    #[test]
+    fn a_reused_description_or_script_names_a_week_or_day_that_does_not_exist_too() {
+        let source = "# Base\n## Heavy\n// ...Keg Load[5:1]\nYoke Walk / update: custom() { ...Keg Load[1:4] }\nKeg Load / update: custom() {~ x ~}\n";
+        assert_eq!(
+            errors_except_unknown_names(source),
+            [
+                error_in_week(3, 3, 1, "...Keg Load[5:1]", WeekInProgram),
+                error_in_week(4, 31, 1, "...Keg Load[1:4]", DayInWeek),
             ]
         );
     }

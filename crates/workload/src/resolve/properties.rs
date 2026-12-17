@@ -76,7 +76,7 @@ pub(super) fn of_lines<'p>(grid: &Grid<'p>, errors: &mut Vec<Diagnostic>) -> Vec
             };
             if !first {
                 let expected = ResolveExpected::OnePropertyPerLine;
-                errors.push(section_error(section, expected, placed.week_index));
+                errors.push(section_error(section, expected, Some(placed.week_index)));
             }
         }
         lines.push(properties);

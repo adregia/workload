@@ -1,0 +1,72 @@
+{
+  "rules": ["reuse.after-repeats"],
+  "note": "A line repeated from an earlier week comes before the lines written in the week, which is Workload's own choice.",
+  "diagnostics": [],
+  "exercises": ["Jefferson Curl", "Tibialis Raise"],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["jefferson curl"]
+                }
+              },
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["tibialis raise"]
+                },
+                "setVariations": [
+                  {
+                    "sets": [
+                      { "set": 1, "reps": { "min": 10 } },
+                      { "set": 2, "reps": { "min": 10 } },
+                      { "set": 3, "reps": { "min": 10 } }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "week": 2,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["tibialis raise"]
+                },
+                "setVariations": [
+                  {
+                    "sets": [
+                      { "set": 1, "reps": { "min": 6 } },
+                      { "set": 2, "reps": { "min": 6 } }
+                    ]
+                  }
+                ]
+              },
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["jefferson curl"]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

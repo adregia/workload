@@ -1,10 +1,12 @@
 //! Resolves a program; checks its exercise names against the exercises its
-//! caller knows, places each exercise line in every week it repeats in,
-//! resolves reuse between lines, and gives each exercise its progression,
-//! update script, warmup, description, and superset. The rules for placing
-//! lines are in `repeats`, for reuse and section-wide values in `reuse`,
-//! for the properties a line has and copies in `properties`, and for
-//! inheritance in `progressions`, `warmups`, and `descriptions`.
+//! caller knows and the values written in it, places each exercise line in
+//! every week it repeats in, resolves reuse between lines, and gives each
+//! exercise its progression, update script, warmup, description, superset,
+//! and concrete sets. The rules for checking written values are in
+//! `validate`, for placing lines in `repeats`, for reuse and section-wide
+//! values in `reuse`, for the properties a line has and copies in
+//! `properties`, for inheritance in `progressions`, `warmups`, and
+//! `descriptions`, for listing sets in `sets`, and for the JSON in `json`.
 //!
 //! # Rules
 //!
@@ -63,11 +65,16 @@
 //!   choice.)
 
 mod descriptions;
+mod json;
 mod progressions;
 mod properties;
 mod repeats;
 mod reuse;
+mod sets;
+mod validate;
 mod warmups;
+
+pub use sets::{ResolvedSet, SetTimer, SetVariation};
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -77,7 +84,7 @@ use std::sync::Arc;
 use crate::diagnostic::Diagnostic;
 use crate::model::{Day, Entry, Heading, Location, Program, Section, Week};
 use crate::scan::{is_whitespace_or_continuation, utf16_len};
-use crate::{CustomCall, Progress, PropertyValue, SectionKind, SetList};
+use crate::{CustomCall, Header, Progress, PropertyValue, SectionKind, SetList};
 
 /// What the resolver expected where it found a problem.
 #[non_exhaustive]
@@ -89,6 +96,10 @@ pub enum ResolveExpected {
     ExerciseOncePerDay,
     /// An exercise line that the reuse names.
     ReuseTarget,
+    /// A week number in a reuse that the program has.
+    WeekInProgram,
+    /// A day number in a reuse that its week has.
+    DayInWeek,
     /// The line to reuse on one day of the week, or a bracket that gives
     /// the day.
     TargetOnOneDay,
@@ -107,6 +118,14 @@ pub enum ResolveExpected {
     TargetWithScript,
     /// A line whose description to reuse does not reuse another.
     DescriptionWithoutReuse,
+    /// An RPE from 0 to 10.
+    RpeInRange,
+    /// A set label of at most 8 characters.
+    ShorterSetLabel,
+    /// Attempts needed of 1 or more.
+    AttemptsNeeded,
+    /// At most 1000 sets in one set list or warmup.
+    FewerSets,
 }
 
 impl fmt::Display for ResolveExpected {
@@ -115,6 +134,8 @@ impl fmt::Display for ResolveExpected {
             Self::KnownExercise => "an exercise from the exercise list",
             Self::ExerciseOncePerDay => "an exercise that is not already on this day",
             Self::ReuseTarget => "an exercise line that the reuse names",
+            Self::WeekInProgram => "a week that the program has",
+            Self::DayInWeek => "a day that the week has",
             Self::TargetOnOneDay => {
                 "the line to reuse on one day of the week, or its day as `[day]` or `[week:day]`"
             }
@@ -131,6 +152,10 @@ impl fmt::Display for ResolveExpected {
             Self::DescriptionWithoutReuse => {
                 "a line to reuse whose description does not reuse another"
             }
+            Self::RpeInRange => "an RPE from 0 to 10",
+            Self::ShorterSetLabel => "a set label of at most 8 characters",
+            Self::AttemptsNeeded => "1 or more attempts needed",
+            Self::FewerSets => "at most 1000 sets in one set list or warmup",
         })
     }
 }
@@ -301,11 +326,25 @@ pub enum Warmup<'p> {
     Sets(&'p SetList),
 }
 
+impl<'p> Warmup<'p> {
+    /// The warmup sets, in order: none for the default warmup and for
+    /// `warmup: none`. A list of more than 1000 sets, which is an error,
+    /// gives its first 1000.
+    pub fn sets(self) -> impl Iterator<Item = ResolvedSet<'p>> {
+        let list = match self {
+            Self::Sets(list) => Some(list),
+            Self::Default | Self::None => None,
+        };
+        list.into_iter().flat_map(sets::sets_of)
+    }
+}
+
 /// An exercise of a resolved day: a line written on that day, or repeated
 /// there from another week.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedExercise<'p> {
     entry: &'p Entry,
+    header: &'p Header,
     reused: Option<&'p Entry>,
     set_lists: Arc<[SetList]>,
     progress: Option<Cow<'p, Progress>>,
@@ -330,6 +369,12 @@ impl<'p> ResolvedExercise<'p> {
     /// own, or the reused line's when it has none of its own.
     pub fn set_lists(&self) -> &[SetList] {
         &self.set_lists
+    }
+
+    /// The set lists as set variations, which list their concrete sets.
+    /// The module documentation of the sets gives the rules.
+    pub fn set_variations(&self) -> Vec<SetVariation<'_>> {
+        sets::variations(&self.set_lists)
     }
 
     /// The progression of the exercise across the program, with a reused
@@ -368,6 +413,7 @@ impl<'p> ResolvedExercise<'p> {
 /// explains the rules.
 pub fn resolve<'p>(program: &'p Program, exercises: &ExerciseList) -> Resolved<'p> {
     let mut errors = unknown_names(program, exercises);
+    validate::written_values(program, &mut errors);
     let grid = repeats::place(program, &mut errors);
     let targets = reuse::Targets::new(program, &grid);
     let reused = reuse::resolve(&grid, &targets, &mut errors);
@@ -386,6 +432,7 @@ pub fn resolve<'p>(program: &'p Program, exercises: &ExerciseList) -> Resolved<'
             .map(|at| grid.instances[at].line_index);
         resolved.push((!line.is_template).then(|| ResolvedExercise {
             entry: line.entry,
+            header: line.header,
             reused: target.map(|target| grid.lines[target].entry),
             set_lists: reused.set_lists,
             progress,
@@ -436,6 +483,11 @@ fn unknown_names(program: &Program, exercises: &ExerciseList) -> Vec<Diagnostic>
     errors
 }
 
+fn current<T>(items: &[T], is_marked: impl FnMut(&T) -> bool) -> Option<usize> {
+    let marked = items.iter().position(is_marked);
+    marked.or_else(|| (!items.is_empty()).then_some(0))
+}
+
 fn fold(name: &str) -> String {
     name.to_lowercase()
 }
@@ -477,13 +529,17 @@ fn error_at(
     }
 }
 
-fn section_error(section: &Section, expected: ResolveExpected, week_index: usize) -> Diagnostic {
+fn section_error(
+    section: &Section,
+    expected: ResolveExpected,
+    week_index: Option<usize>,
+) -> Diagnostic {
     let text = section.text();
     let found = text.trim_start_matches(is_whitespace_or_continuation);
     let before = &text[..text.len() - found.len()];
     let start = section.span().start();
     let found = first_line(found);
-    error_at(start, utf16_len(before), found, expected, Some(week_index))
+    error_at(start, utf16_len(before), found, expected, week_index)
 }
 
 fn first_line(text: &str) -> &str {
@@ -581,6 +637,15 @@ pub(crate) mod tests {
             )
         });
         errors.collect()
+    }
+
+    pub(crate) fn error_as_written(
+        line: usize,
+        column: usize,
+        found: &str,
+        expected: ResolveExpected,
+    ) -> Error {
+        (line, column, None, found.to_owned(), expected.into())
     }
 
     pub(crate) fn error_in_week(
@@ -810,12 +875,12 @@ pub(crate) mod tests {
         let pieces = [
             "# Base\n## Heavy",
             "## Light",
-            "Keg Load [1-3] / 3x5 / 60s / progress: lp(5lb)",
+            "Keg Load [1-3] / 3x5 / 60s / progress: lp(5lb, 0)",
             "Keg Load / ...Log Press / progress: none / superset: b",
             "top: Log Press | Keg Load [2, 0-2] / 2x2 @8 / superset: a",
             "// ...Keg Load\nLog Press [1] / ...top: Log Press / ...Keg Load[2] / warmup: 1x5",
             "  log press, band [3-1] / 1x1 / 90s / ...Keg Load[1:1] / used: none \\\n  / progress: custom() { ...Keg Load }",
-            "Keg Load | / 3x5",
+            "Keg Load | / 3x5 @12 (overlong label)",
             "# Peak",
             "// pull\nLog Press / progress: dp(5lb, 8, 12) / update: custom(a: 1) { ...log press } / superset: a",
         ];
@@ -894,11 +959,18 @@ pub(crate) mod tests {
             .collect();
         assert!(places.is_sorted(), "{source:?}");
         for error in &resolved.errors {
-            let unknown_name = error.expected == ResolveExpected::KnownExercise.into();
+            let as_written = [
+                ResolveExpected::KnownExercise,
+                ResolveExpected::RpeInRange,
+                ResolveExpected::ShorterSetLabel,
+                ResolveExpected::AttemptsNeeded,
+                ResolveExpected::FewerSets,
+            ];
+            let as_written = as_written.map(Expected::from).contains(&error.expected);
             let weeks = 1..=resolved.weeks().len();
             let in_a_week = error.week.is_some_and(|week| weeks.contains(&week));
-            assert_eq!(in_a_week, !unknown_name, "{source:?}");
-            assert_eq!(error.week.is_none(), unknown_name, "{source:?}");
+            assert_eq!(in_a_week, !as_written, "{source:?}");
+            assert_eq!(error.week.is_none(), as_written, "{source:?}");
             let start: usize = (source.split_inclusive('\n'))
                 .take(error.line - 1)
                 .map(str::len)
@@ -1025,6 +1097,31 @@ pub(crate) mod tests {
         let (name, entry) = first_member(&resolved.weeks()[0].days()[0]);
         drop(resolved);
         assert_eq!((name, header(entry)), ("a", "Keg Load".to_owned()));
+    }
+
+    #[test]
+    fn a_value_out_of_range_and_a_missing_part_of_a_reuse_have_their_own_messages() {
+        let source = "# Base\n## Heavy\n\
+                      Keg Load / 3x5 @11 / progress: lp(5lb, 0)\n\
+                      Log Press / 1001x1 / 1x1 (ninechars)\n\
+                      Tyre Toss / ...Keg Load[3:1]\n\
+                      Sled Drag / ...Keg Load[2]\n";
+        let program = Program::from_tree(&parse(source).tree);
+        let names = ["Keg Load", "Log Press", "Tyre Toss", "Sled Drag"];
+        let exercises = ExerciseList::new(names.map(|name| Exercise::new(name, BuiltIn)));
+        let errors = resolve(&program, &exercises).errors;
+        let messages: Vec<_> = errors.iter().map(ToString::to_string).collect();
+        assert_eq!(
+            messages,
+            [
+                "line 3, column 15: expected an RPE from 0 to 10, found `@11`",
+                "line 3, column 39: expected 1 or more attempts needed, found `0`",
+                "line 4, column 12: expected at most 1000 sets in one set list or warmup, found `1001x1`",
+                "line 4, column 25: expected a set label of at most 8 characters, found `(ninechars)`",
+                "line 5, column 12, in week 1: expected a week that the program has, found `...Keg Load[3:1]`",
+                "line 6, column 12, in week 1: expected a day that the week has, found `...Keg Load[2]`",
+            ]
+        );
     }
 
     #[test]

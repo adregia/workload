@@ -1,0 +1,47 @@
+{
+  "rules": ["descriptions.nearest-earlier-week"],
+  "note": "That the day is matched by its number is Workload's own choice.",
+  "diagnostics": [],
+  "exercises": ["Cossack Lunge"],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              { "description": "Pause at the bottom." }
+            ]
+          }
+        ]
+      },
+      {
+        "week": 2,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [{ "description": "Drive up fast." }]
+          }
+        ]
+      },
+      {
+        "week": 3,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              {
+                "description": "Drive up fast.",
+                "span": {
+                  "start": { "line": 11, "column": 0 }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

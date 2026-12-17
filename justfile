@@ -34,7 +34,7 @@ test:
 conformance:
     cargo test -p workload --test conformance --locked
 
-# Check the model's JSON for each conformance input and the schema fixture against `schemas/program.schema.json`.
+# Check the model's and the resolved program's JSON for each conformance input and schema fixture against `schemas/`.
 schema:
     cargo test -p workload --test schema --locked
 

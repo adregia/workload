@@ -1,0 +1,76 @@
+{
+  "rules": ["repeats.range-either-side"],
+  "note": "The order of the lines in a day is Workload's own choice. Each exercise's `span` is where its line is written.",
+  "diagnostics": [],
+  "exercises": ["Turkish Get-Up", "Suitcase Carry"],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["turkish get-up"]
+                },
+                "span": { "start": { "line": 3, "column": 0 } }
+              },
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["suitcase carry"]
+                },
+                "span": { "start": { "line": 8, "column": 0 } }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "week": 2,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["suitcase carry"]
+                },
+                "span": { "start": { "line": 8, "column": 0 } }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "week": 3,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["turkish get-up"]
+                },
+                "span": { "start": { "line": 3, "column": 0 } }
+              },
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["suitcase carry"]
+                },
+                "span": { "start": { "line": 8, "column": 0 } }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

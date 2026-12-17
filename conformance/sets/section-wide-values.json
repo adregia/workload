@@ -1,0 +1,64 @@
+{
+  "rules": ["sets.section-wide-values"],
+  "diagnostics": [],
+  "exercises": ["Zercher Carry"],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              {
+                "setVariations": [
+                  {
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 20 },
+                        "load": {
+                          "amount": "80",
+                          "unit": "kg"
+                        },
+                        "rpe": {
+                          "value": "8",
+                          "logs": false
+                        }
+                      },
+                      {
+                        "set": 2,
+                        "reps": { "min": 20 },
+                        "load": {
+                          "amount": "80",
+                          "unit": "kg"
+                        },
+                        "rpe": {
+                          "value": "8",
+                          "logs": false
+                        }
+                      },
+                      {
+                        "set": 3,
+                        "reps": { "min": 10 },
+                        "load": {
+                          "amount": "80",
+                          "unit": "kg"
+                        },
+                        "rpe": {
+                          "value": "8",
+                          "logs": false
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

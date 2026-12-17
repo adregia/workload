@@ -1,0 +1,38 @@
+{
+  "rules": ["header.name-only"],
+  "diagnostics": [],
+  "exercises": ["Hip Airplane", "Copenhagen Plank"],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["hip airplane"]
+                },
+                "setVariations": [],
+                "warmup": { "kind": "default" }
+              },
+              {
+                "setVariations": [
+                  {
+                    "sets": [
+                      { "set": 1, "reps": { "min": 30 } },
+                      { "set": 2, "reps": { "min": 30 } }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

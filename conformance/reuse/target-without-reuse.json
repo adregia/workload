@@ -1,0 +1,49 @@
+{
+  "rules": ["reuse.target-without-reuse"],
+  "note": "Where the error is reported is Workload's own choice.",
+  "diagnostics": [],
+  "exercises": ["Meadows Pull", "Kroc Pull", "Seal Pull"],
+  "resolution": [
+    {
+      "line": 5,
+      "column": 12,
+      "found": "...Kroc Pull",
+      "expected": "resolve.target-without-reuse",
+      "week": 1
+    }
+  ],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              {},
+              {
+                "setVariations": [
+                  {
+                    "sets": [
+                      { "set": 1, "reps": { "min": 6 } },
+                      { "set": 2, "reps": { "min": 6 } },
+                      { "set": 3, "reps": { "min": 6 } },
+                      { "set": 4, "reps": { "min": 6 } }
+                    ]
+                  }
+                ]
+              },
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["seal pull"]
+                },
+                "setVariations": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
