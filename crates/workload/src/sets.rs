@@ -1,128 +1,133 @@
-//! Parses set lists, warmup set lists and section-wide values.
+//! Parses set lists, warmup set lists, and section-wide values.
 //!
 //! # Rules
 //!
-//! - **(doc)** A set list is one or more set groups separated by `,`. A `!`
-//!   before it marks the current set variation.
-//! - **(observed)** A set group is one count `x` reps, with modifiers before
-//!   or after it in any order. Modifiers are kept in the order written.
-//!   Choosing between a weight and a percentage in one group is left to the
-//!   resolver; **(observed)** upstream uses the weight, in either order.
-//! - **(observed)** A group may hold a second count `x` reps without a `,`,
-//!   as in `3x3 2x4`. Upstream accepts it and shows something unexpected.
-//!   The second one is kept as written, apart from the group's own count and
-//!   reps, and reading it is left to the resolver.
-//!   **(pending)** How upstream reads it.
-//!   **(pending)** A third count `x` reps is an error.
-//! - **(doc)** Reps may be a range `min-max`, and a `+` after the reps
-//!   marks the last set as as-many-as-possible.
-//! - **(observed)** `x` is lowercase only, and whitespace around it is
-//!   ignored. Units are lowercase only. (Our own choice for `lb` and `kg`.)
-//! - **(observed)** Whitespace may come between any two tokens of a set
-//!   group, including around `|`, `+` and `-` and after `@`, or not at all,
-//!   as in `3x8@8`. A number and its unit are one token, so `100 lb` is an
-//!   error.
-//!   **(pending)** Whitespace inside `?+` is accepted like any other.
-//! - **(observed)** Counts, reps and seconds are whole numbers.
-//!   A number above 4294967295 is an error. (Our own choice.)
-//!   **(pending)** What upstream does with very large numbers.
-//! - **(doc)** Modifiers:
-//!   - a weight with `lb` or `kg`, or a percentage of 1RM with `%`, each with
-//!     an optional `+` to ask for the weight used;
-//!     **(observed)** weights and percentages may be decimals;
-//!   - `?+`, to ask for the weight used when none is given;
-//!   - `@` and an RPE, with an optional `+` to log the RPE;
-//!     **(observed)** the RPE may be a decimal;
-//!   - seconds with `s`, which is the rest time;
-//!   - a set timer `seconds|rest`, where `rest` is seconds or `?` to keep the
-//!     default rest, and `+` after the timer's seconds counts up;
-//!     **(pending)** a count-up `+` with no `|` after it, as in `30s+`, is
-//!     an error, and so is a rest with no `s`, as in `30s|60`;
-//!   - `auto`. A longer word that starts with it, such as `automatic`, is
-//!     an error at the start of the word. (Our own choice.)
-//!   - a label in parentheses. Its length is checked when the program is
-//!     validated, not here. It ends at the `)` that matches its `(` by the
-//!     nesting rule of the exercise layer, so it can hold `/`, brackets and
-//!     script blocks. A `(` that is closed by a `}` or not at all is an
-//!     error at the `(`. (Our own choice.)
-//!     **(pending)** An empty label `()` is accepted.
-//! - A line continuation is whitespace. The exercise layer reports every
-//!   misplaced `\`. An error at the end of a continued section is reported
-//!   at its `\`, as the end of that line. (Our own choice.)
-//! - **(doc)** Section-wide values are a rest time, a weight, a percentage
-//!   or an RPE for every set of the line, written as in a set group.
-//!   **(observed)** They override the values in set groups, and a later
-//!   section overrides an earlier one. They are kept in order, and the
-//!   resolver applies them.
-//!   **(pending)** Open question 9: whether `?+` and `auto` may be
-//!   section-wide values. Until then they, set timers and set labels are
-//!   accepted like in a set group, and checked later.
-//!   **(pending)** Whether a `!` or a `,` may come among them. Until then
-//!   each is an error where it is written.
-//!   A number among them needs a unit, so a number with no `lb`, `kg`, `%`
-//!   or `s` is an error after the number. (Our own choice.)
-//! - One section of section-wide values applies to each set group as a
-//!   unit: it removes the group's values of the kinds it holds, then adds
-//!   its own values in order. So `100lb 80%` in one section stays two
-//!   loads, as it would in a set group. (Our own choice.)
-//!   **(pending)** How upstream applies a section that holds two values of
-//!   one kind, and whether a percentage there replaces a weight in a group.
-//! - The kinds are a load, which is a weight, a percentage, or `?+`; an
-//!   RPE; `auto`; a set label; a rest; and a set timer. A set timer
-//!   replaces both the set timers and the rests of the group. A rest added
-//!   to a group with a set timer becomes the timer's rest, and the timer
-//!   keeps its seconds. So of a rest and a set timer in one section, the
-//!   later one gives the rest. (Our own choice.)
-//!   **(pending)** How upstream combines a rest with a set timer.
-//! - **(doc)** A warmup set list is written like a set list, without RPE.
-//!   Its sets may hold a weight, a percentage and a rest time. An `@` in it
-//!   is an error at the `@`. (Our own choice for the error.)
-//!   **(pending)** Whether a warmup set may hold anything else a set group
-//!   may: a rep range, an as-many-as-possible `+`, a `+` after its weight,
-//!   `?+`, a set timer, `auto`, a label, or a second count `x` reps. Until
-//!   then each is accepted.
-//!   **(pending)** Whether a `!` may start it. Until then it is an error at
-//!   the `!`.
-//! - **(doc)** A `%` is a percentage. What it is a percentage of depends on
-//!   where it is written: 1RM in a set group or section-wide values, and
-//!   the weight of the first working set in a warmup. That is left to the
+//! - **(doc)** A set list consists of one or more set groups separated by `,`,
+//!   with an optional leading `!` marking the current set variation.
+//! - **(observed)** A set group specifies a count `x` reps with modifiers
+//!   before or after it in any order; modifiers are preserved in written
+//!   order. Resolving a weight alongside a percentage within one group is left
+//!   to the resolver; **(observed)** upstream picks the weight regardless of
+//!   order.
+//! - **(observed)** A group may contain a second count `x` reps without a
+//!   separating `,` (as in `3x3 2x4`). Upstream accepts this with unexpected
+//!   display behavior. The second pair is retained verbatim alongside the
+//!   group's primary count and reps, leaving its interpretation to the
 //!   resolver.
-//! - Set lists and modifiers print as text that parses back to an equal
-//!   value. (Our own choice.)
+//!   **(pending)** How upstream interprets it.
+//!   **(pending)** A third count `x` reps is rejected as an error.
+//! - **(doc)** Reps may be written as a range (`min-max`), and a trailing `+`
+//!   marks the final set as AMRAP (as many reps as possible).
+//! - **(observed)** `x` is strictly lowercase, and surrounding whitespace is
+//!   ignored. Units are lowercase only. (Our own choice for `lb` and `kg`.)
+//! - **(observed)** Whitespace may appear between any two tokens of a set
+//!   group (including around `|`, `+`, and `-`, and after `@`), or be omitted
+//!   altogether (as in `3x8@8`). A number and its unit form a single token, so
+//!   `100 lb` is rejected as an error.
+//!   **(pending)** Whitespace inside `?+` is accepted like any other.
+//! - **(observed)** Counts, reps, and seconds must be whole numbers. Values
+//!   exceeding 4294967295 (`u32::MAX`) are rejected as errors. (Our own
+//!   choice.)
+//!   **(pending)** What upstream does with very large numbers.
+//! - **(doc)** Supported modifiers:
+//!   - a weight with `lb` or `kg`, or a percentage of 1RM with `%`, each with
+//!     an optional `+` to prompt for the weight used;
+//!     **(observed)** weights and percentages may be decimals;
+//!   - `?+`, to prompt for the weight used when none is specified;
+//!   - `@` followed by an RPE, with an optional `+` to log the RPE reached;
+//!     **(observed)** the RPE may be a decimal;
+//!   - a duration in seconds with `s`, specifying the rest period;
+//!   - a set timer `seconds|rest`, where `rest` is a duration in seconds or
+//!     `?` to retain the default rest, and a `+` after the timer's seconds
+//!     makes it count up;
+//!     **(pending)** a count-up `+` without a following `|` (such as `30s+`)
+//!     is rejected as an error, as is a rest duration lacking `s` (such as
+//!     `30s|60`);
+//!   - `auto`. Longer words starting with `auto` (such as `automatic`) are
+//!     rejected as errors at the start of the word. (Our own choice.)
+//!   - a parenthesized set label. Its length is validated later rather than
+//!     during parsing. It closes at the `)` matching its opening `(` under the
+//!     exercise layer's nesting rule, so it may contain `/`, brackets, and
+//!     script blocks. An opening `(` closed by `}` or left unclosed is
+//!     rejected as an error at the `(`. (Our own choice.)
+//!     **(pending)** An empty label `()` is accepted.
+//! - Line continuations are treated as whitespace; the exercise layer reports
+//!   any misplaced `\`. An error at the end of a continued section is reported
+//!   at its `\` as the end of that line. (Our own choice.)
+//! - **(doc)** Section-wide values specify a rest period, weight, percentage,
+//!   or RPE applying to every set on the line, using the same syntax as set
+//!   group modifiers.
+//!   **(observed)** They override values inside set groups, and later sections
+//!   override earlier ones. They are preserved in order for the resolver to
+//!   apply.
+//!   **(pending)** Open question 9: whether `?+` and `auto` may appear as
+//!   section-wide values. Until then, those modifiers, set timers, and set
+//!   labels are accepted as in set groups and validated later.
+//!   **(pending)** Whether `!` or `,` may appear among section-wide values.
+//!   Until then, each is rejected as an error where it appears.
+//!   Bare numbers aren't allowed, so a number lacking `lb`, `kg`, `%`, or `s`
+//!   produces an error immediately after the number. (Our own choice.)
+//! - Each section of section-wide values applies to every set group
+//!   atomically: it strips existing modifiers of the kinds it defines, then
+//!   appends its own modifiers in order. Thus `100lb 80%` in a single section
+//!   remains two loads, just as it would inside a set group. (Our own choice.)
+//!   **(pending)** How upstream applies a section containing multiple values
+//!   of the same kind, and whether a section-wide percentage replaces a
+//!   group-level weight.
+//! - Modifier kinds are load (weight, percentage, or `?+`), RPE, `auto`, set
+//!   label, rest, and set timer. A set timer replaces both set timers and
+//!   rests in the group. A rest applied to a group that already has a set
+//!   timer updates the timer's rest while preserving its set duration; when a
+//!   rest and a set timer appear in the same section, the later one determines
+//!   the rest. (Our own choice.)
+//!   **(pending)** How upstream combines a rest with a set timer.
+//! - **(doc)** A warmup set list uses set list syntax without RPE; its sets
+//!   may specify a weight, a percentage, and a rest time. An `@` is rejected
+//!   as an error where it appears. (Our own choice for the error.)
+//!   **(pending)** Whether a warmup set may contain other set group features:
+//!   a rep range, an AMRAP `+`, a `+` after weight, `?+`, a set timer, `auto`,
+//!   a label, or a second count `x` reps. Until then, each is accepted.
+//!   **(pending)** Whether a leading `!` is allowed. Until then, it's rejected
+//!   as an error at the `!`.
+//! - **(doc)** `%` denotes a percentage whose base depends on context: 1RM in
+//!   a working set group or section-wide override, and the first working set's
+//!   weight in a warmup. That distinction is left to the resolver.
+//! - Formatting set lists and modifiers produces text that parses back to an
+//!   equal value. (Our own choice.)
 
 use crate::scan::{Cursor, Number, NumberExpected, SyntaxError};
 use std::fmt;
 use std::sync::Arc;
 
-/// What the set list parser expected where it found a problem.
+/// Syntax elements expected by the set list parser when an error occurs.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SetsExpected {
-    /// Something that belongs in a set group.
+    /// A valid element within a set group.
     SetItem,
-    /// What may follow a number in a set group.
+    /// `x` or a measurement unit following a number in a set group.
     CountOrUnit,
-    /// The count `x` reps that every set group needs.
+    /// The required count `x` reps specification in a set group.
     CountAndReps,
-    /// A `,` before a third count `x` reps.
+    /// A `,` separating a third count `x` reps into a new set group.
     NextSetGroup,
-    /// An RPE number after `@`.
+    /// A numeric RPE value following `@`.
     RpeValue,
-    /// A `+` after `?`.
+    /// A `+` following `?`.
     AskLoad,
-    /// A `)` closing a set label.
+    /// A closing `)` for a parenthesized set label.
     SetLabelEnd,
-    /// A `|` after a count-up `+`.
+    /// A `|` separating a rest time after a count-up `+`.
     RestAfterCountUp,
-    /// A rest time or `?` after the `|` of a set timer.
+    /// A rest duration or `?` following the `|` of a set timer.
     TimerRest,
-    /// An `s` after a number of seconds.
+    /// An `s` unit suffix following a number of seconds.
     Seconds,
-    /// Something that belongs in a warmup set group, which has no RPE.
+    /// A valid element within a warmup set group (excluding RPE).
     WarmupItem,
-    /// A value for every set of the line, which has no count `x` reps.
+    /// A section-wide modifier (excluding count `x` reps).
     SectionWideValue,
-    /// A unit after a number among section-wide values.
+    /// A measurement unit following a number in section-wide values.
     Unit,
 }
 
@@ -146,7 +151,7 @@ impl fmt::Display for SetsExpected {
     }
 }
 
-/// A section of set groups.
+/// A section of one or more set groups.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SetList {
     current: bool,
@@ -154,12 +159,12 @@ pub struct SetList {
 }
 
 impl SetList {
-    /// Whether `!` marks this as the current set variation.
+    /// Whether a leading `!` marks this as the current set variation.
     pub fn is_current(&self) -> bool {
         self.current
     }
 
-    /// The set groups, in order. Never empty.
+    /// The set groups in written order (guaranteed non-empty).
     pub fn groups(&self) -> &[SetGroup] {
         &self.groups
     }
@@ -173,14 +178,15 @@ impl fmt::Display for SetList {
     }
 }
 
-/// Section-wide values: modifiers for every set of the line. Never empty.
+/// Section-wide modifiers applying to every set on the line (guaranteed
+/// non-empty).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Overrides {
     modifiers: Vec<Modifier>,
 }
 
 impl Overrides {
-    /// The values, in the order written.
+    /// The modifiers in written order.
     pub fn modifiers(&self) -> &[Modifier] {
         &self.modifiers
     }
@@ -265,7 +271,7 @@ fn set_timer_rests(modifiers: &mut [Modifier], rest: Option<u32>) -> bool {
     timed
 }
 
-/// A number of sets that share their reps and modifiers.
+/// A group of sets sharing the same rep scheme and modifiers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SetGroup {
     count: u32,
@@ -275,30 +281,31 @@ pub struct SetGroup {
 }
 
 impl SetGroup {
-    /// How many sets.
+    /// The number of sets in the group.
     pub fn count(&self) -> u32 {
         self.count
     }
 
-    /// The reps of each set.
+    /// The rep scheme for each set.
     pub fn reps(&self) -> Reps {
         self.reps
     }
 
-    /// A second count and reps written in the group without a `,`, as in
-    /// `3x3 2x4`. Upstream accepts this, and how it reads it is not known
-    /// yet, so the parser only keeps it.
+    /// A second count `x` reps written in the same group without a separating
+    /// `,` (as in `3x3 2x4`). Upstream accepts this form, though its exact
+    /// semantics aren't yet established, so the parser preserves it verbatim.
     pub fn second_count_and_reps(&self) -> Option<(u32, Reps)> {
         self.second
     }
 
-    /// The modifiers, in the order written.
+    /// The group's modifiers in written order.
     pub fn modifiers(&self) -> &[Modifier] {
         &self.modifiers
     }
 }
 
-/// Prints the count and reps first, then the modifiers in order.
+/// Formats the count and reps first, followed by any modifiers in written
+/// order.
 impl fmt::Display for SetGroup {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let second = self
@@ -313,7 +320,7 @@ impl fmt::Display for SetGroup {
     }
 }
 
-/// The reps of each set in a group.
+/// The rep specification for each set in a group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Reps {
     min: u32,
@@ -322,17 +329,17 @@ pub struct Reps {
 }
 
 impl Reps {
-    /// The reps, or the low end of a range.
+    /// The target reps, or the lower bound of a rep range.
     pub fn min(&self) -> u32 {
         self.min
     }
 
-    /// The high end of a range.
+    /// The upper bound of a rep range, if specified.
     pub fn max(&self) -> Option<u32> {
         self.max
     }
 
-    /// Whether the last set is done for as many reps as possible.
+    /// Whether the final set is performed for as many reps as possible.
     pub fn is_amrap(&self) -> bool {
         self.amrap
     }
@@ -345,23 +352,23 @@ impl fmt::Display for Reps {
     }
 }
 
-/// A value that applies to every set in a group.
+/// A modifier applying to every set in a group.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Modifier {
-    /// A weight or a percentage of 1RM.
+    /// A weight or percentage load.
     Load(Load),
-    /// `?+`: ask for the weight used, with none given.
+    /// `?+`: prompt for the weight used without specifying a default.
     AskLoad,
-    /// `@` and a rate of perceived exertion.
+    /// `@` followed by a rate of perceived exertion.
     Rpe(Rpe),
-    /// A rest time in seconds.
+    /// A rest period in seconds.
     Rest(u32),
-    /// How long each set lasts, and the rest after it.
+    /// A set timer specifying the set duration and subsequent rest.
     Timer(Timer),
-    /// `auto`.
+    /// The `auto` modifier.
     Auto,
-    /// A label in parentheses, without them.
+    /// A parenthesized set label (stored without the surrounding parentheses).
     Label(String),
 }
 
@@ -406,7 +413,7 @@ impl fmt::Display for Modifier {
     }
 }
 
-/// A weight or a percentage.
+/// A weight or percentage load.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Load {
     amount: Decimal,
@@ -415,17 +422,17 @@ pub struct Load {
 }
 
 impl Load {
-    /// The amount.
+    /// The numeric magnitude of the load.
     pub fn amount(&self) -> &Decimal {
         &self.amount
     }
 
-    /// What the amount is measured in.
+    /// The unit of measurement.
     pub fn unit(&self) -> LoadUnit {
         self.unit
     }
 
-    /// Whether `+` asks for the weight used.
+    /// Whether a trailing `+` prompts for the weight used.
     pub fn asks(&self) -> bool {
         self.ask
     }
@@ -437,16 +444,16 @@ impl fmt::Display for Load {
     }
 }
 
-/// What a load is measured in.
+/// The unit of measurement for a load or progression increment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LoadUnit {
-    /// `lb`.
+    /// Pounds (`lb`).
     Pounds,
-    /// `kg`.
+    /// Kilograms (`kg`).
     Kilograms,
-    /// `%`. What it is a percentage of depends on where it is written:
-    /// 1RM in a set group, the weight of the first working set in a
-    /// warmup, and the current weight in an increase or decrease.
+    /// Percentage (`%`). Its reference value depends on context: 1RM in a set
+    /// group, the first working set's weight in a warmup, and the current
+    /// weight in a progression increment.
     Percent,
 }
 
@@ -468,7 +475,7 @@ impl fmt::Display for LoadUnit {
     }
 }
 
-/// A rate of perceived exertion.
+/// A rate of perceived exertion (RPE).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rpe {
     value: Decimal,
@@ -476,12 +483,12 @@ pub struct Rpe {
 }
 
 impl Rpe {
-    /// The RPE.
+    /// The numeric RPE value.
     pub fn value(&self) -> &Decimal {
         &self.value
     }
 
-    /// Whether `+` asks to log the RPE reached.
+    /// Whether a trailing `+` prompts to log the RPE reached.
     pub fn logs(&self) -> bool {
         self.log
     }
@@ -493,7 +500,7 @@ impl fmt::Display for Rpe {
     }
 }
 
-/// A set timer and the rest after it.
+/// A set timer specifying set duration and post-set rest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Timer {
     seconds: u32,
@@ -502,17 +509,18 @@ pub struct Timer {
 }
 
 impl Timer {
-    /// How long each set lasts, in seconds.
+    /// The duration of each set, in seconds.
     pub fn seconds(&self) -> u32 {
         self.seconds
     }
 
-    /// Whether `+` makes the timer count up until stopped.
+    /// Whether `+` configures the timer to count up until stopped.
     pub fn counts_up(&self) -> bool {
         self.count_up
     }
 
-    /// The rest in seconds, or `None` for `?`, which keeps the default rest.
+    /// The rest duration in seconds, or `None` for `?` (retaining the default
+    /// rest).
     pub fn rest(&self) -> Option<u32> {
         self.rest
     }
@@ -527,8 +535,8 @@ impl fmt::Display for Timer {
     }
 }
 
-/// A decimal number as written, such as `72.5` or `-2.5`. Only a property
-/// value may be negative.
+/// A decimal number preserved as written (such as `72.5` or `-2.5`). Negative
+/// values occur only in property arguments.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Decimal {
     text: String,
@@ -541,12 +549,12 @@ impl Decimal {
         }
     }
 
-    /// The number as written.
+    /// The raw decimal text as written.
     pub fn as_str(&self) -> &str {
         &self.text
     }
 
-    /// The number's value.
+    /// The numeric value parsed as an `f64`.
     pub fn to_f64(&self) -> f64 {
         self.text
             .parse()

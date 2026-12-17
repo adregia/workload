@@ -1,43 +1,44 @@
-//! Lists the concrete sets of a resolved exercise: each set of each set
-//! variation and of its warmup, with the values that apply to it.
+//! Expands a resolved exercise's set variations and warmup into concrete sets,
+//! with all applicable modifiers resolved.
 //!
 //! # Rules
 //!
-//! - A set group gives `count` sets, each with the group's reps. **(doc)**
-//!   A `+` after the reps makes the last set of the group as many reps as
-//!   possible, and only that set.
-//! - **(observed)** With a weight and a percentage in a group, the set uses
-//!   the weight, in either order.
-//! - Of several values of one kind in a group, the last one is used: of two
-//!   weights, two percentages with no weight, two RPEs, two labels, or two
-//!   set timers. (Our own choice, in line with a later section-wide value
-//!   overriding an earlier one.)
-//!   **(pending)** Which one upstream uses.
-//! - Of a rest and a set timer in a group, the later one gives the rest,
-//!   and a timer with `?` gives the default rest. That is how a
-//!   section-wide rest combines with a set timer too. (Our own choice.)
-//! - A set asks for the load used when the load it uses has `+`, or its
-//!   group has `?+`. A group with `?+` and no weight or percentage has no
-//!   load. (Our own choice for the details.)
-//! - A second count `x` reps in a group is ignored, so `3x3 2x4` gives 3
-//!   sets of 3. (Our own choice.)
-//!   **(pending)** How upstream reads it.
-//! - **(doc)** A percentage stays a percentage, because the resolver knows
-//!   no 1RM. In a warmup it is a percentage of the first working set's
+//! - A set group expands into `count` sets, each with the group's rep target.
+//!   **(doc)** A trailing `+` on the reps marks only the final set of the
+//!   group as AMRAP (as many reps as possible).
+//! - **(observed)** When a group specifies both a weight and a percentage, the
+//!   weight takes precedence regardless of order.
+//! - When multiple modifiers of the same kind appear in a group (two weights,
+//!   two percentages without a weight, two RPEs, two labels, or two set
+//!   timers), the last one wins. (Our own choice, consistent with later
+//!   section-wide overrides taking precedence over earlier ones.)
+//!   **(pending)** Which duplicate modifier upstream keeps.
+//! - When a group contains both a rest period and a set timer, the later one
+//!   determines the rest duration, and a timer with `?` restores the default
+//!   rest. Section-wide rest values combine with set timers the same way. (Our
+//!   own choice.)
+//! - A set prompts for the load used when its effective load has a `+` suffix
+//!   or its group includes `?+`. A group with `?+` and neither a weight nor a
+//!   percentage has no load. (Our own choice for the details.)
+//! - A second `count x reps` specification in a group is ignored, so `3x3 2x4`
+//!   produces 3 sets of 3. (Our own choice.)
+//!   **(pending)** How upstream interprets a second `count x reps`.
+//! - **(doc)** Percentages remain unresolved because the resolver has no 1RM
+//!   data. In a warmup, a percentage is relative to the first working set's
 //!   weight.
-//! - **(doc)** `!` marks the current set variation. Without a mark the
-//!   first one is current, and of several marked ones the first marked one
-//!   is. (Our own choice for no mark and for several.)
-//! - A list of more than 1000 sets, which is an error, gives its first
-//!   1000. (Our own choice.)
+//! - **(doc)** `!` marks the current set variation. If none is marked, the
+//!   first variation is current; if several are marked, the first marked one
+//!   wins. (Our own choice for no mark and for several.)
+//! - A list exceeding 1000 sets (which is reported as an error) is truncated
+//!   to its first 1000 sets. (Our own choice.)
 
 use super::current;
 use crate::{Load, LoadUnit, Modifier, Rpe, SetGroup, SetList};
 
 pub(super) const MAX_SETS: u16 = 1000;
 
-/// A set list of a resolved exercise, with its section-wide values
-/// applied: one set variation.
+/// A single set variation of a resolved exercise, with all section-wide
+/// overrides applied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SetVariation<'a> {
     list: &'a SetList,
@@ -45,20 +46,20 @@ pub struct SetVariation<'a> {
 }
 
 impl<'a> SetVariation<'a> {
-    /// Whether this is the current set variation: the first one marked
-    /// `!`, or the first one when none is marked.
+    /// Whether this is the current set variation (the first marked with `!`, or
+    /// the first variation when none is marked).
     pub fn is_current(&self) -> bool {
         self.current
     }
 
-    /// The sets, in order. A list of more than 1000 sets, which is an
-    /// error, gives its first 1000.
+    /// The concrete sets in order. Lists exceeding 1000 sets (which produce an
+    /// error) are truncated to their first 1000 sets.
     pub fn sets(&self) -> impl Iterator<Item = ResolvedSet<'a>> + use<'a> {
         sets_of(self.list)
     }
 }
 
-/// One set to do, with the values that apply to it.
+/// A single resolved set with its effective parameters and modifiers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResolvedSet<'a> {
     min_reps: u32,
@@ -117,58 +118,59 @@ impl<'a> ResolvedSet<'a> {
         }
     }
 
-    /// The reps, or the low end of a range.
+    /// The target rep count, or the lower bound of a rep range.
     pub fn min_reps(&self) -> u32 {
         self.min_reps
     }
 
-    /// The high end of a range of reps.
+    /// The upper bound of a rep range, if specified.
     pub fn max_reps(&self) -> Option<u32> {
         self.max_reps
     }
 
-    /// Whether the set is done for as many reps as possible.
+    /// Whether the set is performed for as many reps as possible (AMRAP).
     pub fn is_amrap(&self) -> bool {
         self.amrap
     }
 
-    /// The weight or percentage of the set.
+    /// The target weight or percentage for the set, if specified.
     pub fn load(&self) -> Option<&'a Load> {
         self.load
     }
 
-    /// Whether the lifter is asked for the load used.
+    /// Whether the lifter is prompted to record the load used.
     pub fn asks_load(&self) -> bool {
         self.asks_load
     }
 
-    /// The target RPE.
+    /// The target RPE, if specified.
     pub fn rpe(&self) -> Option<&'a Rpe> {
         self.rpe
     }
 
-    /// The timer of a timed set.
+    /// The duration timer for a timed set, if specified.
     pub fn timer(&self) -> Option<SetTimer> {
         self.timer
     }
 
-    /// The rest after the set in seconds, or `None` for the default rest.
+    /// The rest duration after the set in seconds, or `None` for the default
+    /// rest.
     pub fn rest(&self) -> Option<u32> {
         self.rest
     }
 
-    /// Whether the set has `auto`.
+    /// Whether the set carries the `auto` modifier.
     pub fn is_auto(&self) -> bool {
         self.auto
     }
 
-    /// The set label, without its parentheses.
+    /// The set label with its enclosing parentheses removed, if specified.
     pub fn label(&self) -> Option<&'a str> {
         self.label
     }
 }
 
-/// How long a timed set lasts.
+/// Duration configuration for a timed set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SetTimer {
     seconds: u32,
@@ -176,12 +178,12 @@ pub struct SetTimer {
 }
 
 impl SetTimer {
-    /// How long the set lasts, in seconds.
+    /// The target duration of the set in seconds.
     pub fn seconds(&self) -> u32 {
         self.seconds
     }
 
-    /// Whether the timer counts up until it is stopped.
+    /// Whether the timer counts upward until manually stopped.
     pub fn counts_up(&self) -> bool {
         self.counts_up
     }

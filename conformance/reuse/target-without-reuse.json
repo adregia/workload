@@ -1,6 +1,6 @@
 {
   "rules": ["reuse.target-without-reuse"],
-  "note": "Where the error is reported is Workload's own choice.",
+  "note": "The diagnostic location is Workload's own choice.",
   "diagnostics": [],
   "exercises": ["Meadows Pull", "Kroc Pull", "Seal Pull"],
   "resolution": [

@@ -1,122 +1,122 @@
 [
   {
     "id": "lines.heading-name-verbatim",
-    "rule": "Punctuation in the rest of a week or day line is part of its name, kept as written.",
-    "source": "observed, sessions 1, 4 and 6"
+    "rule": "Punctuation in a week or day heading name is preserved verbatim as part of the name.",
+    "source": "observed, sessions 1, 4, and 6"
   },
   {
     "id": "lines.heading-name-leading-whitespace",
-    "rule": "All whitespace between a week or day marker and the first other character is trimmed, so none of it is part of the name.",
+    "rule": "All whitespace between a week or day marker and the first non-whitespace character is stripped and excluded from the name.",
     "source": "observed, session 11"
   },
   {
     "id": "lines.day-marker-extra-hashes",
-    "rule": "A day's marker is `##` and every `#` straight after it, so a day line may start with `###` or more and none of those `#` is part of its name. A `#` after whitespace is part of the name.",
+    "rule": "A day marker consists of `##` plus any immediately contiguous `#` characters, so leading `###` (or more) starts a day and isn't included in its name. Any `#` appearing after whitespace is part of the name.",
     "source": "observed, session 11"
   },
   {
     "id": "lines.marker-indent",
-    "rule": "Whitespace may come before `#`, `##`, `//` and `///`.",
+    "rule": "Leading whitespace is allowed before `#`, `##`, `//`, and `///`.",
     "source": "observed, sessions 5 and 6"
   },
   {
     "id": "lines.marker-no-space",
-    "rule": "No space is needed after `#`, `##`, `//` or `///`, and `###` also starts a day.",
+    "rule": "No space is required after `#`, `##`, `//`, or `///`, and `###` also starts a day heading.",
     "source": "observed, sessions 8 and 10"
   },
   {
     "id": "lines.whitespace-only-blank",
-    "rule": "A line holding only whitespace, including a tab, a lone carriage return or a non-breaking space, is blank.",
+    "rule": "A line containing only whitespace (including tabs, lone carriage returns, or non-breaking spaces) is treated as blank.",
     "source": "observed, session 8"
   },
   {
     "id": "lines.heading-one-physical-line",
-    "rule": "A week or day line is one physical line. A `\\` or `{~` in it is part of the name.",
+    "rule": "A week or day heading spans a single physical line; any `\\` or `{~` in it is treated as ordinary name text.",
     "source": "observed, sessions 5 and 6"
   },
   {
     "id": "lines.comment-one-physical-line",
-    "rule": "A `//` or `///` line is one physical line. A `\\` in it is an ordinary character, and `{~` in it does not open a script block.",
+    "rule": "A `//` or `///` comment spans a single physical line; `\\` is treated as an ordinary character, and `{~` doesn't open a script block.",
     "source": "observed, sessions 5 and 8"
   },
   {
     "id": "lines.continuation",
-    "rule": "A `\\` that follows section text and ends its physical line joins the next physical line. Whitespace may follow the `\\`, the next line may be empty, and a `\\` on the last line is not an error.",
+    "rule": "A `\\` following section text at the end of a physical line joins the next physical line. Trailing whitespace after `\\` is allowed, the continued line may be empty, and a trailing `\\` on the final line isn't an error.",
     "source": "observed, sessions 5 and 6"
   },
   {
     "id": "lines.continuation-joins-heading",
-    "rule": "The line after a continuation is always joined, so a heading there becomes part of the exercise line and is an error.",
+    "rule": "The line following a continuation is always joined onto the exercise line, so a heading there is parsed as part of the exercise line and rejected as an error.",
     "source": "observed, session 6"
   },
   {
     "id": "lines.continuation-misplaced",
-    "rule": "A `\\` outside script blocks is an error when it comes straight after the name, in the middle of a line, straight after a `/`, or before a line that does not start with `/`.",
+    "rule": "Outside script blocks, a `\\` is rejected as an error if it appears immediately after the exercise name, mid-line, immediately after `/`, or before a continued line that doesn't start with `/`.",
     "source": "observed, sessions 6 and 8"
   },
   {
     "id": "lines.script-block-bounds",
-    "rule": "`{~}` is an unclosed script block and `{~~}` is a closed one.",
+    "rule": "`{~}` is an unclosed script block, whereas `{~~}` is a closed empty script block.",
     "source": "observed, session 8"
   },
   {
     "id": "lines.script-block-unclosed",
-    "rule": "An unclosed `{~` is one error, reported at its `{`.",
+    "rule": "An unclosed `{~` produces a single error reported at its opening `{`.",
     "source": "observed, session 8"
   },
   {
     "id": "lines.script-comment-close",
-    "rule": "A `~}` inside a script comment still closes the block, so a later `~}` is stray text with an error at its `}`.",
+    "rule": "A `~}` inside a script comment still closes the script block, leaving a subsequent `~}` as stray text reported at its `}`.",
     "source": "observed, session 8"
   },
   {
     "id": "program.day-needs-week",
-    "rule": "A day line with no week line above it is an error, at column 0 of a day line that is not indented. The exercise lines under that day line give no error of their own.",
+    "rule": "A day line without a preceding week line is reported as an error at column 0 (for an unindented day line). Exercise lines beneath that day line don't produce separate structural errors.",
     "source": "observed, session 12"
   },
   {
     "id": "program.exercise-needs-day",
-    "rule": "An exercise line with no day line above it in its week is an error, at column 0 of an exercise line that is not indented. That covers an exercise line before the first heading, one between a week line and that week's first day line, and one in a program with no week or day line at all.",
+    "rule": "An exercise line without a preceding day line in its week is reported as an error at column 0 (for an unindented exercise line). This covers exercises before the first heading, between a week heading and that week's first day heading, and in a program with no headings at all.",
     "source": "observed, session 11"
   },
   {
     "id": "program.empty-week-and-day",
-    "rule": "A week with no day lines is accepted, and so is a day with no exercise lines.",
+    "rule": "Empty weeks (with no day lines) and empty days (with no exercise lines) are valid.",
     "source": "observed, session 11"
   },
   {
     "id": "diagnostics.position",
-    "rule": "Diagnostic lines count from 1 and columns count from 0.",
+    "rule": "Diagnostic line numbers are 1-based, and column numbers are 0-based.",
     "source": "observed, session 6"
   },
   {
     "id": "diagnostics.utf16-columns",
-    "rule": "Diagnostic columns count UTF-16 code units, so a character outside the Basic Multilingual Plane counts as two.",
+    "rule": "Diagnostic columns are measured in UTF-16 code units, so characters outside the Basic Multilingual Plane count as two columns.",
     "source": "observed, session 8"
   },
   {
     "id": "header.name-only",
-    "rule": "An exercise line with a name and no sections is valid, and it has no sets.",
+    "rule": "An exercise line containing only a name and no sections is valid and resolves with no sets.",
     "source": "observed, session 3"
   },
   {
     "id": "header.name-characters",
-    "rule": "An exercise name cannot contain `/` `{` `}` `(` `)` `#` `[` `]` `|` `!` or `:`, apart from the leading `!` that marks the current variant. Digits, `-`, `'` and non-ASCII letters are accepted.",
+    "rule": "An exercise name can't contain `/`, `{`, `}`, `(`, `)`, `#`, `[`, `]`, `|`, `!`, or `:`, aside from a leading `!` marking the current variant. Digits, `-`, `'`, and non-ASCII letters are allowed.",
     "source": "observed, sessions 4 and 7"
   },
   {
     "id": "header.bar-in-label",
-    "rule": "A `|` before the label's `:` is an error.",
+    "rule": "A `|` appearing before the label's `:` is rejected as an error.",
     "source": "observed, session 7"
   },
   {
     "id": "header.week-range-both-ends",
-    "rule": "A week range needs both ends: `[2-]` is an error.",
+    "rule": "A week range requires both start and end bounds; an incomplete range like `[2-]` is rejected as an error.",
     "source": "observed, session 2"
   },
   {
     "id": "header.second-week-range-ignored",
-    "rule": "A second week range in the bracket is accepted and ignored, with or without an order before it.",
+    "rule": "A second week range inside the position bracket is accepted and ignored, with or without a preceding order number.",
     "source": "observed, sessions 3 and 7"
   },
   {
@@ -126,32 +126,32 @@
   },
   {
     "id": "header.bracket-whole-numbers",
-    "rule": "Order and week numbers are whole numbers.",
+    "rule": "Order numbers and week bounds must be whole numbers.",
     "source": "observed, session 7"
   },
   {
     "id": "header.text-after-bracket",
-    "rule": "Only whitespace may follow the position bracket.",
+    "rule": "Only whitespace may follow the closing `]` of a position bracket.",
     "source": "observed, session 7"
   },
   {
     "id": "sets.modifiers-either-side",
-    "rule": "A set group is one count-`x`-reps item with modifiers before or after it, in any order.",
+    "rule": "A set group pairs a count-`x`-reps item with modifiers placed before or after it in any order.",
     "source": "observed, session 4"
   },
   {
     "id": "sets.optional-whitespace",
-    "rule": "Whitespace around `/`, `x`, `|`, `+` and `-` and after `@` is ignored, and whitespace between modifiers is optional.",
+    "rule": "Whitespace around `/`, `x`, `|`, `+`, and `-` (as well as after `@`) is ignored, and whitespace between modifiers is optional.",
     "source": "observed, sessions 1 and 7"
   },
   {
     "id": "sets.number-and-unit-one-token",
-    "rule": "A number and its unit are one token, so whitespace between them is an error.",
+    "rule": "A number and its unit form a single token, so whitespace between them is rejected as an error.",
     "source": "observed, session 7"
   },
   {
     "id": "sets.decimals",
-    "rule": "Decimals are allowed in weights, percentages and RPE, and rejected in counts, reps and durations.",
+    "rule": "Decimals are accepted in weights, percentages, and RPE values, and rejected in set counts, reps, and durations.",
     "source": "observed, sessions 1 and 7"
   },
   {
@@ -161,132 +161,132 @@
   },
   {
     "id": "sets.timed-set",
-    "rule": "Any set can be timed by adding a duration to it.",
+    "rule": "Any set can be made a timed set by attaching a duration modifier.",
     "source": "observed, session 1"
   },
   {
     "id": "sets.two-loads",
-    "rule": "A set group with both a weight and a percentage is accepted. The parser keeps both loads in the order written.",
+    "rule": "A set group specifying both a weight and a percentage is valid, and the parser preserves both load modifiers in written order.",
     "source": "observed, sessions 4 and 7"
   },
   {
     "id": "sets.second-count-and-reps",
-    "rule": "A second count-`x`-reps item in a set group without a `,` is accepted, and the parser keeps it as written.",
+    "rule": "A second count-`x`-reps item within a set group (without an intervening `,`) is accepted and preserved as written.",
     "source": "observed, session 7"
   },
   {
     "id": "reuse.label",
-    "rule": "A reuse names its target by an optional label and colon, then the name.",
+    "rule": "A reuse identifies its target with an optional label and colon followed by the exercise name.",
     "source": "observed, session 4"
   },
   {
     "id": "descriptions.whitespace-line-separates",
-    "rule": "Above an exercise line, a whitespace-only line separates two descriptions as an empty line does.",
+    "rule": "Above an exercise line, a whitespace-only line separates adjacent description blocks just like an empty line.",
     "source": "observed, session 8"
   },
   {
     "id": "descriptions.heading-blocks-joined",
-    "rule": "Above a week or day line, `//` blocks separated by an empty line are one description.",
+    "rule": "Above a week or day heading, `//` blocks separated by empty lines merge into a single description.",
     "source": "observed, session 9"
   },
   {
     "id": "descriptions.reuse-is-whole-description",
-    "rule": "Text after a description reuse stops it being a reuse.",
+    "rule": "Trailing text following a description reuse prevents it from being treated as a reuse.",
     "source": "observed, session 9"
   },
   {
     "id": "exercises.unknown-name",
-    "rule": "An exercise name that is not in the user's exercise list is an error. The list holds the user's custom exercises along with the built-in ones, so a custom exercise is accepted.",
+    "rule": "An exercise name absent from the caller's exercise list is reported as an error. Because the list includes both built-in and custom exercises, custom exercises are accepted.",
     "source": "observed, session 1"
   },
   {
     "id": "exercises.name-case",
-    "rule": "Exercise names match the user's exercise list whatever their case.",
+    "rule": "Exercise names match entries in the exercise list case-insensitively.",
     "source": "observed, session 1"
   },
   {
     "id": "repeats.once-per-day",
-    "rule": "The same label and exercise name twice on one day is an error.",
+    "rule": "Repeating the same label and exercise name on the same day is reported as an error.",
     "source": "observed, sessions 2 and 3"
   },
   {
     "id": "repeats.labels-tell-apart",
-    "rule": "Two lines of the same exercise with different labels on one day are accepted.",
+    "rule": "Multiple lines for the same exercise on one day are accepted when disambiguated by different labels.",
     "source": "observed, session 3"
   },
   {
     "id": "repeats.range-either-side",
-    "rule": "A line appears in the week it is written in and in every week of its range, before or after that week.",
+    "rule": "An exercise line appears in the week where it's written as well as every week in its range, whether earlier or later.",
     "source": "observed, sessions 3 and 4"
   },
   {
     "id": "repeats.range-past-last-week",
-    "rule": "A week range that runs past the last week is accepted, and the line stops at the last week.",
+    "rule": "A week range extending beyond the program's final week is accepted and clamped to the last week.",
     "source": "observed, session 4"
   },
   {
     "id": "repeats.written-line-replaces",
-    "rule": "A line written in a week replaces the line repeated there from another week completely, also when the written line has no sections.",
+    "rule": "An exercise line written explicitly in a week completely replaces any line repeated into that week, even when the explicit line has no sections.",
     "source": "observed, sessions 2 and 4"
   },
   {
     "id": "reuse.after-repeats",
-    "rule": "A reuse is resolved in the week of each copy of its line, after the line is repeated.",
+    "rule": "Reuse is resolved independently in each week where a repeated line appears, after week expansion.",
     "source": "observed, session 2"
   },
   {
     "id": "reuse.missing-in-one-week",
-    "rule": "A reuse whose line is missing in one week of a repeated line is an error at the written line, and the error names that week.",
+    "rule": "When a reuse target is missing in one week of a repeated line, an error is reported at the written line identifying that week.",
     "source": "observed, session 2"
   },
   {
     "id": "reuse.pinned-week-and-day",
-    "rule": "A reuse with `[week:day]` gives the same sets in every copy of a repeated line.",
+    "rule": "A reuse pinned with `[week:day]` resolves to the same target sets in every week where a repeated line appears.",
     "source": "observed, session 7"
   },
   {
     "id": "reuse.label-and-name",
-    "rule": "A reuse finds a line by its label and name, so `...Name` does not find a line written as `label: Name`.",
+    "rule": "A reuse matches its target by both label and name, so `...Name` won't match a line written as `label: Name`.",
     "source": "observed, session 4"
   },
   {
     "id": "reuse.target-without-reuse",
-    "rule": "Reusing a line that reuses another line itself is an error.",
+    "rule": "Chained reuse (reusing a line that itself reuses another line) is reported as an error.",
     "source": "observed, session 1"
   },
   {
     "id": "reuse.target-on-one-day",
-    "rule": "A reuse with no bracket whose line is on more than one day of the week is an error.",
+    "rule": "An unpinned reuse (without `[day]` or `[week:day]`) whose target appears on multiple days of the week is reported as an error.",
     "source": "observed, session 13"
   },
   {
     "id": "sets.section-wide-values",
-    "rule": "A section-wide value overrides the value of that kind in every set group, and a later section-wide value overrides an earlier one.",
+    "rule": "A section-wide override replaces the corresponding modifier across every set group, and later overrides supersede earlier ones.",
     "source": "observed, session 1"
   },
   {
     "id": "sets.section-wide-after-reuse",
-    "rule": "A section-wide value after a reuse overrides the reused values.",
+    "rule": "A section-wide override following a reuse supersedes the reused values.",
     "source": "observed, session 1"
   },
   {
     "id": "sets.weight-over-percentage",
-    "rule": "A set group with both a weight and a percentage uses the weight, in either order.",
+    "rule": "When a set group specifies both a weight and a percentage, the weight takes precedence regardless of written order.",
     "source": "observed, sessions 4 and 7"
   },
   {
     "id": "descriptions.repeated-line",
-    "rule": "A repeated line keeps its description in every week it repeats in.",
+    "rule": "A repeated exercise line retains its description in every week it expands into.",
     "source": "observed, session 2"
   },
   {
     "id": "descriptions.nearest-earlier-week",
-    "rule": "A line written without a description takes the description that the same exercise has on that day in the nearest earlier week.",
+    "rule": "An exercise line written without a description inherits the description of the same exercise on that day from the nearest earlier week.",
     "source": "observed, session 3"
   },
   {
     "id": "descriptions.first-without-mark",
-    "rule": "Of several descriptions above an exercise line with no `!`, the first one is used.",
+    "rule": "When multiple descriptions precede an exercise line and none is marked with `!`, the first description is used.",
     "source": "observed, session 8"
   }
 ]

@@ -55,7 +55,7 @@ core-deps:
     fi
     echo "crates/workload has no dependencies."
 
-# Check dependencies for advisories, licenses and sources.
+# Check dependencies for advisories, licenses, and sources.
 deny:
     cargo deny check
 

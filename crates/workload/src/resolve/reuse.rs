@@ -1,78 +1,81 @@
-//! Resolves the reuse of each placed instance of a line, and gives each its
-//! set lists with every section-wide value applied. Its lookup also finds
-//! the lines that a reused script or description names.
+//! Resolves set reuse for each placed instance, producing its set lists with
+//! all section-wide overrides applied. Its target lookup is also shared by
+//! reused scripts and descriptions.
 //!
 //! # Rules
 //!
-//! - **(observed)** A reuse is resolved for each placed copy of a line, in
-//!   the week of that copy, after repeats are placed. It finds a line by
-//!   its label and its name, as identity does. A line with several
-//!   variants is found by any of its names. (Our own choice for variants.)
-//! - **(doc)** A reuse without a bracket finds the line on any day of the
-//!   same week, `[day]` on that day of the same week, and `[week:day]` on
-//!   that day of that week. **(observed)** So `[week:day]` finds the same
-//!   line for every repeated copy.
-//! - **(observed, session 13)** Without a bracket, finding the line on more
-//!   than one day of the week is an error, which asks for a day, or a week
-//!   and a day. A bracket gives one day, so it cannot happen there.
-//! - A line never finds itself, so it does not count as one of those days.
-//!   Each day counts once, however many of its lines match. On one day, a
-//!   line with one variant is found before a line with several, and then
-//!   the first in the order of the day. (Our own choice.)
-//!   **(pending)** Whether upstream lets a line find itself, and which
-//!   line of one day it finds.
-//! - **(observed)** A reuse that finds no line is an error, and so is one
-//!   that finds a line with a reuse of its own. **(doc)** A line with
-//!   several variants cannot be reused, so finding one is an error too.
-//!   The errors are tested in this order: no line, more than one day, a
-//!   line with a reuse, a line with variants. (Our own choice for the
-//!   order.)
-//! - The error is at the `...` of the written line, with the reuse as
-//!   written without the whitespace and continuations around it, and it
-//!   names the week of the copy. **(observed)** for the line and the week.
-//!   Each written line gives one error, for the first week where its reuse
-//!   fails. (Our own choice for the column and for reporting once.) A line
-//!   whose reuse fails stays on its day, reuses nothing, and keeps only its
-//!   own set lists.
-//! - Finding no line is not an error when the name belongs to a line that
-//!   is not placed, because its header has a syntax error or it has no day
-//!   or week line above it: that line has its own error. When the header
-//!   has a syntax error, its names are its pieces between `,`, `\`, and the
-//!   characters a name cannot hold. (Our own choice.)
-//! - Otherwise, finding no line is an error that says which part of the
-//!   reuse is wrong. A `[week:day]` whose week the program does not have
-//!   asks for a week that it has. A day that its week does not have, with
-//!   `[day]` in the week of the copy, asks for a day that the week has.
-//!   Anything else asks for a line that the reuse names. Weeks and days
-//!   are counted as the resolved program counts them, so week 0 and day 0
-//!   do not exist. (Our own choice.)
-//!   **(pending)** Whether upstream reports a week or a day that does not
-//!   exist apart from a line that is not found.
-//! - A second reuse on a line is an error at its `...`, naming the week
-//!   the line is written in, and so is every later one. The first is used.
-//!   (Our own choice.)
-//!   **(pending)** What upstream does with two reuses on a line.
-//! - A line found with no set lists gives no set lists. (Our own choice.)
-//!   **(pending)** What upstream does.
-//! - A line with a reuse and set lists of its own keeps its own set lists
-//!   in place of the reused ones. (Our own choice.)
-//!   **(pending)** Open question 8.
-//! - **(doc)** A template line, with `used: none`, is found like any other
-//!   line, though it is left out of the resolved days.
-//! - A reused script or description is looked up by the same rules: the
-//!   week, the bracket, the line that never finds itself, and the order of
-//!   lines on one day. What finding several days, no line, or an unplaced
-//!   line means there is in `progressions` and `descriptions`. (Our own
+//! - **(observed)** Reuse is resolved per placed instance in that copy's week,
+//!   after repeats have been placed. Targets are matched by label and exercise
+//!   name using the same rules as line identity, and a multi-variant line can
+//!   be matched by any of its variant names. (Our own choice for variants.)
+//! - **(doc)** An unbracketed reuse searches all days of the same week;
+//!   `[day]` searches that day of the same week, and `[week:day]` searches
+//!   that day of the specified week. **(observed)** Consequently, `[week:day]`
+//!   resolves to the same line for every repeated copy.
+//! - **(observed, session 13)** For an unbracketed reuse, matching lines on
+//!   more than one day of the week is an error that expects a day (or week and
+//!   day) selector. Bracketed reuses specify a single day, so ambiguity across
+//!   days can't occur there.
+//! - A line never matches itself, so its own instance doesn't contribute a
+//!   matching day. Each day counts at most once regardless of how many lines
+//!   on it match. Within a single day, a single-variant line takes priority
+//!   over a multi-variant line, with ties broken by day order. (Our own
 //!   choice.)
-//! - **(observed)** Section-wide values override the values in set groups
-//!   and the reused values, and a later section overrides an earlier one.
-//!   Where they are written among the set lists and the reuse does not
-//!   matter. (Our own choice for a section before the reuse.)
-//!   **(pending)** Whether upstream applies a section written before the
-//!   reuse.
-//! - The reused set lists are those of the line found, with its own
-//!   section-wide values applied. The line's own section-wide values apply
-//!   after them. Each section applies to every set list. (Our own choice.)
+//!   **(pending)** Whether upstream allows a line to match itself and how it
+//!   breaks ties on the same day.
+//! - **(observed)** A reuse that finds no target line is an error, as is one
+//!   whose target line has a reuse of its own. **(doc)** A multi-variant line
+//!   can't be reused, so matching one is also an error. Diagnostics are tested
+//!   in this exact order: no matching line, matches on multiple days, a target
+//!   with its own reuse, and a target with multiple variants. (Our own choice
+//!   for the order.)
+//! - Reuse errors point to the `...` on the written line (quoting the reuse
+//!   with surrounding whitespace and line continuations trimmed) and name the
+//!   week of the failing copy. **(observed)** for the line and the week. Each
+//!   written line reports at most one error, for the first week in which its
+//!   reuse fails. (Our own choice for the column and for reporting once.) A
+//!   line whose reuse fails remains on its day, reuses nothing, and keeps only
+//!   its own set lists.
+//! - Missing-target errors are suppressed when the referenced name belongs to
+//!   an unplaced line (one with a header syntax error or missing week/day
+//!   headings), since that line already carries its own error. For a line with
+//!   a header syntax error, candidate names are extracted by splitting its
+//!   header text on `,`, `\`, and characters disallowed in names. (Our own
+//!   choice.)
+//! - Otherwise, a missing-target error identifies the invalid component of the
+//!   reuse: a `[week:day]` naming an out-of-range week expects a valid week; a
+//!   `[week:day]` or `[day]` (in the copy's week) naming an out-of-range day
+//!   expects a valid day in that week; anything else expects a matching target
+//!   line. Weeks and days follow resolved 1-based numbering, so week 0 and day
+//!   0 don't exist. (Our own choice.)
+//!   **(pending)** Whether upstream distinguishes an out-of-range week or day
+//!   from a missing target line.
+//! - Every reuse after the first on a line is reported as an error at its
+//!   `...`, naming the week in which the line is written; the first reuse
+//!   wins. (Our own choice.)
+//!   **(pending)** How upstream handles multiple reuses on a single line.
+//! - Reusing a target line that has no set lists produces no set lists. (Our
+//!   own choice.)
+//!   **(pending)** How upstream handles a target with no set lists.
+//! - A line that specifies both a reuse and its own set lists keeps its own
+//!   set lists instead of the reused ones. (Our own choice.)
+//!   **(pending)** Open question 8.
+//! - **(doc)** A template line (`used: none`) is searchable like any other
+//!   line, even though it's omitted from resolved days.
+//! - Reused scripts and descriptions share the same lookup rules: target week,
+//!   bracket selector, excluding the referencing line itself, and single-day
+//!   tie-breaking. How they handle multi-day matches, missing targets, and
+//!   unplaced lines is documented in `progressions` and `descriptions`. (Our
+//!   own choice.)
+//! - **(observed)** Section-wide values override values inside set groups as
+//!   well as reused values, and later sections override earlier ones. Their
+//!   position relative to set lists and the reuse doesn't matter. (Our own
+//!   choice for a section before the reuse.)
+//!   **(pending)** Whether upstream applies a section-wide override written
+//!   before the reuse.
+//! - Reused set lists inherit the target line's own section-wide values first,
+//!   and the referencing line's section-wide values apply afterward. Each
+//!   section-wide override applies to every set list. (Our own choice.)
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;

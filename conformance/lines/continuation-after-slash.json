@@ -1,6 +1,6 @@
 {
   "rules": ["lines.continuation-misplaced"],
-  "note": "Upstream reports an error. Where it reports it is a pending test. The position is Workload's own choice until then.",
+  "note": "Upstream reports an error here, but its exact location is a pending test; the diagnostic position is Workload's own choice until then.",
   "diagnostics": [
     {
       "line": 2,

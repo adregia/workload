@@ -1,54 +1,53 @@
-//! Splits program text into classified logical lines that print back to the
-//! same text.
+//! Splits program source into classified logical lines that format back to
+//! the original text verbatim.
 //!
 //! # Rules
 //!
-//! - A physical line ends at `\n` or `\r\n`. `\r` alone is ordinary text.
-//!   (Our own choice.)
-//! - **(doc)** The first physical line of a logical line decides its kind,
+//! - A physical line terminates at `\n` or `\r\n`; a bare `\r` is ordinary
+//!   text. (Our own choice.)
+//! - **(doc)** The first physical line of a logical line determines its kind,
 //!   tested in this order: empty or whitespace-only is [`LineKind::Blank`],
 //!   `///` is [`LineKind::Note`], `//` is [`LineKind::Description`], `##` is
 //!   [`LineKind::Day`], `#` is [`LineKind::Week`], and anything else is
-//!   [`LineKind::Exercise`]. No space is needed after a marker.
-//!   **(observed)** Whitespace may come before a marker, and `###` starts a
-//!   day (just like `##`). A line holding only tabs, spaces, non-breaking
-//!   spaces or a lone carriage return is blank.
+//!   [`LineKind::Exercise`]. No space is required after a marker.
+//!   **(observed)** Whitespace may precede a marker, and `###` starts a day
+//!   (just like `##`). A line containing only tabs, spaces, non-breaking
+//!   spaces, or a lone carriage return is classified as blank.
 //!   Whitespace means Unicode `White_Space`. (Our own choice beyond the
 //!   characters observed.)
-//! - **(observed)** Week, day, description, and note lines are one physical
-//!   line each: a `\` or `{~` in them is treated like ordinary text.
-//! - **(doc)** An exercise line whose last character before its line break is
-//!   `\` joins the next physical line, whatever that line starts with. The
-//!   `\` and the line break stay in the logical line's text.
-//!   **(observed)** Whitespace may follow the `\`, and a `\` with no
-//!   following line is not an error.
-//!   **(observed)** A heading on the next line is joined like any other
-//!   line, and an empty next line is accepted.
+//! - **(observed)** Week, day, description, and note lines each span a single
+//!   physical line: any `\` or `{~` within them is treated as ordinary text.
+//! - **(doc)** An exercise line whose final character before its line break is
+//!   `\` joins with the next physical line, regardless of how that line
+//!   starts. Both the `\` and the line break remain in the logical line's text.
+//!   **(observed)** Whitespace may follow the `\`, and a trailing `\` with no
+//!   following line isn't an error.
+//!   **(observed)** A heading on the next line is joined like any other line,
+//!   and an empty next line is accepted.
 //! - **(doc)** In an exercise line, `{~` opens a script block and the first
 //!   following `~}` closes it.
-//!   **(observed)** `{~}` is not closed while `{~~}` is. A `~}` inside of a
-//!   script comment still closes the block, so a later `~}` is stray text
-//!   with an error at its `}`. Every line break inside the block belongs to
-//!   the same logical line, and a trailing `\` inside the block has no
-//!   special meaning. One logical line may hold several blocks. After a
-//!   block closes, the rest of the physical line follows the continuation
-//!   and script block rules again.
-//! - An unclosed script block runs to the end of the input and gives exactly
-//!   one [`Diagnostic`]. (Our own choice.) **(observed)** The diagnostic is
-//!   at the `{` of its `{~`.
-//! - **(observed)** A diagnostic's line is the physical line number,
-//!   counted from 1, and its column is counted from 0 at the start of that
-//!   physical line. **(observed)** The column counts UTF-16 code units, so
-//!   a character outside the Basic Multilingual Plane, such as an emoji,
-//!   may count as 2 characters.
+//!   **(observed)** `{~}` isn't closed, whereas `{~~}` is. A `~}` inside a
+//!   script comment still closes the block, leaving any later `~}` as stray
+//!   text that produces an error at its `}`. Every line break inside the block
+//!   belongs to the same logical line, and a trailing `\` inside the block has
+//!   no special meaning. A single logical line may contain multiple blocks.
+//!   Once a block closes, the rest of the physical line follows the
+//!   continuation and script block rules again.
+//! - An unclosed script block extends to the end of the input and emits
+//!   exactly one [`Diagnostic`]. (Our own choice.) **(observed)** That
+//!   diagnostic points to the `{` of its `{~`.
+//! - **(observed)** A diagnostic's line is the 1-based physical line number,
+//!   and its column is the 0-based offset from the start of that physical line.
+//!   **(observed)** Columns are measured in UTF-16 code units, so characters
+//!   outside the Basic Multilingual Plane (such as emoji) count as two units.
 //! - Each exercise line is parsed into an [`ExerciseLine`]. An unclosed `{~`
-//!   swallows the rest of its header or section, so that header or section
-//!   is not parsed and the unclosed block is reported once. Errors in the
-//!   parts before it are kept. (Our own choice.)
-//! - **(doc)** Each exercise, week and day line has the descriptions
-//!   written above it, as [`Annotations`], and the notes too. (Our own
-//!   choice for the notes.) Other lines have none. The annotation module
-//!   gives the rules for both.
+//!   consumes the remainder of its header or section; that header or section
+//!   isn't parsed, and the unclosed block is reported once. Any errors in
+//!   preceding segments are preserved. (Our own choice.)
+//! - **(doc)** Each exercise, week, and day line attaches the descriptions
+//!   written above it as [`Annotations`], along with any notes. (Our own
+//!   choice for the notes.) Other line kinds carry no annotations; see the
+//!   annotation module for the attachment and parsing rules.
 
 use std::fmt;
 
@@ -57,11 +56,11 @@ use crate::diagnostic::{Diagnostic, Locator};
 use crate::exercise::{self, ExerciseLine};
 use crate::scan::script_block_end;
 
-/// What the line layer expected where it found a problem.
+/// Syntax elements expected by the line layer when an error occurs.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LineExpected {
-    /// A `~}` closing a script block that was opened but never closed.
+    /// A closing `~}` for a script block that was opened but never closed.
     ScriptBlockClose,
 }
 
@@ -73,9 +72,9 @@ impl fmt::Display for LineExpected {
     }
 }
 
-/// Splits `source` into classified logical lines, parses each exercise
-/// line, and attaches descriptions and notes to the line below them.
-/// Problems are logged in [`Parse::errors`].
+/// Splits `source` into classified logical lines, parses each exercise line,
+/// and attaches preceding descriptions and notes to the line below them.
+/// Any errors encountered are collected in [`Parse::errors`].
 pub fn parse(source: &str) -> Parse {
     let mut lines = Vec::new();
     let mut errors = Vec::new();
@@ -191,25 +190,26 @@ fn split_ending(segment: &str) -> (&str, LineEnding) {
     }
 }
 
-/// Returns the tree and every problem found.
+/// The result of parsing a program: its logical line tree and all diagnostics.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Parse {
-    /// The logical lines, covering the whole input.
+    /// The parsed logical lines, covering the entire input.
     pub tree: Tree,
-    /// Problems in source order.
+    /// Diagnostics collected in source order.
     pub errors: Vec<Diagnostic>,
 }
 
-/// The logical lines of a source text, in order.
+/// The logical lines of a source program, in source order.
 ///
-/// Printing it with [`fmt::Display`] reproduces the source byte for byte.
+/// Formatting a `Tree` with [`fmt::Display`] reproduces the input byte for
+/// byte.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tree {
     lines: Vec<Line>,
 }
 
 impl Tree {
-    /// The logical lines.
+    /// The logical lines in source order.
     pub fn lines(&self) -> &[Line] {
         &self.lines
     }
@@ -223,8 +223,8 @@ impl fmt::Display for Tree {
     }
 }
 
-/// One or more physical lines joined by continuations or
-/// script blocks (a logical line).
+/// A logical line, consisting of one or more physical lines joined by line
+/// continuations or script blocks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
     kind: LineKind,
@@ -235,49 +235,51 @@ pub struct Line {
 }
 
 impl Line {
-    /// What the line holds.
+    /// The classification of this logical line.
     pub fn kind(&self) -> LineKind {
         self.kind
     }
 
-    /// The whole logical line without its final line break. Line breaks
-    /// inside it, after a `\` or inside a script block, are kept verbatim.
+    /// The full logical line without its trailing line break. Internal line
+    /// breaks (following a `\` continuation or inside a script block) are
+    /// preserved verbatim.
     pub fn text(&self) -> &str {
         &self.text
     }
 
-    /// The line break that ends the line.
+    /// The line ending that terminates this line.
     pub fn ending(&self) -> LineEnding {
         self.ending
     }
 
-    /// The parsed parts of an exercise line. `None` for other kinds.
+    /// The parsed structure of an exercise line, or `None` for other line
+    /// kinds.
     pub fn exercise(&self) -> Option<&ExerciseLine> {
         self.exercise.as_ref()
     }
 
-    /// The descriptions and notes written above an exercise, week or day
-    /// line. `None` for other kinds.
+    /// The descriptions and notes attached from above an exercise, week, or
+    /// day line, or `None` for other line kinds.
     pub fn annotations(&self) -> Option<&Annotations> {
         self.annotations.as_ref()
     }
 }
 
-/// What a logical line holds, decided by the start of its first physical
-/// line.
+/// The classification of a logical line, determined by the start of its first
+/// physical line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LineKind {
-    /// Empty or whitespace only.
+    /// Empty or containing only whitespace.
     Blank,
-    /// Starts with `#`, after optional whitespace.
+    /// Begins with `#` (after optional leading whitespace).
     Week,
-    /// Starts with `##`, after optional whitespace.
+    /// Begins with `##` (after optional leading whitespace).
     Day,
-    /// Starts with `///`, after optional whitespace.
+    /// Begins with `///` (after optional leading whitespace).
     Note,
-    /// Starts with `//`, after optional whitespace.
+    /// Begins with `//` (after optional leading whitespace).
     Description,
-    /// Anything else.
+    /// Any other line.
     Exercise,
 }
 
@@ -298,15 +300,15 @@ fn classify(physical: &str) -> LineKind {
     }
 }
 
-/// The line break that ends a logical line.
+/// The line break terminating a logical line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LineEnding {
-    /// No line break. Only the last line, when the source does not end with
-    /// a line break.
+    /// No line break; occurs only on the final line when the input doesn't end
+    /// with a newline.
     Eof,
-    /// `\n`.
+    /// Unix newline (`\n`).
     Lf,
-    /// `\r\n`.
+    /// Windows newline (`\r\n`).
     CrLf,
 }
 

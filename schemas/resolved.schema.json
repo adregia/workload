@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Workload resolved program",
-  "description": "The value that `workload::Resolved::to_json` returns: a program with its repeats, reuse, and inheritance resolved, down to each concrete set. Every key of an object is always present, with null where a value is absent. `Address` and the definitions it refers to describe how to point at a week, day, exercise, or set.",
+  "description": "The JSON representation produced by `workload::Resolved::to_json`: a resolved program with repeats, reuse, overrides, and inheritance expanded down to concrete sets. Every object always emits all of its keys, using null for absent values. `Address` and its constituent definitions specify how to address any week, day, exercise, or set.",
   "$ref": "#/$defs/Resolved",
   "$defs": {
     "Resolved": {
-      "description": "A resolved program: its weeks, and the progression of each exercise that has one.",
+      "description": "A resolved program, consisting of its weeks and one progression entry for each exercise that has a progression.",
       "type": "object",
       "required": ["weeks", "progressions"],
       "additionalProperties": false,
@@ -15,14 +15,14 @@
           "items": { "$ref": "#/$defs/ResolvedWeek" }
         },
         "progressions": {
-          "description": "Each exercise's progression once, in the order that the exercises first use one. An exercise's `progression` is an index into this array.",
+          "description": "Each exercise's progression listed once, in the order the exercises first use one. Each exercise's `progression` field indexes into this array.",
           "type": "array",
           "items": { "$ref": "#/$defs/ProgressionEntry" }
         }
       }
     },
     "ResolvedWeek": {
-      "description": "A week with a week line. Its description is the text of its description, or null when it has none or one that is a reuse, empty, or malformed.",
+      "description": "A resolved week originating from an explicit week heading. Its `description` is plain text, or null if absent, empty, malformed, or a reuse.",
       "type": "object",
       "required": ["week", "name", "description", "days"],
       "additionalProperties": false,
@@ -37,7 +37,7 @@
       }
     },
     "ResolvedDay": {
-      "description": "A day with a day line, and its exercises in the order of the day. Its description is as a week's.",
+      "description": "A resolved day originating from an explicit day heading, containing its exercises in scheduled order. Its `description` follows the same rules as `ResolvedWeek`.",
       "type": "object",
       "required": ["day", "name", "description", "exercises"],
       "additionalProperties": false,
@@ -52,7 +52,7 @@
       }
     },
     "ResolvedExercise": {
-      "description": "An exercise of a day: a line written on that day or repeated there from another week, with everything it reuses and inherits.",
+      "description": "A resolved exercise on a day (either written directly on that day or repeated from another week), with all reuse, overrides, and inheritance applied.",
       "type": "object",
       "required": [
         "exercise",
@@ -70,11 +70,11 @@
       "properties": {
         "exercise": { "$ref": "#/$defs/Identity" },
         "span": {
-          "description": "Where the exercise line is written, which may be in another week.",
+          "description": "The source span where the exercise line was written (which may reside in another week for repeated lines).",
           "$ref": "#/$defs/Span"
         },
         "variants": {
-          "description": "The variants, with their names as written. Exactly one is current: the first marked `!`, or the first when none is marked.",
+          "description": "Exercise variants with their names preserved as written. Exactly one variant is marked `current`: the first marked with `!`, or the first variant if none is marked.",
           "type": "array",
           "minItems": 1,
           "contains": {
@@ -100,7 +100,7 @@
         "superset": { "type": ["string", "null"] },
         "warmup": { "$ref": "#/$defs/Warmup" },
         "setVariations": {
-          "description": "The set variations in order. Exactly one is current, unless there are none.",
+          "description": "Set variations in written order. When non-empty, exactly one variation is marked `current`.",
           "type": "array",
           "anyOf": [
             { "maxItems": 0 },
@@ -118,7 +118,7 @@
           "items": { "$ref": "#/$defs/SetVariation" }
         },
         "progression": {
-          "description": "An index into the program's progressions, or null when the exercise has none here.",
+          "description": "Zero-based index into the top-level `progressions` array, or null if the exercise has no progression here.",
           "anyOf": [
             { "$ref": "#/$defs/WholeNumber" },
             { "type": "null" }
@@ -130,17 +130,17 @@
       }
     },
     "Identity": {
-      "description": "What tells an exercise apart from the others of its day: its label and the names of its variants. Two identities compare byte for byte.",
+      "description": "The unique key distinguishing an exercise within its day: its optional label and normalized variant names. Identities are compared byte-for-byte.",
       "type": "object",
       "required": ["label", "names"],
       "additionalProperties": false,
       "properties": {
         "label": {
-          "description": "The label as written, or null.",
+          "description": "The label preserved as written, or null if unlabeled.",
           "type": ["string", "null"]
         },
         "names": {
-          "description": "The names of all the exercise's variants in order, lower-cased as the resolver compares them.",
+          "description": "All variant names in written order, lowercased for case-insensitive matching.",
           "type": "array",
           "minItems": 1,
           "items": { "type": "string" }
@@ -148,7 +148,7 @@
       }
     },
     "SetVariation": {
-      "description": "A set list of the exercise, with its section-wide values applied. Exactly one set variation of an exercise is current: the first marked `!`, or the first when none is marked.",
+      "description": "A resolved set variation with section-wide overrides applied. Exactly one variation per exercise is marked `current`: the first marked with `!`, or the first variation if none is marked.",
       "type": "object",
       "required": ["variation", "current", "sets"],
       "additionalProperties": false,
@@ -163,10 +163,10 @@
       }
     },
     "Warmup": {
-      "description": "The warmup of an exercise.",
+      "description": "The resolved warmup configuration for an exercise.",
       "oneOf": [
         {
-          "description": "No warmup is given or inherited, so the default warmup applies.",
+          "description": "No warmup was specified or inherited, so the default warmup applies.",
           "type": "object",
           "required": ["kind"],
           "additionalProperties": false,
@@ -175,7 +175,7 @@
           }
         },
         {
-          "description": "The warmup is turned off.",
+          "description": "Warmup is explicitly disabled (`warmup: none`).",
           "type": "object",
           "required": ["kind"],
           "additionalProperties": false,
@@ -184,7 +184,7 @@
           }
         },
         {
-          "description": "The warmup sets. A percentage in them is of the first working set's weight.",
+          "description": "Explicit warmup sets. Any percentage load is relative to the first working set's weight.",
           "type": "object",
           "required": ["kind", "sets"],
           "additionalProperties": false,
@@ -200,7 +200,7 @@
       ]
     },
     "ResolvedSet": {
-      "description": "One set to do, with the values that apply to it. A load in `%` is a percentage of 1RM in a set variation.",
+      "description": "A single concrete set with all effective values resolved. Inside a working set variation, a `%` load is a percentage of the exercise's one-rep max.",
       "type": "object",
       "required": [
         "set",
@@ -231,7 +231,7 @@
           ]
         },
         "rest": {
-          "description": "The rest after the set in seconds, or null for the default rest.",
+          "description": "Rest duration after the set in seconds, or null to use the default rest.",
           "anyOf": [
             { "$ref": "#/$defs/WholeNumber" },
             { "type": "null" }
@@ -242,7 +242,7 @@
       }
     },
     "Rpe": {
-      "description": "A target effort, and whether the lifter logs the effort reached.",
+      "description": "A target RPE (rate of perceived exertion) and whether the lifter logs the actual RPE achieved.",
       "type": "object",
       "required": ["value", "logs"],
       "additionalProperties": false,
@@ -252,7 +252,7 @@
       }
     },
     "SetTimer": {
-      "description": "How long a timed set lasts in seconds, and whether the clock counts up.",
+      "description": "Duration of a timed set in seconds and whether the timer counts up.",
       "type": "object",
       "required": ["seconds", "countsUp"],
       "additionalProperties": false,
@@ -262,7 +262,7 @@
       }
     },
     "Update": {
-      "description": "A custom call that runs when a workout is updated.",
+      "description": "A custom script call (variables and optional script) evaluated when a workout is updated.",
       "type": "object",
       "required": ["variables", "script"],
       "additionalProperties": false,
@@ -277,7 +277,7 @@
       }
     },
     "ProgressionEntry": {
-      "description": "The progression of one exercise across the program.",
+      "description": "An entry associating an exercise identity with its program-wide progression.",
       "type": "object",
       "required": ["exercise", "progression"],
       "additionalProperties": false,
@@ -287,10 +287,10 @@
       }
     },
     "ExerciseProgression": {
-      "description": "A rule for changing the load or reps from one workout to the next. It is never `none`.",
+      "description": "A rule defining how an exercise's load or reps progress from one workout to the next. Never `none`.",
       "oneOf": [
         {
-          "description": "Linear progression: raise the load after enough successes and lower it after enough failures. Values not written are null.",
+          "description": "Linear progression: increases the load after a threshold of successful attempts and decreases it after a threshold of failures. Omitted fields are null.",
           "type": "object",
           "required": [
             "kind",
@@ -338,7 +338,7 @@
           }
         },
         {
-          "description": "Double progression: add reps up to a maximum, then raise the load and start again from the minimum.",
+          "description": "Double progression: increases reps up to `maxReps`, then increases the load and resets reps to `minReps`.",
           "type": "object",
           "required": ["kind", "increase", "minReps", "maxReps"],
           "additionalProperties": false,
@@ -350,7 +350,7 @@
           }
         },
         {
-          "description": "Raise the load once the reps of all sets add up to a threshold.",
+          "description": "Sum progression: increases the load once total reps across all sets reach `repsThreshold`.",
           "type": "object",
           "required": ["kind", "repsThreshold", "increase"],
           "additionalProperties": false,
@@ -361,7 +361,7 @@
           }
         },
         {
-          "description": "A progression defined by state variables and a script.",
+          "description": "Custom progression defined by state variables and an optional script.",
           "type": "object",
           "required": ["kind", "variables", "script"],
           "additionalProperties": false,
@@ -382,7 +382,7 @@
       ]
     },
     "Address": {
-      "description": "An address points at one week, day, exercise, or set of a resolved program, so that data outside the language can refer to it. It is built from the keys of the same name on the path down to the thing it points at: the `week` of its week, the `day` of its day, the `exercise` of its exercise, and the `variation` and `set` of its set. Each address is unique within a program, and the same program text always gives the same addresses. An edit can move them: a week inserted above others renumbers the later weeks, and the same holds for days, set variations, and sets. So data kept outside the language should store an address with a hash of the program text it was built from. Equipment, order numbers, the place of an exercise in its day, and the `!` marks are not part of an address.",
+      "description": "An address uniquely identifies a week, day, exercise, or set within a resolved program so external state can reference it. Each address collects the identifying keys along the path to its target: `week`, `day`, `exercise`, `variation`, and `set`. Addresses are unique within a program and deterministic for identical source text. Because edits can shift them (for example, inserting a week renumbers subsequent weeks, and the same applies to days, set variations, and sets), external state keyed by addresses should pair them with a hash of the source text. Equipment, order numbers, relative position within a day, and `!` markers are excluded from addresses.",
       "oneOf": [
         { "$ref": "#/$defs/WeekAddress" },
         { "$ref": "#/$defs/DayAddress" },
@@ -391,7 +391,7 @@
       ]
     },
     "WeekAddress": {
-      "description": "The address of a week: its `week`. `Address` gives the rules for every address.",
+      "description": "Address of a week, identified by its `week` ordinal. See `Address` for general addressing rules.",
       "type": "object",
       "required": ["week"],
       "additionalProperties": false,
@@ -400,7 +400,7 @@
       }
     },
     "DayAddress": {
-      "description": "The address of a day: the `week` of its week and its `day`. `Address` gives the rules for every address.",
+      "description": "Address of a day, identified by its `week` and `day` ordinals. See `Address` for general addressing rules.",
       "type": "object",
       "required": ["week", "day"],
       "additionalProperties": false,
@@ -410,7 +410,7 @@
       }
     },
     "ExerciseAddress": {
-      "description": "The address of an exercise: the `week` and `day` of its day, and its `exercise` identity. `Address` gives the rules for every address.",
+      "description": "Address of an exercise, identified by its `week` and `day` ordinals and its `exercise` identity. See `Address` for general addressing rules.",
       "type": "object",
       "required": ["week", "day", "exercise"],
       "additionalProperties": false,
@@ -421,7 +421,7 @@
       }
     },
     "SetAddress": {
-      "description": "The address of a set: the address of its exercise, the `variation` of its set variation, and its `set`. `variation` is null for a warmup set. `Address` gives the rules for every address.",
+      "description": "Address of a set, identified by its exercise address, `variation` ordinal (null for warmup sets), and `set` ordinal. See `Address` for general addressing rules.",
       "type": "object",
       "required": ["week", "day", "exercise", "variation", "set"],
       "additionalProperties": false,
@@ -439,7 +439,7 @@
       }
     },
     "Span": {
-      "description": "A stretch of source text. The end is the place just after its last character.",
+      "description": "A half-open range of source text, where `end` is the position immediately after the last character.",
       "type": "object",
       "required": ["start", "end"],
       "additionalProperties": false,
@@ -449,7 +449,7 @@
       }
     },
     "Location": {
-      "description": "A place in the source. Lines count from 1. Columns count from 0 in UTF-16 code units.",
+      "description": "A position in the source text. Lines are 1-based; columns are 0-based and measured in UTF-16 code units.",
       "type": "object",
       "required": ["line", "column"],
       "additionalProperties": false,
@@ -463,7 +463,7 @@
       }
     },
     "SetReps": {
-      "description": "The reps of one set: a minimum, an optional maximum for a range, and whether this set is done for as many reps as possible.",
+      "description": "Repetitions for a single concrete set: a minimum count, an optional maximum for a rep range, and whether the set is AMRAP (as many reps as possible).",
       "type": "object",
       "required": ["min", "max", "amrap"],
       "additionalProperties": false,
@@ -479,7 +479,7 @@
       }
     },
     "Amount": {
-      "description": "A signed amount in a unit, such as the step of a progression.",
+      "description": "A numeric amount paired with a unit (such as a load or progression increment).",
       "type": "object",
       "required": ["amount", "unit"],
       "additionalProperties": false,
@@ -489,7 +489,7 @@
       }
     },
     "Variable": {
-      "description": "A state variable of a custom call: its name, whether the lifter is prompted for it, and its starting value, whose unit is null for a plain number.",
+      "description": "A state variable for a custom call: its name, whether the lifter is prompted for it, and its initial value (with a null unit for plain numbers).",
       "type": "object",
       "required": ["name", "prompts", "value"],
       "additionalProperties": false,
@@ -513,10 +513,10 @@
       }
     },
     "Script": {
-      "description": "The script of a custom call.",
+      "description": "The script body or script reuse attached to a custom call.",
       "oneOf": [
         {
-          "description": "A script written in place, kept as written between its delimiters.",
+          "description": "An inline script block, preserved verbatim between its delimiters.",
           "type": "object",
           "required": ["kind", "text"],
           "additionalProperties": false,
@@ -526,7 +526,7 @@
           }
         },
         {
-          "description": "A reference to the script of another exercise.",
+          "description": "A reference reusing another exercise's script.",
           "type": "object",
           "required": ["kind", "label", "name", "week", "day"],
           "additionalProperties": false,
@@ -551,22 +551,22 @@
       ]
     },
     "Decimal": {
-      "description": "A decimal number kept as written: an optional minus sign, ASCII digits, and an optional fraction with digits on both sides of the point. Only the amounts in a property value can be negative.",
+      "description": "A decimal number preserved as written: an optional leading minus sign, ASCII integer digits, and an optional fractional part with digits on both sides of the decimal point. Negative values are only valid in property amounts.",
       "type": "string",
       "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
     },
     "Unit": {
-      "description": "The unit of a load or amount: pounds, kilograms or a percentage.",
+      "description": "The unit for a load or amount: pounds, kilograms, or a percentage.",
       "enum": ["lb", "kg", "%"]
     },
     "WholeNumber": {
-      "description": "A whole number that fits in an unsigned 32-bit integer.",
+      "description": "A whole number representable as an unsigned 32-bit integer.",
       "type": "integer",
       "minimum": 0,
       "maximum": 4294967295
     },
     "Ordinal": {
-      "description": "A number that counts from 1, in order: a week among the weeks with a week line, a day among the days of its week with a day line, a set variation of its exercise, or a set of its list.",
+      "description": "A 1-based ordinal index: a week among explicit weeks, a day among explicit days in its week, a set variation within an exercise, or a set within its list.",
       "type": "integer",
       "minimum": 1,
       "maximum": 4294967295

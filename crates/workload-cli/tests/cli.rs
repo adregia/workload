@@ -1,4 +1,4 @@
-//! End-to-end tests that run the built `workload` binary.
+//! End-to-end integration tests exercising the compiled `workload` binary.
 
 use std::process::{Command, Output};
 
@@ -37,7 +37,7 @@ fn no_arguments_prints_usage() {
 }
 
 proptest! {
-    // Each case starts a process, so keep the count modest.
+    // Each case spawns a child process, so keep the case count modest.
     #![proptest_config(ProptestConfig::with_cases(64))]
 
     #[test]

@@ -1,6 +1,6 @@
 {
   "rules": ["repeats.range-either-side"],
-  "note": "The order of the lines in a day is Workload's own choice. Each exercise's `span` is where its line is written.",
+  "note": "The ordering of lines within a day is Workload's own choice. Each exercise's `span` points to where its line was originally written.",
   "diagnostics": [],
   "exercises": ["Turkish Get-Up", "Suitcase Carry"],
   "resolution": [],

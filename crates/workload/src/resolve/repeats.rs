@@ -1,69 +1,70 @@
-//! Places each exercise line on the days of the resolved program: in the
-//! week it is written in and in every week of its range, at the place its
-//! order number gives.
+//! Places each exercise line onto the days of the resolved program: in the
+//! week where it's written and in every week of its repeat range, ordered by
+//! its optional order number.
 //!
 //! # Rules
 //!
-//! - **(observed)** A line is identified by its label and its exercise
-//!   name. Names compare whatever their case, as in the exercise list, and
-//!   lines with different labels are different exercises. The same
-//!   exercise twice on one day is an error.
-//! - Labels compare exactly as written. Equipment is not part of the
-//!   identity. A line with several variants is identified by all its
-//!   variant names, in order. (Our own choice.)
-//!   **(pending)** Whether upstream compares labels whatever their case,
-//!   whether equipment tells two lines apart, and how variants identify a
-//!   line.
-//! - Of two lines of the same exercise on one day, the second is the error.
-//!   It is reported at the first character of its header that is not
-//!   whitespace, with the header as written without the whitespace around
-//!   it, and it names the week it is written in. That line is placed
-//!   nowhere, so its reuse gives no error, though its names are still
-//!   checked against the exercise list. (Our own choice.)
-//! - Only the weeks with a week line and the days with a day line are in
-//!   the resolved program. Weeks count from 1 in order, and so do the days
-//!   of a week, counting only those. The lines of other weeks and days have
-//!   a structure error already, and are not placed. Neither is a line whose
-//!   header has a syntax error. (Our own choice.)
-//! - **(observed)** A line is placed in the week it is written in and in
-//!   every week of its range, on either side of that week. The weeks of the
-//!   range that do not exist are left out.
-//! - In each of those weeks it goes on the day with the same number as the
-//!   day it is written on. A week without that day gets no copy. (Our own
+//! - **(observed)** An exercise line is identified by its label and exercise
+//!   name. Exercise names are compared case-insensitively (matching the
+//!   exercise list), and lines with distinct labels count as distinct
+//!   exercises. Placing the same exercise twice on one day is an error.
+//! - Labels are compared verbatim, and equipment isn't part of a line's
+//!   identity. A line with multiple variants is identified by all of its
+//!   variant names in order. (Our own choice.)
+//!   **(pending)** Whether upstream compares labels case-insensitively,
+//!   whether equipment distinguishes two lines, and how variants determine a
+//!   line's identity.
+//! - When two lines for the same exercise appear on one day, the second is
+//!   reported as an error at the first non-whitespace character of its header,
+//!   quoting the trimmed header and naming the week where it's written. That
+//!   duplicate line isn't placed anywhere, so its reuse produces no errors,
+//!   though its exercise names are still validated against the exercise list.
+//!   (Our own choice.)
+//! - Only weeks with a week heading and days with a day heading appear in the
+//!   resolved program. Weeks are numbered sequentially from 1, as are the days
+//!   within each week, counting only headed weeks and days. Lines in unheaded
+//!   weeks or days already carry structural errors and aren't placed; lines
+//!   whose headers have syntax errors are likewise skipped. (Our own choice.)
+//! - **(observed)** A line is placed in the week where it's written as well as
+//!   in every week of its repeat range (both earlier and later). Weeks in the
+//!   range that don't exist in the program are omitted.
+//! - In each target week, the repeated line lands on the day with the same
+//!   ordinal number as its source day; weeks with fewer days receive no copy.
+//!   (Our own choice.)
+//!   **(pending)** How upstream handles a target week with fewer days.
+//! - A repeat range whose start week exceeds its end week adds no weeks, and
+//!   week 0 doesn't exist. (Our own choice.)
+//!   **(pending)** How upstream handles reversed ranges and week 0.
+//! - **(observed)** A line written directly on a day completely overrides any
+//!   copy of the same exercise repeated onto that day from another week.
+//!   Nothing from the repeated line is retained, even if the written line has
+//!   no sections.
+//! - When two lines from other weeks repeat the same exercise onto the same
+//!   day, the earlier-written line wins the slot. The later-written line
+//!   produces a duplicate-exercise error once per line, naming the first week
+//!   in which the collision occurs. (Our own choice.)
+//!   **(pending)** How upstream resolves colliding repeats.
+//! - **(doc)** An order number positions a line within its day.
+//! - Unnumbered lines preserve source order, so a line repeated from an
+//!   earlier week precedes lines written in the current week, and one repeated
+//!   from a later week follows them. An order number `n` places a line at
+//!   1-based position `n` within the day, or at the end if the day is shorter.
+//!   Ties preserve source order, and order 0 is treated as order 1. (Our own
 //!   choice.)
-//!   **(pending)** What upstream does with a week that has fewer days.
-//! - A range whose first week is after its last adds no weeks, and week 0
-//!   does not exist. (Our own choice.)
-//!   **(pending)** What upstream does with either.
-//! - **(observed)** A line written on a day replaces the copy of a line of
-//!   the same exercise repeated there from another week. Nothing of the
-//!   repeated line is kept, even when the written line has no sections.
-//! - When two lines written in other weeks repeat the same exercise onto
-//!   one day, the line written first keeps the day. The line written later
-//!   is the error of the same exercise twice on one day, once for each such
-//!   line, naming the first week where it happens. (Our own choice.)
-//!   **(pending)** What upstream does.
-//! - **(doc)** An order number places a line within its day.
-//! - Lines without an order number keep source order, so a line repeated
-//!   from an earlier week comes before the lines written in the week, and
-//!   one repeated from a later week comes after them. An order number `n`
-//!   puts the line at place `n` of the day, or at its end when the day is
-//!   shorter. Lines with the same order keep source order, and order 0 is
-//!   the same as order 1. (Our own choice.)
 //!   **(pending)** Open question 13: how upstream orders lines with and
-//!   without an order number.
+//!   without order numbers.
 //!
-//!   The day is built like this: start from the lines without an order
-//!   number, in source order. Then take the lines with one, by order and
-//!   then source order, and put each at place `n`, or just after the line
-//!   put before it if that is later, or at the end if the day is shorter.
-//! - A template line, with `used: none`, is placed like any other line, and
-//!   the rules for the same exercise twice on one day and for a written
-//!   line replacing a repeated one treat it like one. On its day it comes
-//!   after every line that is not a template, in source order, and takes
-//!   no place, so an order number counts only the other lines. (Our own
-//!   choice.)
-//!   **(pending)** Whether upstream counts a template when it orders a day.
+//!   Day ordering is constructed as follows: start with the unnumbered lines
+//!   in source order, then process numbered lines sorted by `(order, source
+//!   order)`, inserting each at position `n`, immediately after the previously
+//!   inserted numbered line if that position is later, or at the end if the
+//!   day is shorter.
+//! - A template line (`used: none`) is placed like any other line and
+//!   participates in the duplicate-exercise and repeat-override rules. Within
+//!   its day, it follows all non-template lines in source order and occupies
+//!   no numbered slot, so order numbers count only non-template lines. (Our
+//!   own choice.)
+//!   **(pending)** Whether upstream counts template lines when ordering a day.
 
 use std::collections::{HashMap, HashSet};
 use std::iter;

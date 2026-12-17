@@ -1,9 +1,10 @@
-//! Encodes a [`Resolved`] program as JSON. The functions follow the shape
-//! that [`Resolved::to_json`] documents, from the program down to its sets.
+//! Serializes a [`Resolved`] program to JSON. Encoding helpers follow the
+//! schema documented on [`Resolved::to_json`], descending from the resolved
+//! program root down to individual sets.
 //!
-//! The shape is Workload's own. (Our own choice.) It shares its leaves with
-//! the program JSON, so a span, a progression, or a script is the same
-//! object in both.
+//! The schema is Workload's own. (Our own choice.) Leaf shapes are shared with
+//! program JSON, so spans, progressions, and scripts use identical object
+//! structures in both.
 
 use std::collections::HashMap;
 
@@ -18,16 +19,17 @@ use crate::{DescriptionContent, Header, Progress, Variant};
 type Identity<'a> = (Option<&'a str>, Vec<String>);
 
 impl Resolved<'_> {
-    /// The resolved program as JSON, so that tools in any language can read
-    /// its concrete sets and point at them.
+    /// Serializes the resolved program to JSON so tooling in any language can
+    /// read concrete sets and address individual elements.
     ///
-    /// It follows the conventions of
-    /// [`Program::to_json`](crate::model::Program::to_json): keys are camel
-    /// case, every key of a shape is always present with `null` where a
-    /// value is absent, a variant is an object whose first key is `kind`,
-    /// and a decimal is a string that holds the number as written. A span,
-    /// a progression, a variable, and a script have the shapes they have
-    /// there, and a progression is never `none`. The errors are not in it.
+    /// Encoding follows the conventions of
+    /// [`Program::to_json`](crate::model::Program::to_json): keys use
+    /// camelCase, every key defined for a shape is always present (with `null`
+    /// for absent optional values), tagged variants are objects whose first key
+    /// is `kind`, and decimals are strings preserving the exact digits as
+    /// written. Spans, progressions, state variables, and scripts reuse the
+    /// same shapes as program JSON, except that a resolved progression is never
+    /// `"none"`. Diagnostics aren't included in the output.
     ///
     /// ```text
     /// Resolved      { weeks: [Week], progressions: [{ exercise: Identity, progression: Progression }] }
@@ -47,33 +49,32 @@ impl Resolved<'_> {
     ///                 rest, auto, label }
     /// ```
     ///
-    /// - `week`, `day`, `variation`, and `set` are numbers from 1, in order.
-    ///   Weeks count only those with a week line, and days only those with
-    ///   a day line.
-    /// - The `name` of a week or day is the name in its heading. Its
-    ///   `description` is the text of its description, and `null` when it
-    ///   has none, or one that is a reuse, empty, or malformed.
-    /// - An exercise's `exercise` is its identity: its `label` as written,
-    ///   and the `names` of all its variants in order, lower-cased as the
-    ///   resolver compares them, so that two identities compare byte for
-    ///   byte. The names as written are in `variants`, where exactly one is
-    ///   `current`.
-    /// - `span` is where the exercise line is written, which may be in
-    ///   another week.
-    /// - `progression` is `null`, or an index into `progressions`. That
-    ///   table holds each exercise's progression once, in the order that
-    ///   the exercises first use one, because one exercise has one
-    ///   progression across the program.
-    /// - A set's `rest` is `null` for the default rest. A `load` in `%` is
-    ///   a percentage of 1RM in a set variation, and of the first working
-    ///   set's weight in a warmup.
+    /// - `week`, `day`, `variation`, and `set` are sequential 1-based numbers.
+    ///   Only weeks with an explicit week line and days with an explicit day
+    ///   line are counted.
+    /// - A week's or day's `name` comes from its heading. Its `description` is
+    ///   the plain text of its current description, or `null` if none is
+    ///   present or if the description is a reuse, empty, or malformed.
+    /// - An exercise's `exercise` field is its normalized identity: the `label`
+    ///   as written, plus all variant `names` in written order, lowercased as
+    ///   the resolver compares them so identities can be compared byte for
+    ///   byte. Original variant names appear in `variants`, where exactly one
+    ///   entry has `current: true`.
+    /// - `span` locates the source exercise line as written, which may reside
+    ///   in another week.
+    /// - `progression` is either `null` or a 0-based index into `progressions`.
+    ///   Because each exercise has at most one progression across the program,
+    ///   that table records each exercise's progression once in order of first
+    ///   use.
+    /// - A set's `rest` is `null` when default rest applies. A `%` `load`
+    ///   represents a percentage of 1RM in a working set variation, and a
+    ///   percentage of the first working set's load in a warmup.
     ///
-    /// An address points at a week, a day, an exercise, or a set. It is the
-    /// keys of the same name on the path down to it: `{ week }`,
-    /// `{ week, day }`, `{ week, day, exercise }`, or
-    /// `{ week, day, exercise, variation, set }`, where `variation` is
-    /// `null` for a warmup set. `schemas/resolved.schema.json` describes
-    /// the JSON and the addresses.
+    /// Element addresses reference a week, day, exercise, or set by collecting
+    /// the corresponding keys along the path: `{ week }`, `{ week, day }`,
+    /// `{ week, day, exercise }`, or `{ week, day, exercise, variation, set }`
+    /// (with `variation: null` for warmup sets). Both the JSON format and
+    /// address shapes are specified in `schemas/resolved.schema.json`.
     pub fn to_json(&self) -> Value {
         let mut progressions = Progressions::default();
         let weeks = (self.weeks().iter().enumerate())

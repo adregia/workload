@@ -1,9 +1,10 @@
-//! Encodes a [`Program`] as JSON. The functions follow the shape that
-//! [`Program::to_json`] documents, from the program down to its leaves.
+//! Serializes a [`Program`] to JSON. Encoding helpers follow the schema
+//! documented on [`Program::to_json`], descending from the program root to its
+//! leaf nodes.
 //!
-//! The shape is Workload's own. (Our own choice.) Its leaves are named as
-//! in the tree JSON of the conformance suite, so a set group, a modifier or
-//! a reuse is the same object in both.
+//! The schema is Workload's own. (Our own choice.) Leaf shapes match the
+//! conformance suite's tree JSON, so set groups, modifiers, and reuse
+//! references use identical object structures in both.
 
 mod decode;
 
@@ -20,13 +21,14 @@ use crate::{
 pub(crate) type Fields = Vec<(&'static str, Value)>;
 
 impl Program {
-    /// The program as JSON, so that tools in any language can read it.
+    /// Serializes the program to JSON so tooling in any language can consume
+    /// it.
     ///
-    /// Keys are camel case. Every key of a shape is always present, with
-    /// `null` where a value is absent. A variant is an object whose first
-    /// key is `kind`. A decimal is a string that holds the number as
-    /// written, such as `"2.50"`, so it reads the same on every platform. A
-    /// whole number is a number.
+    /// Object keys use camelCase, and every key defined for a shape is always
+    /// present (using `null` for absent optional values). Tagged variants are
+    /// objects whose first key is `kind`. Decimals are encoded as strings
+    /// preserving the exact digits as written (such as `"2.50"`) for
+    /// platform-independent parsing, while whole numbers are JSON numbers.
     ///
     /// ```text
     /// Program      { weeks: [Week] }
@@ -86,11 +88,11 @@ impl Program {
     /// Note         { span: Span, text }
     /// ```
     ///
-    /// A [`Span`] or [`Location`] counts lines from 1 and columns from 0 in
-    /// UTF-16 code units. A span's `end` is the place just after its
-    /// last character. A `text` or `headerText` is the source as written,
-    /// whitespace included. An `amount` or the `value` of an RPE is a
-    /// decimal.
+    /// [`Span`] and [`Location`] values use 1-based line numbers and 0-based
+    /// columns in UTF-16 code units; a span's `end` is exclusive (immediately
+    /// after its last character). Every `text` and `headerText` field preserves
+    /// the raw source text including whitespace. Each `amount` field and RPE
+    /// `value` is encoded as a decimal string.
     pub fn to_json(&self) -> Value {
         object(vec![("weeks", array(self.weeks(), week))])
     }

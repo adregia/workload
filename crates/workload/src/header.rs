@@ -1,58 +1,61 @@
-//! Parses the header of an exercise line: everything before its first `/`.
+//! Parses the header of an exercise line (everything preceding its first `/`).
 //!
 //! # Rules
 //!
-//! - **(doc)** A header is an optional label and `:`, one or more exercise
-//!   variants separated by `|`, optional equipment after `,`, and an
-//!   optional position bracket `[`…`]`.
-//! - The parts are found in this order: the bracket starts at the first `[`,
-//!   the label ends at the first `:` before it, and the variants end at the
-//!   first `,` after the label. (Our own choice.)
-//!   **(pending)** Whether upstream reads a `,` in a name as name text or
-//!   as the start of the equipment.
-//! - **(doc)** A variant may start with `!` to mark it as the current one,
-//!   and whitespace may follow the `!`. Whitespace around a name is not
-//!   part of it. (Our own choice for the whitespace around a name.)
-//! - **(observed)** A name cannot hold `/`, `{`, `}`, `(`, `)`, `#`, `[`,
-//!   `]`, `|`, `!` or `:`, apart from the leading `!` above. Any other
-//!   character is name text, including digits, `-`, `'` and non-ASCII
-//!   letters. The label and the equipment follow the same rule. (Our own
-//!   choice for those two.)
-//!   **(observed)** A `|` before the label's `:` is an error.
-//! - **(doc)** The position bracket holds an order number, a week range
-//!   `first-last`, or both as `order, first-last`.
-//!   **(observed)** A second range after the first
-//!   one, with or without an order, is accepted and ignored. Whitespace
-//!   inside the bracket is ignored, and only whitespace may follow the `]`.
-//!   **(pending)** A third range is an error.
-//! - **(observed)** Order and week numbers are whole numbers.
-//!   A number above 4294967295 is an error. (Our own choice.)
-//!   **(pending)** What upstream does with very large numbers.
+//! - **(doc)** A header consists of an optional label terminated by `:`, one or
+//!   more exercise variants separated by `|`, optional equipment after `,`, and
+//!   an optional position bracket `[`…`]`.
+//! - Components are located in a fixed order: the position bracket begins at
+//!   the first `[`, the label ends at the first `:` before it, and the variant
+//!   list ends at the first `,` after the label. (Our own choice.)
+//!   **(pending)** Whether upstream treats a `,` inside an exercise name as
+//!   part of the name or as the start of the equipment specification.
+//! - **(doc)** A variant may be prefixed with `!` to mark it as current, with
+//!   optional whitespace between `!` and the name. Leading and trailing
+//!   whitespace around a name is trimmed. (Our own choice for whitespace around
+//!   names.)
+//! - **(observed)** Exercise names cannot contain `/`, `{`, `}`, `(`, `)`, `#`,
+//!   `[`, `]`, `|`, `!`, or `:`, aside from the leading `!` marker noted above.
+//!   All other characters (including digits, `-`, `'`, and non-ASCII letters)
+//!   are valid name text. Labels and equipment follow the same restriction. (Our
+//!   own choice for labels and equipment.)
+//!   **(observed)** A `|` appearing before the label's `:` is rejected as an
+//!   error.
+//! - **(doc)** The position bracket specifies an order number, a week range
+//!   (`first-last`), or both (`order, first-last`).
+//!   **(observed)** A second week range following the first (with or without
+//!   an order number) is accepted and ignored. Whitespace inside the bracket is
+//!   ignored, and only whitespace may follow the closing `]`.
+//!   **(pending)** A third week range is rejected as an error.
+//! - **(observed)** Order and week numbers must be whole numbers. Values
+//!   exceeding 4294967295 (`u32::MAX`) are rejected as errors. (Our own
+//!   choice.)
+//!   **(pending)** How upstream handles very large numbers.
 
 use crate::diagnostic::Expected;
 use crate::scan::{Cursor, NumberExpected, SyntaxError};
 use std::fmt;
 
-/// What the header parser expected where it found a problem.
+/// Syntax elements expected by the header parser when an error occurs.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HeaderExpected {
-    /// A label before the `:` in an exercise header.
+    /// A label preceding the `:` in an exercise header.
     Label,
     /// An exercise name.
     ExerciseName,
-    /// Equipment after the `,` in an exercise header.
+    /// Equipment following the `,` in an exercise header.
     Equipment,
-    /// Name text, which cannot hold `/`, `{`, `}`, `(`, `)`, `#`, `[`, `]`,
-    /// `|`, `!` or `:`.
+    /// Valid name text (excluding `/`, `{`, `}`, `(`, `)`, `#`, `[`, `]`, `|`,
+    /// `!`, and `:`).
     NameText,
-    /// An order number or a week range inside `[`…`]`.
+    /// An order number or week range inside `[`…`]`.
     Position,
-    /// The `-` between the first and last week of a range.
+    /// A `-` separating the first and last week of a range.
     LastWeek,
-    /// A `]` closing the position bracket.
+    /// A closing `]` for the position bracket.
     PositionEnd,
-    /// The end of the header after its position bracket.
+    /// End of the header following its position bracket.
     HeaderEnd,
 }
 
@@ -73,7 +76,8 @@ impl fmt::Display for HeaderExpected {
     }
 }
 
-/// The header of an exercise line: what is trained and where it is placed.
+/// The parsed header of an exercise line, specifying what is being trained and
+/// where it's placed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Header {
     label: Option<String>,
@@ -83,29 +87,29 @@ pub struct Header {
 }
 
 impl Header {
-    /// The label before `:`, which tells apart two lines of the same
-    /// exercise.
+    /// The optional label before `:`, used to disambiguate multiple lines for
+    /// the same exercise.
     pub fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }
 
-    /// The exercise variants, in order. Never empty.
+    /// The exercise variants in written order (guaranteed non-empty).
     pub fn variants(&self) -> &[Variant] {
         &self.variants
     }
 
-    /// The equipment after `,`.
+    /// The optional equipment specifier following `,`.
     pub fn equipment(&self) -> Option<&str> {
         self.equipment.as_deref()
     }
 
-    /// The order and week range in `[`…`]`.
+    /// The optional order and week range enclosed in `[`…`]`.
     pub fn position(&self) -> Option<&Position> {
         self.position.as_ref()
     }
 }
 
-/// One exercise of a header, as written.
+/// A single exercise variant within a header, as written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Variant {
     name: String,
@@ -113,19 +117,19 @@ pub struct Variant {
 }
 
 impl Variant {
-    /// The exercise name, without surrounding whitespace.
+    /// The exercise name with surrounding whitespace trimmed.
     pub fn name(&self) -> &str {
         &self.name
     }
 
-    /// Whether `!` marks this as the current variant.
+    /// Whether a leading `!` marks this as the current variant.
     pub fn is_current(&self) -> bool {
         self.current
     }
 }
 
-/// Where an exercise line is placed: its order within the day, the weeks it
-/// repeats in, or both.
+/// Placement metadata for an exercise line: its ordering within the day, the
+/// week range across which it repeats, or both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Position {
     order: Option<u32>,
@@ -133,18 +137,18 @@ pub struct Position {
 }
 
 impl Position {
-    /// The order within the day.
+    /// The explicit order number within the day, if specified.
     pub fn order(&self) -> Option<u32> {
         self.order
     }
 
-    /// The weeks the line repeats in.
+    /// The range of weeks across which the line repeats, if specified.
     pub fn weeks(&self) -> Option<WeekRange> {
         self.weeks
     }
 }
 
-/// A range of weeks, both ends included, as written.
+/// An inclusive range of weeks, as written in a position bracket.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WeekRange {
     first: u32,
@@ -152,12 +156,12 @@ pub struct WeekRange {
 }
 
 impl WeekRange {
-    /// The first week.
+    /// The starting week of the range (inclusive).
     pub fn first(&self) -> u32 {
         self.first
     }
 
-    /// The last week.
+    /// The ending week of the range (inclusive).
     pub fn last(&self) -> u32 {
         self.last
     }

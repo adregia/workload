@@ -1,24 +1,24 @@
-//! A cursor over one segment of an exercise line. Shared by every parser of
-//! an exercise line.
+//! A scanning cursor over a single segment of an exercise line, shared across
+//! all exercise-line parsers.
 //!
 //! # Rules
 //!
-//! - A number is digits, with an optional `.` and more digits. A `.` needs
-//!   a digit on both sides, so `.5` and `5.` are not numbers. (Our own
-//!   choice.)
+//! - A number consists of ASCII digits with an optional decimal point and
+//!   fractional digits. Both sides of `.` require at least one digit, so `.5`
+//!   and `5.` aren't valid numbers. (Our own choice.)
 //!   **(pending)** What upstream does with `.5` and `5.`.
 
 use crate::diagnostic::Expected;
 use std::fmt;
 use std::ops::Range;
 
-/// What a number has to be where a parser reads it.
+/// Numeric constraints expected by a parser when an error occurs.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NumberExpected {
-    /// A whole number, with no fraction.
+    /// A whole number without a fractional part.
     WholeNumber,
-    /// A number small enough to store.
+    /// A number small enough to fit in `u32`.
     SmallerNumber,
 }
 

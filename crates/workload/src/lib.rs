@@ -1,8 +1,9 @@
-//! Workload: a language for training programs, compatible with Liftoscript.
+//! Workload: a language for encoding training programs, compatible with
+//! Liftoscript.
 //!
-//! This crate is an independent implementation. It is written only from the
-//! public Liftoscript documentation and from behavior observed in an
-//! unmodified Liftosaur build. See the clean-implementation rule in the README.
+//! This crate is a clean, independent implementation written only from the
+//! public Liftoscript documentation and behavior observed in an unmodified
+//! Liftosaur build. See the clean-implementation rule in the README.
 
 mod annotation;
 mod diagnostic;
@@ -40,7 +41,7 @@ pub use sets::{
     Decimal, Load, LoadUnit, Modifier, Overrides, Reps, Rpe, SetGroup, SetList, SetsExpected, Timer,
 };
 
-/// The version of this crate.
+/// The current version of the `workload` crate.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[cfg(test)]

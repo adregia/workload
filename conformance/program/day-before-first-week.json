@@ -1,6 +1,6 @@
 {
   "rules": ["program.day-needs-week"],
-  "note": "Reporting the run of day lines once, at its first line, giving `found` as `##`, a space and the day's name, and holding the days in a week that was not written, are Workload's own choices.",
+  "note": "Reporting a run of day lines before the first week once at its first line, formatting `found` as `##` plus a space and the day name, and grouping those days into an implicit week are Workload's own choices.",
   "diagnostics": [],
   "structure": [
     {

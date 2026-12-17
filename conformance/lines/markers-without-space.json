@@ -1,6 +1,6 @@
 {
   "rules": ["lines.marker-no-space", "lines.day-marker-extra-hashes"],
-  "note": "The third `#` of `###` is part of the marker, so the second day is named `Day 2`.",
+  "note": "The third `#` in `###` belongs to the day marker, so the second day's name is `Day 2`.",
   "diagnostics": [],
   "tree": {
     "lines": [

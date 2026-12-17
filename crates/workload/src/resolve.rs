@@ -1,68 +1,68 @@
-//! Resolves a program; checks its exercise names against the exercises its
-//! caller knows and the values written in it, places each exercise line in
-//! every week it repeats in, resolves reuse between lines, and gives each
-//! exercise its progression, update script, warmup, description, superset,
-//! and concrete sets. The rules for checking written values are in
-//! `validate`, for placing lines in `repeats`, for reuse and section-wide
-//! values in `reuse`, for the properties a line has and copies in
-//! `properties`, for inheritance in `progressions`, `warmups`, and
-//! `descriptions`, for listing sets in `sets`, and for the JSON in `json`.
+//! Resolves a program into concrete workouts: validates exercise names against
+//! the caller's exercise list and checks written values, expands weekly
+//! repeats, resolves cross-line reuse, computes inherited progressions, update
+//! scripts, warmups, descriptions, and supersets, and expands concrete sets.
+//! Submodules own individual passes: value validation (`validate`), repeat
+//! placement (`repeats`), reuse and section-wide overrides (`reuse`), per-line
+//! and copied properties (`properties`), inheritance (`progressions`,
+//! `warmups`, and `descriptions`), set expansion (`sets`), and JSON
+//! serialization (`json`).
 //!
 //! # Rules
 //!
-//! - **(observed)** An exercise name that is not one of the user's
-//!   exercises is an error. A user's exercises are the built-in ones and the
-//!   custom ones they defined, so the caller supplies all of them. Workload
-//!   ships no list.
-//! - **(observed)** Exercise names match whatever their case. Both names are
-//!   compared after Rust's Unicode lowercase mapping, [`str::to_lowercase`].
-//!   (Our own choice for the mapping.)
-//!   **(pending)** How upstream compares the case of letters outside ASCII.
-//! - A name in the list is taken as given: whitespace in it is neither
-//!   trimmed nor collapsed, so `Yoke  Walk`, with two spaces, does not match
-//!   `Yoke Walk`. (Our own choice.)
-//!   **(pending)** Whether upstream ignores whitespace differences inside a
-//!   name.
-//! - Of two exercises in the list whose names differ only in case, lookup
-//!   finds the one given first. That holds for a built-in and a custom
-//!   exercise of the same name too. (Our own choice.)
-//!   **(pending)** Which one upstream uses.
-//! - Every variant of a header is checked, current or not. The label and
-//!   the equipment are not. (Our own choice.)
-//!   **(pending)** Whether upstream checks every variant, and whether it
-//!   checks equipment against the exercise.
-//! - **(doc)** A line with `used: none` is a template and need not name a
-//!   real exercise, so its names are not checked. Only that line is a
-//!   template. (Our own choice.)
-//!   **(pending)** Whether `used: none` carries over to the same exercise
-//!   in later weeks.
-//! - A line whose header has a syntax error is not checked, because the
-//!   parser has reported that error. (Our own choice.)
-//! - Each unknown name is an error at its first character, and the error
-//!   holds the name as written. Errors come in source order, one for each
-//!   name written. (Our own choice.)
-//!   **(pending)** Where upstream reports an unknown name.
-//! - **(doc)** A template never appears in a workout, so it is left out of
-//!   the resolved days, and a reuse may still find it. Until it is left
-//!   out at the end, it takes part in every step like any other line: it
-//!   is placed, it inherits, and it passes on its progression, warmup, and
-//!   description to the same exercise. (Our own choice for what it passes
-//!   on.)
-//!   **(pending)** Whether a template passes these on upstream other than
-//!   through a reuse.
-//! - **(doc)** `superset:` puts an exercise in a group of its day. The
-//!   groups of a day come in the order of their first exercise, and each
-//!   holds its exercises in the order of the day. Group names compare
-//!   exactly, a group may have one exercise, and a template is never in
-//!   one. An exercise's group is its own line's; a set reuse does not copy
-//!   it, and it is not inherited. (Our own choice for these details.)
-//!   **(pending)** Whether upstream compares group names whatever their
-//!   case, and what it does with a group of one.
-//! - The errors of every step come together in source order, by line and
-//!   then column. An error about one week of the program names that week,
-//!   counted from 1 among the weeks with a week line. An error's `found` is
-//!   the text at its place, cut at the end of its physical line. (Our own
-//!   choice.)
+//! - **(observed)** Naming an exercise absent from the user's exercise list is
+//!   an error. Because a user's exercises comprise both built-in and custom
+//!   exercises, the caller supplies the complete list; Workload ships none.
+//! - **(observed)** Exercise names match case-insensitively. Both sides are
+//!   folded via Rust's Unicode lowercase mapping, [`str::to_lowercase`]. (Our
+//!   own choice for the mapping.)
+//!   **(pending)** How upstream folds the case of non-ASCII letters.
+//! - Names in the list are taken verbatim: internal and surrounding whitespace
+//!   is neither trimmed nor collapsed, so `Yoke  Walk` (two spaces) doesn't
+//!   match `Yoke Walk`. (Our own choice.)
+//!   **(pending)** Whether upstream ignores internal whitespace differences in
+//!   exercise names.
+//! - When two entries in the exercise list differ only in case, lookup returns
+//!   the first one provided; the same applies when a built-in and a custom
+//!   exercise share a name. (Our own choice.)
+//!   **(pending)** Which entry upstream selects in a case collision.
+//! - Every variant in a header is validated regardless of whether it's marked
+//!   current, while labels and equipment aren't validated. (Our own choice.)
+//!   **(pending)** Whether upstream validates every variant and whether it
+//!   validates equipment against the exercise.
+//! - **(doc)** A line with `used: none` is a template and needn't name a real
+//!   exercise, so its names aren't validated. Only that individual line is
+//!   treated as a template. (Our own choice.)
+//!   **(pending)** Whether `used: none` carries over to the same exercise in
+//!   later weeks.
+//! - Lines with header syntax errors are skipped during name validation, since
+//!   the parser has already reported the error. (Our own choice.)
+//! - Each unknown exercise name is reported at its first character with the
+//!   name as written as `found`. Diagnostics are emitted in source order, once
+//!   per written name. (Our own choice.)
+//!   **(pending)** Where upstream anchors unknown-name diagnostics.
+//! - **(doc)** A template never appears in a workout, so it's omitted from
+//!   resolved days, though reuse directives can still target it. Until omitted
+//!   at the end of resolution, a template participates in every pass like a
+//!   normal line: it's placed, inherits properties, and passes its progression,
+//!   warmup, and description on to the same exercise. (Our own choice for what
+//!   it passes on.)
+//!   **(pending)** Whether upstream lets a template propagate these properties
+//!   other than through explicit reuse.
+//! - **(doc)** `superset:` assigns an exercise to a named group within its day.
+//!   A day's groups appear in order of their first member, and each group lists
+//!   its exercises in day order. Group names are compared case-sensitively,
+//!   single-exercise groups are permitted, and templates never join a group.
+//!   Superset membership belongs strictly to the line where it's written: set
+//!   reuse doesn't copy it, and later weeks don't inherit it. (Our own choice
+//!   for these details.)
+//!   **(pending)** Whether upstream compares superset group names
+//!   case-insensitively and how it handles a single-exercise group.
+//! - Diagnostics from all passes are merged in source order (by line, then
+//!   column). Week-specific errors record the 1-based week number counted among
+//!   weeks with an explicit week line. Each diagnostic's `found` text is the
+//!   source slice at its location, truncated at the end of its physical line.
+//!   (Our own choice.)
 
 mod descriptions;
 mod json;
@@ -86,45 +86,46 @@ use crate::model::{Day, Entry, Heading, Location, Program, Section, Week};
 use crate::scan::{is_whitespace_or_continuation, utf16_len};
 use crate::{CustomCall, Header, Progress, PropertyValue, SectionKind, SetList};
 
-/// What the resolver expected where it found a problem.
+/// Semantic constraints expected by the resolver when a diagnostic is reported.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResolveExpected {
-    /// An exercise in the caller's exercise list.
+    /// An exercise present in the caller's exercise list.
     KnownExercise,
-    /// An exercise that no other line of the day has, by label and name.
+    /// An exercise not already present on the same day (by label and name).
     ExerciseOncePerDay,
-    /// An exercise line that the reuse names.
+    /// An existing exercise line matching the reuse reference.
     ReuseTarget,
-    /// A week number in a reuse that the program has.
+    /// A week number within the bounds of the program.
     WeekInProgram,
-    /// A day number in a reuse that its week has.
+    /// A day number within the bounds of the target week.
     DayInWeek,
-    /// The line to reuse on one day of the week, or a bracket that gives
-    /// the day.
+    /// A reuse target appearing on a single day of the week, or an explicit
+    /// `[day]` or `[week:day]` selector.
     TargetOnOneDay,
-    /// A line to reuse that has no reuse of its own.
+    /// A reuse target that doesn't itself reuse another line.
     TargetWithoutReuse,
-    /// A line to reuse with one exercise, and no `|` variants.
+    /// A reuse target with a single exercise name and no `|` variants.
     TargetWithoutVariants,
-    /// At most one reuse on an exercise line.
+    /// At most one reuse directive per exercise line.
     OneReusePerLine,
-    /// At most one section of each of `progress:`, `update:`, `warmup:`,
-    /// and `superset:` on an exercise line.
+    /// At most one section each of `progress:`, `update:`, `warmup:`, and
+    /// `superset:` per exercise line.
     OnePropertyPerLine,
-    /// The progression the exercise already has, or `progress: none`.
+    /// A progression matching the exercise's existing one, or `progress: none`.
     OneProgressionPerExercise,
-    /// A line whose script to reuse is a `{~`…`~}` block of its own.
+    /// A reuse target whose script is an inline `{~`…`~}` block rather than
+    /// another reuse.
     TargetWithScript,
-    /// A line whose description to reuse does not reuse another.
+    /// A reuse target whose description doesn't itself reuse another line.
     DescriptionWithoutReuse,
-    /// An RPE from 0 to 10.
+    /// An RPE value between 0 and 10 (inclusive).
     RpeInRange,
     /// A set label of at most 8 characters.
     ShorterSetLabel,
-    /// Attempts needed of 1 or more.
+    /// An attempts-needed count of 1 or more.
     AttemptsNeeded,
-    /// At most 1000 sets in one set list or warmup.
+    /// At most 1000 sets in a single set list or warmup.
     FewerSets,
 }
 
@@ -160,7 +161,7 @@ impl fmt::Display for ResolveExpected {
     }
 }
 
-/// One exercise the caller knows.
+/// An exercise definition supplied by the caller.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Exercise {
     name: String,
@@ -168,7 +169,7 @@ pub struct Exercise {
 }
 
 impl Exercise {
-    /// An exercise with this name and origin.
+    /// Creates an exercise entry with the given name and origin.
     pub fn new(name: impl Into<String>, origin: ExerciseOrigin) -> Self {
         Self {
             name: name.into(),
@@ -176,36 +177,36 @@ impl Exercise {
         }
     }
 
-    /// The name, as given.
+    /// The exercise name as supplied.
     pub fn name(&self) -> &str {
         &self.name
     }
 
-    /// Whether the exercise is built in or custom.
+    /// Whether the exercise is built in or user-defined.
     pub fn origin(&self) -> ExerciseOrigin {
         self.origin
     }
 }
 
-/// Where an exercise comes from.
+/// Whether an exercise is built in or user-defined.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExerciseOrigin {
-    /// One that every user has.
+    /// A standard exercise available to all users.
     BuiltIn,
-    /// One that the user defined.
+    /// A custom exercise defined by the user.
     Custom,
 }
 
-/// The exercises a program may name. The caller supplies all of them;
-/// Workload ships no list.
+/// The list of known exercises a program may reference. The caller supplies
+/// the full list; Workload ships no built-in list.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ExerciseList {
     by_name: HashMap<String, Exercise>,
 }
 
 impl ExerciseList {
-    /// Builds the list. Of two exercises whose names differ only in case,
-    /// the first one given is kept.
+    /// Builds an exercise list from an iterator of exercises. When two entries
+    /// differ only in case, the first one supplied takes precedence.
     pub fn new(exercises: impl IntoIterator<Item = Exercise>) -> Self {
         let mut by_name = HashMap::new();
         for exercise in exercises {
@@ -214,30 +215,30 @@ impl ExerciseList {
         Self { by_name }
     }
 
-    /// The exercise with this name, whatever its case.
+    /// Looks up an exercise by name, matching case-insensitively.
     pub fn lookup(&self, name: &str) -> Option<&Exercise> {
         self.by_name.get(&fold(name))
     }
 }
 
-/// What resolving a program found: the program with its repeats and reuse
-/// resolved, and the problems found.
+/// The result of resolving a program: concrete weeks and days with repeats,
+/// reuse, and inheritance applied, together with any diagnostics.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Resolved<'p> {
     weeks: Vec<ResolvedWeek<'p>>,
-    /// The problems found, in source order.
+    /// Diagnostics produced during resolution, in source order.
     pub errors: Vec<Diagnostic>,
 }
 
 impl<'p> Resolved<'p> {
-    /// The weeks that have a week line, in order.
+    /// The resolved weeks that have an explicit week line, in source order.
     pub fn weeks(&self) -> &[ResolvedWeek<'p>] {
         &self.weeks
     }
 }
 
-/// A week of the resolved program.
+/// A week in a resolved program.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedWeek<'p> {
     heading: &'p Heading,
@@ -245,18 +246,18 @@ pub struct ResolvedWeek<'p> {
 }
 
 impl<'p> ResolvedWeek<'p> {
-    /// Its week line.
+    /// The week's heading line.
     pub fn heading(&self) -> &'p Heading {
         self.heading
     }
 
-    /// The days that have a day line, in order.
+    /// The resolved days that have an explicit day line, in source order.
     pub fn days(&self) -> &[ResolvedDay<'p>] {
         &self.days
     }
 }
 
-/// A day of a resolved week.
+/// A day within a resolved week.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedDay<'p> {
     heading: &'p Heading,
@@ -264,18 +265,19 @@ pub struct ResolvedDay<'p> {
 }
 
 impl<'p> ResolvedDay<'p> {
-    /// Its day line.
+    /// The day's heading line.
     pub fn heading(&self) -> &'p Heading {
         self.heading
     }
 
-    /// The exercises, in the order that their order numbers give.
-    /// Templates are left out.
+    /// The exercises scheduled on this day, ordered by any explicit order
+    /// numbers (with unnumbered lines keeping source order). Template lines
+    /// (`used: none`) are omitted.
     pub fn exercises(&self) -> &[ResolvedExercise<'p>] {
         &self.exercises
     }
 
-    /// The superset groups, in the order of their first exercise.
+    /// The superset groups on this day, ordered by their first member.
     pub fn supersets(&self) -> Vec<Superset<'_, 'p>> {
         let mut groups: Vec<Superset<'_, 'p>> = Vec::new();
         let mut by_name = HashMap::new();
@@ -296,7 +298,7 @@ impl<'p> ResolvedDay<'p> {
     }
 }
 
-/// The exercises of a day that `superset:` puts in one group.
+/// A group of exercises on a single day sharing the same `superset:` name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Superset<'a, 'p> {
     name: &'p str,
@@ -304,32 +306,32 @@ pub struct Superset<'a, 'p> {
 }
 
 impl<'a, 'p> Superset<'a, 'p> {
-    /// The group name, as written.
+    /// The superset group name as written.
     pub fn name(&self) -> &'p str {
         self.name
     }
 
-    /// The exercises in the group, in the order of the day.
+    /// The exercises belonging to this group, in day order.
     pub fn exercises(&self) -> &[&'a ResolvedExercise<'p>] {
         &self.exercises
     }
 }
 
-/// The warmup of a resolved exercise.
+/// The resolved warmup configuration for an exercise.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Warmup<'p> {
-    /// No `warmup:` given or inherited, so the default warmup applies.
+    /// No `warmup:` was written or inherited, so the default warmup applies.
     Default,
-    /// `warmup: none`.
+    /// Warmup was explicitly disabled via `warmup: none`.
     None,
-    /// The warmup sets.
+    /// Explicit or inherited warmup sets.
     Sets(&'p SetList),
 }
 
 impl<'p> Warmup<'p> {
-    /// The warmup sets, in order: none for the default warmup and for
-    /// `warmup: none`. A list of more than 1000 sets, which is an error,
-    /// gives its first 1000.
+    /// Expands the warmup into concrete sets in order, yielding nothing for
+    /// [`Warmup::Default`] or [`Warmup::None`]. Lists exceeding 1000 sets
+    /// (reported as an error) are truncated to their first 1000.
     pub fn sets(self) -> impl Iterator<Item = ResolvedSet<'p>> {
         let list = match self {
             Self::Sets(list) => Some(list),
@@ -339,8 +341,8 @@ impl<'p> Warmup<'p> {
     }
 }
 
-/// An exercise of a resolved day: a line written on that day, or repeated
-/// there from another week.
+/// A resolved exercise scheduled on a specific day, either written directly on
+/// that day or repeated from another week.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedExercise<'p> {
     entry: &'p Entry,
@@ -355,62 +357,63 @@ pub struct ResolvedExercise<'p> {
 }
 
 impl<'p> ResolvedExercise<'p> {
-    /// The exercise line as written, in the week it is written in.
+    /// The source exercise entry as written (which may reside in another week).
     pub fn entry(&self) -> &'p Entry {
         self.entry
     }
 
-    /// The line that this one reuses, if its reuse found one.
+    /// The source entry targeted by this line's reuse directive, if one
+    /// resolved successfully.
     pub fn reused(&self) -> Option<&'p Entry> {
         self.reused
     }
 
-    /// The set lists, with every section-wide value applied: the line's
-    /// own, or the reused line's when it has none of its own.
+    /// The resolved set lists with section-wide overrides applied: either the
+    /// line's own set lists, or the reused line's when this line defines none.
     pub fn set_lists(&self) -> &[SetList] {
         &self.set_lists
     }
 
-    /// The set lists as set variations, which list their concrete sets.
-    /// The module documentation of the sets gives the rules.
+    /// The set lists represented as set variations, each expanding to its
+    /// concrete sets. See the `sets` module documentation for expansion rules.
     pub fn set_variations(&self) -> Vec<SetVariation<'_>> {
         sets::variations(&self.set_lists)
     }
 
-    /// The progression of the exercise across the program, with a reused
-    /// script merged in. `None` when it has none, or `progress: none` turns
-    /// it off here. Never [`Progress::None`].
+    /// The exercise's program-wide progression, with any reused script merged
+    /// in. Returns `None` if no progression applies or if `progress: none`
+    /// disables it on this instance; never returns [`Progress::None`].
     pub fn progress(&self) -> Option<&Progress> {
         self.progress.as_deref()
     }
 
-    /// The update script, its own or the reused line's, with a reused
-    /// script merged in.
+    /// The resolved update script (either the line's own or copied from a
+    /// reused line), with any reused script block merged in.
     pub fn update(&self) -> Option<&CustomCall> {
         self.update.as_deref()
     }
 
-    /// The warmup: its own, the reused line's, or inherited, or else the
-    /// default.
+    /// The resolved warmup: explicit, copied from a reused line, inherited, or
+    /// [`Warmup::Default`].
     pub fn warmup(&self) -> Warmup<'p> {
         self.warmup
     }
 
-    /// The description text, its own or inherited, with a reuse resolved.
+    /// The resolved description text (explicit or inherited), with any
+    /// description reuse expanded.
     pub fn description(&self) -> Option<&'p str> {
         self.description
     }
 
-    /// The name of its superset group.
+    /// The name of this exercise's superset group, if assigned.
     pub fn superset(&self) -> Option<&'p str> {
         self.superset
     }
 }
 
-/// Resolves the program; checks every exercise name against the list,
-/// places each exercise line in the weeks it repeats in, resolves reuse,
-/// and gives each exercise what it inherits. The module documentation
-/// explains the rules.
+/// Resolves a parsed program against the caller's exercise list: validates
+/// names and written values, expands weekly repeats, resolves reuse, and
+/// computes inherited properties. See the module documentation for full rules.
 pub fn resolve<'p>(program: &'p Program, exercises: &ExerciseList) -> Resolved<'p> {
     let mut errors = unknown_names(program, exercises);
     validate::written_values(program, &mut errors);

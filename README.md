@@ -34,92 +34,104 @@ being reimplemented from the ground up without leveraging any of Liftosaur's sou
 The v0.1 release will include a specification, JSON schemas, a conformance suite, a Rust crate, a command-line
 tool, and a browser package.
 
-> Status: early. The library has these parts:
+> **Status: early.** The library currently provides the following components:
 >
 > - `workload::parse` splits program text into lines and parses each
->   exercise line: its header, and every section as a set list,
->   section-wide values, a reuse or a property. It attaches descriptions
->   and notes to the exercise, week or day line below them.
-> - `workload::model::Program::from_tree` builds the program model from a
->   parse: its weeks, days and exercise entries, each with its span in the
->   source. `Program::structure_errors` reports exercise lines with no day
->   line above them in their week, and day lines with no week line above
->   them, once for each run of them.
-> - `Program::to_json` gives the model as JSON, and `Program::from_json`
->   reads that JSON back and checks it. `schemas/program.schema.json`
->   describes the JSON.
-> - `workload::resolve` checks the exercise names of a program against an
->   `ExerciseList` that the caller supplies. Each `Exercise` in the list has
->   a name and an `ExerciseOrigin`, built in or custom. It also places each
->   exercise line in every week of its range and orders each day by the
->   lines' order numbers. It resolves reuse between lines and applies
->   section-wide values, so each `ResolvedExercise` has its set lists. Each
->   also has its progression, update script, `Warmup`, description, and
->   superset group, copied through a reuse or inherited from other weeks,
->   and `ResolvedDay::supersets` groups a day's exercises. Template lines,
->   with `used: none`, are left out of the days but can still be reused.
->   Its errors name the week they are in. A reuse whose week or day the
->   program does not have says so.
-> - `workload::resolve` also checks values written in the program: an RPE
->   from 0 to 10, a set label of at most 8 characters, `lp` attempts of 1
->   or more, and at most 1000 sets in one set list or warmup. Each problem
->   is reported once, where it is written.
-> - `ResolvedExercise::set_variations` and `Warmup::sets` list the
->   concrete sets, each a `ResolvedSet` with its reps, load, RPE, timer,
->   rest, and label. `Resolved::to_json` gives the resolved program as JSON,
->   and `schemas/resolved.schema.json` describes it, with an address for
->   each week, day, exercise, and set.
-> - `workload::json` holds `Value`, the JSON value that the model uses, and
->   `json::parse`, which reads JSON text.
+>   exercise line, extracting its header and classifying every section as a
+>   set list, section-wide overrides, a reuse, or a property. It also
+>   attaches descriptions and notes to the exercise, week, or day line
+>   immediately beneath them.
+> - `workload::model::Program::from_tree` constructs the program model from
+>   a parse tree: weeks, days, and exercise entries, each retaining its
+>   source span. `Program::structure_errors` reports structural violations
+>   (exercise lines without a preceding day line in their week, and day lines
+>   without a preceding week line) once for each run of them.
+> - `Program::to_json` serializes the model to JSON, and `Program::from_json`
+>   deserializes and strictly validates it. The format is defined in
+>   `schemas/program.schema.json`.
+> - `workload::resolve` validates exercise names against a caller-supplied
+>   `ExerciseList` (where each `Exercise` pairs a name with an
+>   `ExerciseOrigin`, either built-in or custom). It expands each exercise
+>   line across every week in its range, orders each day by its lines' order
+>   numbers, resolves reuse between lines, and applies section-wide
+>   overrides so that every `ResolvedExercise` carries its concrete set
+>   lists. Each resolved exercise also carries its progression, update
+>   script, `Warmup`, and description (whether written directly, copied via
+>   reuse, or inherited from other weeks), along with its own superset group,
+>   while `ResolvedDay::supersets` groups a day's exercises into supersets.
+>   Template lines (`used: none`) are omitted from resolved days, though they
+>   remain available as reuse targets. Week-scoped diagnostics identify the
+>   week in which they occur, and any reuse targeting a nonexistent week or
+>   day is reported explicitly.
+> - `workload::resolve` also validates written value bounds: RPE values from
+>   0 to 10, set labels of at most 8 characters, `lp` attempts needed of at
+>   least 1, and at most 1000 sets per set list or warmup. Each violation is
+>   reported once at the site where it's written.
+> - `ResolvedExercise::set_variations` and `Warmup::sets` expose concrete
+>   `ResolvedSet` entries, each with its reps, load, RPE, timer, rest, and
+>   label. `Resolved::to_json` serializes the resolved program to JSON
+>   conforming to `schemas/resolved.schema.json`, which also defines address
+>   schemas for identifying any week, day, exercise, or set.
+> - `workload::json` provides `Value`, the model's JSON representation,
+>   along with `json::parse` for parsing JSON text.
 >
-> A conformance suite holds at least one case for each observed parsing
-> and resolver rule. The command-line tool only prints its version.
+> The conformance suite includes at least one test case for every observed
+> parsing and resolution rule. The command-line tool currently only prints
+> its version.
 
 ## Contribution
 
 ### Clean-implementation rule
 
-Workload is an independent implementation. It is not derived from Liftosaur's
+Workload is an independent implementation and is not derived from Liftosaur's
 source code.
 
 1. **Allowed sources:** the public Liftoscript documentation, behavior observed
    by running an unmodified local Liftosaur build (an "oracle session"), and
    this repository's own notes.
 2. **Forbidden sources:** upstream implementation files, grammar files, tests,
-   and any other upstream source. Nobody working on this repository opens
-   them, and neither do coding agents.
-3. **Original work:** spec text, grammar notation, type names, examples, test
-   inputs, and error messages are written from scratch for this project.
+   and any other upstream source material. Neither contributors nor coding
+   agents may open or consult them.
+3. **Original work:** specification prose, grammar notation, type names,
+   examples, test inputs, and error messages are written from scratch for this
+   project.
 4. **Traceability:** every language rule is marked **(doc)** or
-   **(observed)**. Observations are to be recorded against a locally running build of Liftosaur to ensure compliance with licensing and Liftosaur's own terms of use.
+   **(observed)**. Observations are to be recorded against a locally running
+   build of Liftosaur to ensure compliance with licensing and Liftosaur's own
+   terms of use.
 5. **Record:** the documentation pages consulted are listed, with their dates,
-   in the project's [Parser Design Notes](https://linear.app/overload-apps/document/parser-design-notes-3c5a0b80e5b8). Each oracle session is logged, with its date,
-   in [Liftosaur Findings](https://linear.app/overload-apps/document/liftosaur-findings-c1c4081901e2) before work that depends on it is merged.
+   in the project's [Parser Design Notes](https://linear.app/overload-apps/document/parser-design-notes-3c5a0b80e5b8).
+   Each oracle session is logged, with its date, in
+   [Liftosaur Findings](https://linear.app/overload-apps/document/liftosaur-findings-c1c4081901e2)
+   before any work that depends on it is merged.
 
 If you have read an upstream source, please disclose this. Unless you have written consent from the maintainers of Liftosaur, avoid modifying any part of this project which you have intimate awareness of so that this project remains in compliance with Liftosaur's AGPL-3.0 licensing.
 
 ### Undocumented input
 
-Liftosaur accepts some input that the documentation doesn't explicitly describe. When a session testing against Liftosaur demonstrates such a case, Workload is modified to behave the same way. The case is
-recorded in the [Parser Design Notes](https://linear.app/overload-apps/document/parser-design-notes-3c5a0b80e5b8) as a rule marked **(observed)**, like any other observed behavior.
+Liftosaur accepts some input that the documentation doesn't explicitly
+describe. Whenever an oracle session against Liftosaur demonstrates such a
+case, Workload is updated to match that behavior, and the rule is recorded in
+the [Parser Design Notes](https://linear.app/overload-apps/document/parser-design-notes-3c5a0b80e5b8)
+as **(observed)**, just like any other observed behavior.
 
 ### Layout
 
-| Path                  | Contents                                                 |
-| --------------------- | -------------------------------------------------------- |
-| `crates/workload`     | Core library, with no dependencies                       |
-| `crates/workload-cli` | The `workload` command-line tool                         |
-| `conformance`         | Conformance cases, described below                       |
-| `schemas`             | The JSON Schemas for the model and the resolved program  |
-| `justfile`            | Setup and check recipes                                  |
-| `rust-toolchain.toml` | The Rust toolchain and components that `rustup` installs |
-| `AGENTS.md`           | Rules for coding agents                                  |
-| `REVIEW.md`           | What to check when reviewing a change                    |
+| Path                  | Contents                                                         |
+| --------------------- | ---------------------------------------------------------------- |
+| `crates/workload`     | Core library (zero dependencies)                                 |
+| `crates/workload-cli` | The `workload` command-line tool                                 |
+| `conformance`         | Conformance test suite, detailed below                           |
+| `schemas`             | JSON Schemas for the program model and resolved output           |
+| `justfile`            | Setup and verification recipes                                   |
+| `rust-toolchain.toml` | Rust toolchain and component specification managed by `rustup`   |
+| `AGENTS.md`           | Rules for coding agents                                          |
+| `REVIEW.md`           | Code review checklist and severity criteria                      |
 
 ### Building
 
-You need [rustup](https://rustup.rs). The first `cargo` command in this
-repository installs the right Rust toolchain, as listed in
+Workload requires [rustup](https://rustup.rs). Running your first `cargo`
+command in this repository automatically installs the toolchain specified in
 `rust-toolchain.toml`.
 
 ```sh
@@ -128,142 +140,147 @@ cargo test --workspace
 cargo run -p workload-cli -- --version
 ```
 
-Building and testing need nothing else. To run every check locally, install
-[just](https://just.systems) with `cargo install just` or `brew install just`,
-then install the extra tools once:
+Building and running tests require nothing beyond that. To run the full local
+check suite, install [just](https://just.systems) (`cargo install just` or
+`brew install just`), then install the auxiliary tooling once:
 
 ```sh
 just setup
 ```
 
-This installs `cargo-llvm-cov`, `cargo-deny`, `cargo-insta` and `cargo-fuzz`
-for your user account, plus a nightly toolchain that only the fuzzer uses.
+This installs `cargo-llvm-cov`, `cargo-deny`, `cargo-insta`, and `cargo-fuzz`
+for your user account, along with a nightly toolchain used exclusively by the
+fuzzer.
 
 ### Checks
 
-CI runs all of these on every push and pull request, using the same recipes
-from the `justfile`. Run `just` to list them.
+CI runs all of these checks on every push and pull request using the same
+recipes defined in the `justfile`. Run `just` to list the available targets.
 
 ```sh
-just check   # every check below except the minimum Rust version and fuzzing
+just check   # runs every check below except MSRV and fuzzing
 ```
 
-| Check                | Command                                   | Catches                                                                                                      |
-| -------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Format               | `just fmt-check` (`just fmt` fixes it)    | Formatting differences                                                                                       |
-| Lint                 | `just lint`                               | Clippy and compiler warnings, including missing docs and needlessly public items                             |
-| Tests                | `just test`                               | Unit, integration, snapshot (`insta`) and property (`proptest`) tests                                        |
-| Coverage             | `just coverage`                           | Any line, region or function the unit and CLI tests don't run. The threshold is 100%                         |
-| Conformance          | `just conformance`                        | A case in `conformance/` that fails, or a rule that no case cites                                            |
-| Schema               | `just schema`                             | Model or resolved JSON that does not match its schema, a `kind` no output shows, or a bad address            |
-| No core dependencies | `just core-deps`                          | Any dependency added to `crates/workload`                                                                    |
-| Dependencies         | `just deny`                               | Security advisories, disallowed licenses, unknown sources                                                    |
-| Fuzzing              | `just fuzz`                               | Crashes on generated input. Runs each target for 60 seconds; `just fuzz 600` runs longer                     |
-| Minimum Rust version | `cargo +1.85 build --workspace` (CI only) | Code that needs a newer compiler than the crate declares                                                     |
+| Check                | Command                                   | Catches                                                                                                            |
+| -------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Format               | `just fmt-check` (`just fmt` fixes it)    | Formatting drift                                                                                                   |
+| Lint                 | `just lint`                               | Clippy and compiler warnings, including missing docs and overly broad visibility                                   |
+| Tests                | `just test`                               | Unit, integration, snapshot (`insta`), and property (`proptest`) tests                                             |
+| Coverage             | `just coverage`                           | Any line, region, or function unexercised by the unit and CLI tests (enforced at 100%)                             |
+| Conformance          | `just conformance`                        | Failing cases in `conformance/`, or declared rules that no case cites                                              |
+| Schema               | `just schema`                             | Model or resolved JSON violating its schema, unexercised `kind` variants, or invalid addresses                     |
+| No core dependencies | `just core-deps`                          | Any dependency introduced into `crates/workload`                                                                   |
+| Dependencies         | `just deny`                               | Security advisories, disallowed licenses, and unknown package sources                                              |
+| Fuzzing              | `just fuzz`                               | Crashes on generated input (60 seconds per target by default; pass a duration like `just fuzz 600` for longer runs) |
+| Minimum Rust version | `cargo +1.85 build --workspace` (CI only) | Code relying on a newer compiler than the crate's declared MSRV                                                    |
 
-When a snapshot test fails because the output changed, `just review` shows
-each change and lets you accept or reject it.
+When a snapshot test fails due to changed output, `just review` walks through
+each diff interactively so you can accept or reject it.
 
-Before a release, run the **Release checks** workflow by hand. It uses
-`cargo-semver-checks` to compare the public API with the last published
-version, so it works only after the first release.
+Before cutting a release, trigger the **Release checks** workflow manually. It
+runs `cargo-semver-checks` against the last published version, so it only
+applies after the initial release.
 
 ### Conformance cases
 
-Each case is represented by a Workload program and the result that the parser, and the resolver when a case asks for it, must produce from it. Any implementation can run the same cases. The Rust runner is located at
-`crates/workload/tests/conformance/main.rs`. Run it with `just conformance`.
+Each conformance case pairs a Workload program with the output the parser
+(and, when applicable, the resolver) must produce for it. Because the suite is
+format-driven, any independent implementation can run the same cases. The Rust
+test runner lives in `crates/workload/tests/conformance/main.rs` and runs via
+`just conformance`.
 
 #### Layout
 
-- `conformance/rules.json` lists conformance rules. Each rule has an `id`, the
-  `rule` text, and its `source`, and no other key. The `source` names the
-  oracle sessions that showed the rule.
-- `conformance/<area>/<name>.wkl` is the input of a case. The area is the
-  part of a rule id before the `.`, such as `header` or `sets`.
-- `conformance/<area>/<name>.json` is the expectation for that input.
+- `conformance/rules.json` catalogs the conformance rules. Each entry has
+  exactly three keys: `id`, `rule` (the rule's prose description), and
+  `source` (citing the oracle sessions that demonstrated it).
+- `conformance/<area>/<name>.wkl` holds a case's input program, where `<area>`
+  is the prefix of the rule id before the `.` (such as `header` or `sets`).
+- `conformance/<area>/<name>.json` holds the expected result for that input.
 
-Every `.wkl` file needs a `.json` file with the same name.
-Any other file is an error. Hidden files are skipped.
+Every `.wkl` file must have a matching `.json` file with the same basename;
+any stray file causes a failure. Hidden files are ignored.
 
 #### Input
 
-The `.wkl` file is UTF-8. It is parsed byte for byte, including its line
-endings, trailing whitespace, and a missing final line break. The
-`.gitattributes` file stops Git from changing its line endings. To write a
-file with `\r\n` endings or no final line break, use `printf`.
+Input `.wkl` files are UTF-8 and are parsed byte-for-byte, preserving line
+endings, trailing whitespace, and any missing trailing newline. The
+`.gitattributes` file prevents Git from normalizing line endings. When
+creating a fixture with `\r\n` endings or without a final newline, use
+`printf`.
 
 #### Expectation
 
-The `.json` file holds one object with these keys:
+Each `.json` file contains a single object with the following keys:
 
-- `rules` is required. It is a non-empty array of ids from `rules.json`
-  that the case shows.
-- `diagnostics` is required. It is the array of errors that the parser
-  reports, in source order. `[]` means that the input has no syntax errors.
-- `structure` is optional. It is the array of errors in how the program's
-  lines are arranged, from `Program::structure_errors` on the model that
-  the runner builds from the tree, in source order. Each error has the
-  shape of a diagnostic. A case without it does not check these errors.
-- `tree` is optional. It is the expected tree.
-- `model` is optional. It is the expected program as written: the weeks,
-  days and exercise entries that the runner builds from the tree, with the
-  headings, descriptions and notes that attach to them.
-- `exercises` is optional. It is an array of exercise names, the exercise
-  list that the resolver gets. Each name is a built-in exercise. Give it to
-  check the resolver.
-- `resolution` is required when `exercises` is given, and an error
-  without it. It is the array of the resolver's errors, in source order.
-  `[]` means that the resolver reports none.
-- `resolved` is optional, and an error without `exercises`. It is the
-  expected resolved program, from `Resolved::to_json`.
-- `note` is optional. It is a sentence for the reader, and the runner does
-  not match it. Use it to say which part of the expectation is Workload's
-  own choice.
+- `rules` (required): a non-empty array of ids from `rules.json` exercised by
+  the case.
+- `diagnostics` (required): the parser's reported errors in source order (`[]`
+  asserts that the input has no syntax errors).
+- `structure` (optional): structural layout errors returned by
+  `Program::structure_errors` on the model built from the parse tree, in
+  source order. Each entry shares the shape of a diagnostic. Omitting this key
+  skips checking structure errors.
+- `tree` (optional): the expected parse tree.
+- `model` (optional): the expected program model as written: weeks, days, and
+  exercise entries built from the tree, along with their attached headings,
+  descriptions, and notes.
+- `exercises` (optional): an array of built-in exercise names supplied as the
+  resolver's exercise list. Include this key to exercise the resolver.
+- `resolution` (required when `exercises` is present; disallowed otherwise):
+  the resolver's reported errors in source order (`[]` asserts that resolution
+  produces no errors).
+- `resolved` (optional; disallowed without `exercises`): the expected resolved
+  program produced by `Resolved::to_json`.
+- `note` (optional): human-readable context ignored by the runner, typically
+  used to clarify which aspects of an expectation are Workload's own design
+  choices.
 
-Any other key is an error.
+Unrecognized keys are rejected.
 
 #### Matching
 
-The runner turns the parse, the structure errors, the model, the
-resolver's errors, and the resolved program into JSON, in the shapes
-outlined below, and matches the expectation against them:
+The runner serializes the parse tree, structure errors, model, resolution
+errors, and resolved program into JSON matching the shapes below, then
+compares the expectation against them:
 
-- An object matches when every key in the expectation is in the output and
-  its value matches. Keys that the expectation leaves out are ignored. A
-  key that the output does not have is an error.
-- An array matches when it has the same length and each item matches.
-- Any other value matches when it is equal.
+- Objects use subset matching: every key specified in the expectation must
+  exist in the actual output with a matching value, while omitted keys are
+  ignored. Specifying a key that doesn't exist in the actual output is an
+  error.
+- Arrays must have the exact same length and match element by element.
+- Primitive values match by equality.
 
-So an expectation holds only what its rules are about. To assert that a
-value is absent, write `null`.
+This keeps expectations focused strictly on the rules they test. To assert that
+a nullable value is absent, explicitly write `null`.
 
-Each case also checks that the tree prints back to the input byte for
-byte.
+Every case also verifies round-trip losslessness: printing the parse tree must
+reproduce the input byte-for-byte.
 
-A rule records what upstream does. Upstream reports an error as a position
-only, so the `expected` id and the `found` text of a diagnostic are
-Workload's own. Where the rule's source records no position, the position
-is Workload's own too.
+Rules capture observed upstream behavior. Because upstream diagnostics report
+only a position, the `expected` id and `found` text are Workload's own
+choices; wherever a rule's source doesn't record an exact position, the
+reported position is Workload's choice as well.
 
-The suite fails when a case cites an id that is not in `rules.json`, or
-when a rule in `rules.json` is not cited by any case. It reports every
-failure together, each with its file, the path of the value (such as
-`tree.lines[2].header.weeks.last`) and the expected and actual values.
+The suite fails if a case references an id absent from `rules.json`, or if any
+rule in `rules.json` isn't cited by at least one case. Failures are aggregated
+and reported together, each showing the file, the JSON path (such as
+`tree.lines[2].header.weeks.last`), and the expected versus actual values.
 
 #### Output shape
 
-Keys are camel case. Every key is always present, with `null`
-used for absent values. A `kind` key distinguishes variants of a given entity.
+All keys use camelCase and are always present, with `null` representing absent
+values. Tagged variants are discriminated by a `kind` key.
 
-The diagnostics, the structure errors and the tree. A structure error
-has the shape of a diagnostic:
+Diagnostics, structure errors (which share the `Diagnostic` shape), and the
+parse tree:
 
 ```text
 Tree         { lines: [Line] }
 Line         { kind: "blank" | "week" | "day" | "note" | "description" | "exercise",
                text, ending: "eof" | "lf" | "crlf" }
                An exercise line adds  header: Header | null, sections: [Section]
-               An exercise, week or day line adds  descriptions: [Description], notes: [Note]
+               An exercise, week, or day line adds  descriptions: [Description], notes: [Note]
 Header       { label, variants: [{ name, current }], equipment, order, weeks: { first, last } | null }
 Section      { kind, text } and, by kind:
                "sets"       current, groups: [SetGroup]
@@ -311,9 +328,9 @@ Note         { line, text }
 Diagnostic   { line, column, found, expected, week }
 ```
 
-The model, which `Program::to_json` gives. A header, set group, modifier,
-value, progression, script and content have the same shape as in the
-tree:
+The program model produced by `Program::to_json` (headers, set groups,
+modifiers, values, progressions, scripts, and description content share the
+same shapes as in the parse tree):
 
 ```text
 Program      { weeks: [Week] }
@@ -329,97 +346,107 @@ Span         { start: Location, end: Location }
 Location     { line, column }
 ```
 
-Some values need more detail:
+A few field details worth calling out explicitly:
 
-- A line's `text` is the whole logical line without its final line break.
-- A section's `text` is the text between its `/` and the next `/` or the
-  end of the line, whitespace included.
-- `amount` and the `value` of an RPE are strings, written as in the input,
-  such as `"72.5"` or `"-2.5"`. A `unit` is `null` when the input has none.
-- A description's `lines` are indexes into `tree.lines`. `end` is not part
-  of the range. A note's `line` is an index into `tree.lines` too.
-- A diagnostic's `line` counts from 1. Its `column` counts from 0, in UTF-16
-  code units. `found` is the text at that place, or `""` at the end of a
-  line.
-- A diagnostic's `expected` is an id of the form `<group>.<variant>`, such
-  as `sets.count-and-reps`. The runner composes it from the name of the Rust
-  `Expected` variant in kebab case. The groups of `diagnostics` are `line`,
-  `exercise`, `header`, `sets`, `reuse`, `property`, `description`, and
-  `number`. The group of `structure` is `program`, and the group of
-  `resolution` is `resolve`.
-- A diagnostic's `week` is the number of the week the error is in,
-  counted from 1, or `null` when the error is not about one week. Only the
-  resolver names a week, for an error about a line in one week, such as a
-  reuse that finds no line there.
-- A `heading` is `null` when the program has no week or day line at that
-  place. Every exercise line still needs a week and a day to exist under, so
-  the model makes one with no heading:
-  - Lines before the first week line go under a week with a `null` heading.
-  - Exercise lines before the first day line of their week go in a day
-    with a `null` heading.
-  - A program with no headings is one such week that holds one such day.
+- A line's `text` is the entire logical line excluding its trailing line
+  ending.
+- A section's `text` is everything between its opening `/` and the next `/`
+  (or the end of the line), whitespace included and excluding the `/` itself.
+- `amount` and RPE `value` fields are preserved as raw strings exactly as
+  written in the input (for example, `"72.5"` or `"-2.5"`). `unit` is `null`
+  when omitted.
+- A description's `lines` range indexes into `tree.lines` with an exclusive
+  `end`; a note's `line` is likewise an index into `tree.lines`.
+- A diagnostic's `line` is 1-based, and its `column` is 0-based in UTF-16 code
+  units. `found` holds the offending text at that position, or `""` at the end
+  of a line.
+- A diagnostic's `expected` field is an identifier of the form
+  `<group>.<variant>` (such as `sets.count-and-reps`), derived by converting
+  the Rust `Expected` variant name to kebab-case. Parser `diagnostics` use the
+  groups `line`, `exercise`, `header`, `sets`, `reuse`, `property`,
+  `description`, and `number`; `structure` uses `program`; and `resolution`
+  uses `resolve`.
+- A diagnostic's `week` is the 1-based week number where the error occurs, or
+  `null` if the error isn't scoped to a single week. Only the resolver
+  populates `week` (for example, when a reuse fails to locate a target in a
+  particular week).
+- A `heading` is `null` whenever no explicit week or day heading exists at
+  that position. Because every exercise line still requires a parent week and
+  day in the model, Workload synthesizes implicit containers where needed:
+  - Lines appearing before the first week heading belong to a week with a
+    `null` heading.
+  - Exercise lines appearing before the first day heading of their week belong
+    to a day with a `null` heading.
+  - A program with no headings at all is modeled as one such week containing
+    one such day.
 
-  An exercise line in a day with a `null` heading is considered an error. `Program::structure_errors` reports it as
-  `program.day-line`, once for each such day, at the day's first exercise
-  line.
+  An exercise line inside an implicit day is a structural error:
+  `Program::structure_errors` reports `program.day-line` once per such day,
+  anchored at its first exercise line.
 
-  A day line in a week with a `null` heading is an error too.
-  `Program::structure_errors` reports it as `program.week-line`, once for
-  such a week, at the week's first day line. Its `found` is `##`, a space
-  and the day's name.
+  Likewise, a day line inside an implicit week is a structural error:
+  `Program::structure_errors` reports `program.week-line` once for that week,
+  anchored at its first day line, with `found` formatted as `##`, a space, and
+  the day's name.
 
-- A heading's `name` is the rest of its line after its `#` marks and the
-  whitespace after them.
-- A location's `line` counts from 1 and its `column` from 0, in UTF-16 code
-  units. A span's `end` is the place just after its
-  last character, and a line's span leaves out its line break. An entry
-  joined over several physical lines spans all of them, and so does a
-  description of several `//` lines.
-- An entry's `headerText` is the text before the first `/` that starts a
-  section, whitespace included. Its `header` is `null` when the header has
-  an error.
+- A heading's `name` is the remainder of its line following the `#` markers
+  and any immediately following whitespace.
+- A `Location` uses a 1-based `line` and a 0-based `column` measured in UTF-16
+  code units. A `Span`'s `end` is exclusive (pointing immediately past its
+  last character), and a line's span excludes its line ending. Multi-line
+  constructs (such as continued exercise entries and multi-line `//`
+  descriptions) span across all of their constituent physical lines.
+- An entry's `headerText` is the raw text preceding the first section-starting
+  `/`, whitespace included. Its `header` is `null` whenever header parsing
+  fails.
 
-`Program::from_json` converts the model back from JSON into a program. The JSON comes from outside the program, so it is checked as strictly as the parser checks text. A
-program it returns encodes back to the same JSON, with the keys of each
-object in the order that `Program::to_json` provides.
+`Program::from_json` deserializes a JSON payload back into a `Program`.
+Because the JSON originates outside the parser, it is validated just as
+strictly as raw program text. Any `Program` returned by `Program::from_json`
+round-trips back to identical JSON, with object keys emitted in
+`Program::to_json`'s canonical order:
 
-- Every object has exactly the keys of its shape, and every value has the
-  type of its shape. As is customary with JSON, the keys may be arbitrarily ordered, but the order of an array's items matters. A whole number fits in 32 bits, a location's `line` is at least 1, and a span does not start after it ends.
-- An entry holds its content twice: as text (`headerText` and the `text`
-  of each section) and as parsed values (`header`, the fields of each
-  section, and the spans). The text is the one that counts.
-  `Program::from_json` joins the text with `/`, parses it as an exercise
-  line, and rejects the entry unless its parsed values match what the
-  parser gives. The next rule covers `descriptions` and `notes`.
-  - Spans are counted from the entry's `span.start`. So an entry may move
-    to another place in the program when all of its spans move with it,
-    if the lines stay in source order.
-  - To change an entry, change its text and send the values that the new
-    text parses to. A change to a parsed value alone, such as a name in
-    `header`, is rejected. This limit goes away once Workload can print
-    an entry's text from its values.
-- A heading's `name`, a note's `text`, and a description's `current` and
-  `content` must be ones that the parser can give. A heading holds at most
-  one description.
-- Only the first week, and the first day of a week, may have a `null`
-  heading, and such a week or day is never empty.
-- The week, day, and exercise lines are in source order: each starts on a
-  later line than the one before it ends on.
+- Every object must contain the exact keys of its shape, and every value must
+  match its expected type. As is customary with JSON, object keys may appear
+  in arbitrary order, whereas array element order is significant. Whole
+  numbers must fit in 32 bits (`u32`), `Location::line` must be at least 1,
+  and no span may start after it ends.
+- Entries carry both their raw text (`headerText` and each section's `text`)
+  and their parsed representation (`header`, per-section fields, and spans),
+  with the raw text treated as authoritative. `Program::from_json` rejoins the
+  text with `/`, re-parses it as an exercise line, and rejects the entry if
+  the resulting values don't match what was supplied. (The next rule covers
+  `descriptions` and `notes`.)
+  - Internal spans are checked relative to the entry's `span.start`, so an
+    entry can be relocated within a program provided all of its spans shift
+    together and source order is preserved.
+  - Modifying an entry requires updating its raw text alongside the
+    corresponding parsed values; mutating a parsed field alone (such as a
+    variant name in `header`) is rejected. This limitation will go away once
+    Workload supports formatting an entry back to source text from its parsed
+    representation.
+- Heading names, note text, and description `current` flags and `content` must
+  all be values the parser itself can produce. A heading may carry at most one
+  description.
+- Only the first week, and the first day within a week, may have a `null`
+  heading, and any such implicit week or day must be non-empty.
+- Week, day, and exercise lines must appear in strict source order: each must
+  begin on a later line than the one on which the previous item ended.
 
-An error names the path of the first value that breaks a rule, such as
+Validation failures report the JSON path of the first offending value, such as
 `weeks[0].days[1].entries[0].header.variants[0].name`.
 
 ### Model schema
 
-`schemas/program.schema.json` is a strict JSON Schema (draft 2020-12) for
-the value that `Program::to_json` returns. Every object lists all of its
-keys as required and allows no other key. A whole number fits a `u32`. A
-decimal, such as an `amount`, is a string.
+`schemas/program.schema.json` is a strict JSON Schema (draft 2020-12) for the
+output of `Program::to_json`. Every object marks all of its keys as required
+and disallows additional properties; whole numbers are bounded to `u32`, and
+decimals (such as `amount`) are represented as strings.
 
-`schemas/resolved.schema.json` is the same kind of schema for the value
-that `Resolved::to_json` returns. A definition that both schemas have,
-such as `Span` or `Decimal`, is the same in both. Its shape is documented
-on `Resolved::to_json`:
+`schemas/resolved.schema.json` provides an equivalent schema for
+`Resolved::to_json`, keeping shared definitions (such as `Span` and `Decimal`)
+identical across both files. Its structure is documented on
+`Resolved::to_json`:
 
 ```text
 Resolved      { weeks: [Week], progressions: [{ exercise: Identity, progression }] }
@@ -436,8 +463,8 @@ Set           { set, reps: { min, max, amrap }, load: { amount, unit } | null, a
                 rest, auto, label }
 ```
 
-An address points at a week, a day, an exercise, or a set of a resolved
-program. It holds the keys of the same name on the path down to it:
+An address uniquely identifies a week, day, exercise, or set within a resolved
+program by collecting the identifying keys along the path down to it:
 
 ```text
 WeekAddress      { week }
@@ -446,33 +473,34 @@ ExerciseAddress  { week, day, exercise: Identity }
 SetAddress       { week, day, exercise: Identity, variation, set }
 ```
 
-`variation` is `null` for a warmup set. An address is unique in a program,
-and the same program text always gives the same addresses. An edit can
-move them: a week inserted above renumbers the later ones. So data kept
-outside the program should store an address with a hash of the program
-text. Equipment, order numbers, the place in the day, and the `!` marks are
-not part of an address. The schema defines the four shapes, and `Address`
-as any of them.
+For warmup sets, `variation` is `null`. Addresses are unique within a program
+and deterministic for identical source text. Because edits can shift them (for
+instance, inserting a week renumbers subsequent weeks), any external state
+keyed by addresses should pair them with a hash of the program text.
+Equipment, order numbers, relative position within a day, and `!` markers are
+excluded from addresses. The schema defines all four address shapes along with
+a union `Address` type covering them.
 
 `just schema` runs `crates/workload/tests/schema.rs`. For each schema, it
-validates the output of every `.wkl` file in `conformance/` and of the
-fixtures `every-construct.wkl` and `every-resolved-kind.wkl` in
-`crates/workload/tests/schema/`. It fails when a schema declares a `kind`
-that no output shows. It also fails when a schema accepts an output with a
-key removed, a key added, or a value of the wrong form. It checks that
-every address built from a resolved output is valid and unique, and that
-the two schemas define a shared name the same way.
+validates the output generated from every `.wkl` file in `conformance/` as
+well as the `every-construct.wkl` and `every-resolved-kind.wkl` fixtures in
+`crates/workload/tests/schema/`. The suite fails if a schema declares a `kind`
+variant that never appears in any output, or if it mistakenly accepts an
+output with a missing key, an extraneous key, or a mistyped value. It also
+verifies that every address derived from resolved output is valid and unique,
+and that shared definitions stay identical between the two schemas.
 
-When the model's or the resolved program's shape changes, change its
-schema in the same commit. A new kind needs a line in a fixture, so that
-the schema test sees it.
+Whenever the model or resolved program shape changes, update the corresponding
+schema in the same commit, and add a line to the relevant fixture for any new
+`kind` variant so the schema suite exercises it.
 
 ## License
 
-You may use Workload under either of these licenses:
+Workload is dual-licensed under either of the following, at your option:
 
 - Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
-- MIT license ([LICENSE-MIT](LICENSE-MIT))
+- MIT License ([LICENSE-MIT](LICENSE-MIT))
 
-Unless you say otherwise, any contribution you submit for inclusion is dual
-licensed as above, with no additional terms or conditions.
+Unless you explicitly state otherwise, any contribution you intentionally
+submit for inclusion is dual-licensed as above, with no additional terms or
+conditions.

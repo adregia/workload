@@ -1,6 +1,6 @@
 {
   "rules": ["descriptions.nearest-earlier-week"],
-  "note": "That the day is matched by its number is Workload's own choice.",
+  "note": "Matching the day by its ordinal number is Workload's own choice.",
   "diagnostics": [],
   "exercises": ["Cossack Lunge"],
   "resolution": [],

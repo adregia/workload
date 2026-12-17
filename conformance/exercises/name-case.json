@@ -1,6 +1,6 @@
 {
   "rules": ["exercises.name-case"],
-  "note": "How letters outside ASCII compare is Workload's own choice: it uses Rust's lowercase mapping. An identity's names are lower-cased, and the names as written are in `variants`.",
+  "note": "Non-ASCII case folding is Workload's own choice, using Rust's Unicode lowercase mapping. Identity names are lowercased, while `variants` preserves the names as written.",
   "diagnostics": [],
   "exercises": ["Landmine Press", "Jefferson Curl", "tibialis raise"],
   "resolution": [],

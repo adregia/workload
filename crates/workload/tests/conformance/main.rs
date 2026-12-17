@@ -1,6 +1,6 @@
-//! Runs the conformance cases in the repository's `conformance` folder and
-//! checks that they cite every rule in `conformance/rules.json`. The case
-//! format is described in the repository README.
+//! Executes the conformance suite under `conformance/` and verifies that
+//! every rule declared in `conformance/rules.json` is cited by at least one
+//! case. See the repository README for the case format.
 
 mod actual;
 mod selftest;
