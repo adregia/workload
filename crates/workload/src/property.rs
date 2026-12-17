@@ -1,78 +1,79 @@
-//! Parses a property: a key, `:` and a value.
+//! Parses a property section: a key, `:`, and a value.
 //!
 //! # Rules
 //!
-//! - **(doc)** A property is a key, `:` and a value. A key is an ASCII
-//!   letter, then ASCII letters, digits and `_`, and whitespace may come
-//!   before the `:`. Keys are case-sensitive. (Our own choice for the
-//!   characters, the whitespace and the case.)
-//! - Each known key has its value parser in one table. The value of any
-//!   other key, such as `Progress`, is kept as raw text, without the
-//!   whitespace and line continuations around it. (Our own choice.)
-//! - Whitespace may come between any two tokens of a value, but not
-//!   between a number and its unit or between a `-` and its number. A line
-//!   continuation can only end the section, by the rules of the exercise
-//!   layer: inside parentheses or braces it is an error there, and after
-//!   it only a `/` may follow. (Our own choice.)
-//! - A word that names something, such as `none`, `lp` or `tags`, is read
-//!   up to the first character that is not a letter, a digit or `_`, so
-//!   `nonee` and `noneé` are not `none`. (Our own choice.)
-//! - **(doc)** `progress:` takes `none`, a built-in progression `lp`, `dp`
-//!   or `sum`, or `custom`. Each but `none` is a call with arguments in
-//!   parentheses, separated by `,`. Arguments are positional. (Our own
-//!   choice for the positions.)
-//!   **(pending)** Whether a name may be written in another case, as in
-//!   `LP(…)`, `Custom(…)` or `Tags(…)`. Until then names are lowercase
-//!   only.
-//!   - **(doc)** `lp` takes up to six arguments, and the later ones may be
-//!     left out: the increase, the attempts needed, the current attempt,
-//!     the decrease, the failed attempts needed and the current failed
-//!     attempt.
-//!     **(pending)** Whether `lp()` with no arguments is accepted. Until
-//!     then it is an error.
-//!     **(doc)** The attempts needed are 1 or more. That is checked when
-//!     the program is validated, not here.
-//!   - **(doc)** `dp` takes the increase, the minimum reps and the maximum
-//!     reps.
-//!   - **(doc)** `sum` takes a rep threshold and the increase.
-//!   - **(doc)** An increase or a decrease is a weight with `lb` or `kg`,
-//!     or a percentage with `%`, and may be negative. Every other argument
-//!     is a whole number. One that a unit or letters follow, as in
-//!     `sum(5lb, 40)`, is an error at the number. (Our own choice for
-//!     whole numbers and the error.)
-//!     **(pending)** Whether an increase may have no unit. Until then it is
-//!     an error.
-//! - **(doc)** `custom` takes state variables as `name: value`, and
-//!   `name+: value` asks the user for the value. A value is a number, a
-//!   weight with `lb` or `kg`, or a percentage with `%`. Every argument
-//!   needs a name, which is written like a key. (Our own choice for names.)
-//!   **(pending)** Whether a value may be negative, as in `step: -1`. Until
-//!   then it may.
-//!   **(pending)** Which other values a state variable may hold. Until then
-//!   they are errors.
-//! - **(doc)** A script follows `custom(…)`: a script block `{~`…`~}`, or
-//!   another exercise's script reused in braces, as in `{ ...Sled Push }`.
-//!   The body of a script block is kept verbatim. The reuse is read like a
-//!   reuse section, and only whitespace may come between it and the `}`.
-//!   At most one script may follow. (Our own choice.)
-//!   **(pending)** Whether a script must follow. Until then it may be left
-//!   out.
-//! - **(doc)** `update:` takes `custom(…)` and its script, like `progress:`.
-//! - **(doc)** `warmup:` takes `none`, or a warmup set list, which the set
-//!   list parser reads by its own rules.
-//! - **(doc)** `superset:` takes a group name, which may be any text: the
-//!   rest of the section, without the whitespace and line continuations
-//!   around it. (Our own choice for what is left out around it.)
-//!   **(pending)** Whether the name may be empty. Until then it is an
-//!   error.
-//! - **(doc)** `used:` takes `none`, which makes a template that never
+//! - **(doc)** A property consists of a key, `:`, and a value. A key begins
+//!   with an ASCII letter followed by ASCII letters, digits, or `_`, with
+//!   optional whitespace before `:`. Keys are case-sensitive. (Our own choice
+//!   for the characters, the whitespace, and the case.)
+//! - Each recognized key dispatches to a dedicated value parser in a lookup
+//!   table. Any unrecognized key (such as `Progress`) retains its value as raw
+//!   text with surrounding whitespace and line continuations trimmed. (Our own
+//!   choice.)
+//! - Whitespace may appear between any two tokens of a value, except between a
+//!   number and its unit or between `-` and its number. By the exercise
+//!   layer's rules, a line continuation may only terminate the section: inside
+//!   parentheses or braces it produces an error at the `\`, and only a `/` may
+//!   follow it. (Our own choice.)
+//! - Keyword identifiers (such as `none`, `lp`, or `tags`) are scanned up to
+//!   the first character that isn't a letter, digit, or `_`, so `nonee` and
+//!   `noneé` don't match `none`. (Our own choice.)
+//! - **(doc)** `progress:` accepts `none`, a built-in progression (`lp`, `dp`,
+//!   or `sum`), or `custom`. Every variant except `none` is a parenthesized,
+//!   comma-separated call with positional arguments. (Our own choice for the
+//!   positions.)
+//!   **(pending)** Whether names may use other casing (such as `LP(…)`,
+//!   `Custom(…)`, or `Tags(…)`). Until then, names are strictly lowercase.
+//!   - **(doc)** `lp` takes up to six arguments, with trailing arguments
+//!     optional: the increase, successful attempts needed, current successful
+//!     attempt, decrease, failed attempts needed, and current failed attempt.
+//!     **(pending)** Whether `lp()` with no arguments is accepted. Until then,
+//!     it's rejected as an error.
+//!     **(doc)** The attempts needed must be at least 1; that constraint is
+//!     checked during validation rather than parsing.
+//!   - **(doc)** `dp` takes an increase, minimum reps, and maximum reps.
+//!   - **(doc)** `sum` takes a rep threshold and an increase.
+//!   - **(doc)** An increase or decrease is a weight (`lb` or `kg`) or a
+//!     percentage (`%`), and may be negative. All other arguments must be
+//!     whole numbers; a trailing unit or letters (as in `sum(5lb, 40)`)
+//!     produces an error at the number. (Our own choice for whole numbers and
+//!     the error.)
+//!     **(pending)** Whether an increase may omit its unit. Until then, it's
+//!     rejected as an error.
+//! - **(doc)** `custom` accepts state variables formatted as `name: value`, or
+//!   `name+: value` to prompt the user for the value. A value is a number, a
+//!   weight (`lb` or `kg`), or a percentage (`%`). Each argument requires a
+//!   name following the same identifier rules as property keys. (Our own
+//!   choice for names.)
+//!   **(pending)** Whether a value may be negative (as in `step: -1`). Until
+//!   then, negative values are accepted.
+//!   **(pending)** Which other value types a state variable may hold. Until
+//!   then, they're rejected as errors.
+//! - **(doc)** `custom(…)` may be followed by a script: either a `{~`…`~}`
+//!   script block or a braced reference reusing another exercise's script
+//!   (such as `{ ...Sled Push }`). Script block bodies are preserved verbatim.
+//!   Script reuse references follow the reuse section syntax, with only
+//!   whitespace allowed before the closing `}`. At most one script may follow.
+//!   (Our own choice.)
+//!   **(pending)** Whether a script is required. Until then, it may be
+//!   omitted.
+//! - **(doc)** `update:` accepts `custom(…)` and its script, following the
+//!   same rules as `progress:`.
+//! - **(doc)** `warmup:` accepts `none` or a warmup set list, delegated to the
+//!   set list parser.
+//! - **(doc)** `superset:` takes a group name consisting of any text: the
+//!   remainder of the section with surrounding whitespace and line
+//!   continuations trimmed. (Our own choice for what is trimmed around it.)
+//!   **(pending)** Whether the name may be empty. Until then, an empty name is
+//!   rejected as an error.
+//! - **(doc)** `used:` accepts `none`, designating a template that never
 //!   appears in a workout.
-//! - **(doc)** `id:` takes `tags(…)`, with numeric tags. Tags are whole
-//!   numbers. (Our own choice for whole numbers.)
-//!   **(pending)** Whether `tags()` may be empty. Until then it is an
-//!   error.
-//! - A property prints as `key: value`, or as `key:` when the value is
-//!   empty, which parses back to an equal property. (Our own choice.)
+//! - **(doc)** `id:` accepts `tags(…)` containing whole-number tags. (Our own
+//!   choice for whole numbers.)
+//!   **(pending)** Whether `tags()` may be empty. Until then, an empty list is
+//!   rejected as an error.
+//! - Formatting a property produces `key: value` (or `key:` when the value is
+//!   empty), which parses back to an equal property. (Our own choice.)
 
 use crate::reuse::{self, Reuse};
 use crate::scan::{
@@ -82,39 +83,39 @@ use crate::sets::{self, Decimal, LoadUnit, SetList, load_unit};
 use std::fmt;
 use std::sync::Arc;
 
-/// What the property parser expected where it found a problem.
+/// Syntax elements expected by the property parser when an error occurs.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PropertyExpected {
-    /// A progression after `progress:`.
+    /// A progression specification following `progress:`.
     Progression,
-    /// `custom` after `update:`.
+    /// A `custom` call following `update:`.
     CustomCall,
-    /// `none` after `used:`.
+    /// The `none` keyword following `used:`.
     UsedNone,
-    /// `tags` after `id:`.
+    /// A `tags` call following `id:`.
     Tags,
-    /// A `(` starting the arguments of a call.
+    /// An opening `(` for a call's argument list.
     ArgumentsStart,
-    /// A `,` and another argument that the call needs.
+    /// A `,` followed by another required argument.
     NextArgument,
-    /// A `,` or `)` after an argument.
+    /// A `,` or closing `)` following an argument.
     ArgumentEnd,
-    /// A `)` after the last argument a call takes.
+    /// A closing `)` after the final accepted argument.
     ArgumentsEnd,
-    /// An increase or decrease.
+    /// A weight or percentage increment (increase or decrease).
     Increment,
-    /// The unit of an increase or decrease.
+    /// A unit (`lb`, `kg`, or `%`) for an increment.
     IncrementUnit,
-    /// The name of a state variable.
+    /// A state variable identifier.
     VariableName,
-    /// A `:` or `+:` after the name of a state variable.
+    /// A `:` or `+:` separator after a state variable name.
     VariableSeparator,
-    /// The value of a state variable.
+    /// A numeric or load value for a state variable.
     VariableValue,
-    /// A `}` after the exercise whose script is reused.
+    /// A closing `}` after a reused script reference.
     ScriptReuseEnd,
-    /// The name of a superset group.
+    /// A non-empty superset group name.
     SupersetName,
 }
 
@@ -140,7 +141,7 @@ impl fmt::Display for PropertyExpected {
     }
 }
 
-/// A property section: a key and its value.
+/// A parsed property section pairing a key with its value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Property {
     key: String,
@@ -148,12 +149,12 @@ pub struct Property {
 }
 
 impl Property {
-    /// The key before `:`, as written.
+    /// The property key before `:`, preserved as written.
     pub fn key(&self) -> &str {
         &self.key
     }
 
-    /// The value after `:`.
+    /// The parsed value following `:`.
     pub fn value(&self) -> &PropertyValue {
         &self.value
     }
@@ -167,23 +168,23 @@ impl fmt::Display for Property {
     }
 }
 
-/// The value of a property, by its key.
+/// The parsed value of a property, determined by its key.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PropertyValue {
-    /// `progress:`.
+    /// A `progress:` progression specification.
     Progress(Progress),
-    /// `update:`, a custom call and its script.
+    /// An `update:` custom call and its script.
     Update(CustomCall),
-    /// `warmup:`, its sets, or `None` for `none`.
+    /// A `warmup:` set list, or `None` for `warmup: none`.
     Warmup(Option<SetList>),
-    /// `superset:`, the group.
+    /// A `superset:` group name.
     Superset(SupersetGroup),
-    /// `used: none`, a template that never appears in a workout.
+    /// `used: none`, marking a template excluded from workouts.
     Unused,
-    /// `id: tags(…)`, the tags.
+    /// An `id: tags(…)` tag list.
     Tags(Tags),
-    /// The value of an unknown key, as raw text.
+    /// The raw text value of an unrecognized property key.
     Unknown(String),
 }
 
@@ -201,14 +202,15 @@ impl fmt::Display for PropertyValue {
     }
 }
 
-/// The group of a `superset:` property.
+/// The group identifier of a `superset:` property.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SupersetGroup {
     name: String,
 }
 
 impl SupersetGroup {
-    /// The name of the group, without surrounding whitespace. Never empty.
+    /// The group name with surrounding whitespace trimmed (guaranteed
+    /// non-empty).
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -220,14 +222,14 @@ impl fmt::Display for SupersetGroup {
     }
 }
 
-/// The tags of an `id: tags(…)` property.
+/// The numeric tags of an `id: tags(…)` property.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tags {
     numbers: Vec<u32>,
 }
 
 impl Tags {
-    /// The tags, in the order written. Never empty.
+    /// The tag numbers in written order (guaranteed non-empty).
     pub fn numbers(&self) -> &[u32] {
         &self.numbers
     }
@@ -239,19 +241,19 @@ impl fmt::Display for Tags {
     }
 }
 
-/// How an exercise progresses.
+/// A progression strategy configured via `progress:`.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Progress {
-    /// `none`.
+    /// `none`: disables progression.
     None,
-    /// `lp(…)`, linear progression.
+    /// `lp(…)`: linear progression.
     Linear(LinearProgression),
-    /// `dp(…)`, double progression.
+    /// `dp(…)`: double progression.
     Double(DoubleProgression),
-    /// `sum(…)`.
+    /// `sum(…)`: rep-sum progression.
     Sum(SumProgression),
-    /// `custom(…)` and its script.
+    /// `custom(…)`: custom script-driven progression.
     Custom(CustomCall),
 }
 
@@ -267,8 +269,8 @@ impl fmt::Display for Progress {
     }
 }
 
-/// The arguments of `lp(…)`. Each optional one is given only if the one
-/// before it is.
+/// Arguments to `lp(…)`. Optional arguments are present only when every
+/// preceding argument is also provided.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct LinearProgression {
     increase: Increment,
@@ -280,32 +282,32 @@ pub struct LinearProgression {
 }
 
 impl LinearProgression {
-    /// The increase.
+    /// The weight or percentage increase applied on success.
     pub fn increase(&self) -> &Increment {
         &self.increase
     }
 
-    /// The successful attempts needed before an increase.
+    /// The number of successful attempts required before increasing.
     pub fn attempts_needed(&self) -> Option<u32> {
         self.attempts_needed
     }
 
-    /// The current successful attempt.
+    /// The current successful attempt count.
     pub fn current_attempt(&self) -> Option<u32> {
         self.current_attempt
     }
 
-    /// The decrease.
+    /// The weight or percentage decrease applied on failure.
     pub fn decrease(&self) -> Option<&Increment> {
         self.decrease.as_ref()
     }
 
-    /// The failed attempts needed before a decrease.
+    /// The number of failed attempts required before decreasing.
     pub fn failed_attempts_needed(&self) -> Option<u32> {
         self.failed_attempts_needed
     }
 
-    /// The current failed attempt.
+    /// The current failed attempt count.
     pub fn current_failed_attempt(&self) -> Option<u32> {
         self.current_failed_attempt
     }
@@ -325,7 +327,7 @@ impl fmt::Display for LinearProgression {
     }
 }
 
-/// The arguments of `dp(…)`.
+/// Arguments to `dp(…)`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DoubleProgression {
     increase: Increment,
@@ -334,17 +336,18 @@ pub struct DoubleProgression {
 }
 
 impl DoubleProgression {
-    /// The increase.
+    /// The weight or percentage increase applied once the rep ceiling is
+    /// reached.
     pub fn increase(&self) -> &Increment {
         &self.increase
     }
 
-    /// The minimum reps.
+    /// The lower bound of the target rep range.
     pub fn min_reps(&self) -> u32 {
         self.min_reps
     }
 
-    /// The maximum reps.
+    /// The upper bound of the target rep range.
     pub fn max_reps(&self) -> u32 {
         self.max_reps
     }
@@ -361,7 +364,7 @@ impl fmt::Display for DoubleProgression {
     }
 }
 
-/// The arguments of `sum(…)`.
+/// Arguments to `sum(…)`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SumProgression {
     reps_threshold: u32,
@@ -369,12 +372,12 @@ pub struct SumProgression {
 }
 
 impl SumProgression {
-    /// The rep threshold.
+    /// The total rep threshold required to trigger an increase.
     pub fn reps_threshold(&self) -> u32 {
         self.reps_threshold
     }
 
-    /// The increase.
+    /// The weight or percentage increase applied when the threshold is met.
     pub fn increase(&self) -> &Increment {
         &self.increase
     }
@@ -387,8 +390,7 @@ impl fmt::Display for SumProgression {
     }
 }
 
-/// An increase or decrease: a weight, or a percentage of the current
-/// weight, which may be negative.
+/// A signed progression delta: a weight or a percentage of the current weight.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Increment {
     value: Decimal,
@@ -396,12 +398,12 @@ pub struct Increment {
 }
 
 impl Increment {
-    /// The amount, with its sign.
+    /// The signed numeric value, including any leading `-`.
     pub fn value(&self) -> &Decimal {
         &self.value
     }
 
-    /// What the amount is measured in.
+    /// The unit of measurement.
     pub fn unit(&self) -> LoadUnit {
         self.unit
     }
@@ -413,7 +415,8 @@ impl fmt::Display for Increment {
     }
 }
 
-/// `custom(…)`: state variables and an optional script.
+/// A `custom(…)` invocation consisting of state variables and an optional
+/// script.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct CustomCall {
     variables: Arc<[StateVariable]>,
@@ -435,12 +438,12 @@ impl CustomCall {
         }
     }
 
-    /// The state variables, in order.
+    /// The state variables in written order.
     pub fn variables(&self) -> &[StateVariable] {
         &self.variables
     }
 
-    /// The script after the call.
+    /// The script block or script reuse following the call, if present.
     pub fn script(&self) -> Option<&CustomScript> {
         self.script.as_deref()
     }
@@ -453,7 +456,7 @@ impl fmt::Display for CustomCall {
     }
 }
 
-/// A state variable of a custom progression and its starting value.
+/// A state variable declared in a `custom(…)` call and its initial value.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct StateVariable {
     name: String,
@@ -462,17 +465,17 @@ pub struct StateVariable {
 }
 
 impl StateVariable {
-    /// The name.
+    /// The variable identifier.
     pub fn name(&self) -> &str {
         &self.name
     }
 
-    /// Whether `+` asks the user for the value.
+    /// Whether `+` prompts the user for the value.
     pub fn prompts(&self) -> bool {
         self.prompt
     }
 
-    /// The value.
+    /// The variable's initial value.
     pub fn value(&self) -> &StateValue {
         &self.value
     }
@@ -485,7 +488,7 @@ impl fmt::Display for StateVariable {
     }
 }
 
-/// A number, which may be negative, with an optional unit.
+/// A signed numeric value with an optional unit.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct StateValue {
     value: Decimal,
@@ -493,12 +496,12 @@ pub struct StateValue {
 }
 
 impl StateValue {
-    /// The number, with its sign.
+    /// The signed numeric value, including any leading `-`.
     pub fn value(&self) -> &Decimal {
         &self.value
     }
 
-    /// What the number is measured in, if anything.
+    /// The unit of measurement, if specified.
     pub fn unit(&self) -> Option<LoadUnit> {
         self.unit
     }
@@ -511,13 +514,13 @@ impl fmt::Display for StateValue {
     }
 }
 
-/// The script after `custom(…)`.
+/// The script attached to a `custom(…)` call.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum CustomScript {
-    /// The body of a `{~`…`~}` block, verbatim.
+    /// The verbatim body of a `{~`…`~}` script block.
     Block(String),
-    /// Another exercise's script, reused with `{ ...name }`.
+    /// A script reused from another exercise via `{ ...name }`.
     Reuse(Reuse),
 }
 

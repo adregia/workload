@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Workload program",
-  "description": "The value that `workload::model::Program::to_json` returns: a program as written, from its weeks down to each modifier. Every key of an object is always present, with null where a value is absent.",
+  "description": "The JSON representation produced by `workload::model::Program::to_json`: a parsed program as written, from its weeks down to individual set modifiers. Every object always emits all of its keys, using null for absent values.",
   "$ref": "#/$defs/Program",
   "$defs": {
     "Program": {
-      "description": "A whole program: its weeks in source order.",
+      "description": "A complete program, containing its weeks in source order.",
       "type": "object",
       "required": ["weeks"],
       "additionalProperties": false,
@@ -14,7 +14,7 @@
       }
     },
     "Week": {
-      "description": "One week. The heading is null when the source starts its first week without one.",
+      "description": "A single week. Its heading is null if the program begins without an explicit week heading.",
       "type": "object",
       "required": ["heading", "days"],
       "additionalProperties": false,
@@ -26,7 +26,7 @@
       }
     },
     "Day": {
-      "description": "One day of a week. The heading is null when the source starts its first day without one.",
+      "description": "A single day within a week. Its heading is null if the week's first day begins without an explicit day heading.",
       "type": "object",
       "required": ["heading", "entries"],
       "additionalProperties": false,
@@ -38,7 +38,7 @@
       }
     },
     "Heading": {
-      "description": "A week or day heading line, with the descriptions and notes written above it.",
+      "description": "A week or day heading line, along with any descriptions and notes preceding it.",
       "type": "object",
       "required": ["name", "span", "descriptions", "notes"],
       "additionalProperties": false,
@@ -46,7 +46,7 @@
         "name": { "type": "string" },
         "span": { "$ref": "#/$defs/Span" },
         "descriptions": {
-          "description": "A week or day line has at most one description.",
+          "description": "A week or day heading carries at most one description.",
           "type": "array",
           "maxItems": 1,
           "items": { "$ref": "#/$defs/Description" }
@@ -55,7 +55,7 @@
       }
     },
     "Span": {
-      "description": "A stretch of source text. The end is the place just after its last character.",
+      "description": "A half-open range of source text, where `end` is the position immediately after the last character.",
       "type": "object",
       "required": ["start", "end"],
       "additionalProperties": false,
@@ -65,7 +65,7 @@
       }
     },
     "Location": {
-      "description": "A place in the source. Lines count from 1. Columns count from 0 in UTF-16 code units.",
+      "description": "A position in the source text. Lines are 1-based; columns are 0-based and measured in UTF-16 code units.",
       "type": "object",
       "required": ["line", "column"],
       "additionalProperties": false,
@@ -75,7 +75,7 @@
       }
     },
     "Entry": {
-      "description": "One exercise line: its header, its sections, and the descriptions and notes above it. The header is null when the header text has an error; headerText keeps that text either way.",
+      "description": "A single exercise line: its header, slash-separated sections, and any preceding descriptions and notes. `header` is null if the header failed to parse, while `headerText` always preserves the raw header text.",
       "type": "object",
       "required": [
         "span",
@@ -103,7 +103,7 @@
       }
     },
     "Header": {
-      "description": "The part of an exercise line before its first slash: an optional label, the exercise variants, optional equipment, and an optional position.",
+      "description": "The portion of an exercise line preceding its first `/`: an optional label, one or more exercise variants, optional equipment, and an optional position bracket.",
       "type": "object",
       "required": ["label", "variants", "equipment", "order", "weeks"],
       "additionalProperties": false,
@@ -142,10 +142,10 @@
       }
     },
     "Section": {
-      "description": "One slash-separated part of an exercise line after the header, with its source span and text.",
+      "description": "A slash-separated section following an exercise line's header, along with its source span and raw text.",
       "oneOf": [
         {
-          "description": "A list of set groups.",
+          "description": "A list of set groups forming a set variation.",
           "type": "object",
           "required": ["kind", "span", "text", "current", "groups"],
           "additionalProperties": false,
@@ -161,7 +161,7 @@
           }
         },
         {
-          "description": "Modifiers that apply to every set group of the line.",
+          "description": "Section-wide modifiers that override the corresponding values across every set group on the line.",
           "type": "object",
           "required": ["kind", "span", "text", "modifiers"],
           "additionalProperties": false,
@@ -176,7 +176,7 @@
           }
         },
         {
-          "description": "A reference to the sets of another exercise.",
+          "description": "A reference reusing another exercise's sets and properties.",
           "type": "object",
           "required": ["kind", "span", "text", "label", "name", "week", "day"],
           "additionalProperties": false,
@@ -195,7 +195,7 @@
           }
         },
         {
-          "description": "A key and its value.",
+          "description": "A key-value property section.",
           "type": "object",
           "required": ["kind", "span", "text", "key", "value"],
           "additionalProperties": false,
@@ -208,7 +208,7 @@
           }
         },
         {
-          "description": "A section with a syntax error. Only its span and text remain.",
+          "description": "A section containing a syntax error, retaining only its source span and raw text.",
           "type": "object",
           "required": ["kind", "span", "text"],
           "additionalProperties": false,
@@ -221,7 +221,7 @@
       ]
     },
     "SetGroup": {
-      "description": "A count of sets with their reps, an optional second count and reps, and the modifiers for those sets.",
+      "description": "A set count paired with its reps, an optional second count-and-reps pair, and any modifiers applied to those sets.",
       "type": "object",
       "required": ["count", "reps", "second", "modifiers"],
       "additionalProperties": false,
@@ -249,7 +249,7 @@
       }
     },
     "Reps": {
-      "description": "Reps per set: a minimum, an optional maximum for a range, and whether the last set goes to failure.",
+      "description": "Repetitions per set: a minimum count, an optional maximum for a rep range, and whether the final set is AMRAP (as many reps as possible).",
       "type": "object",
       "required": ["min", "max", "amrap"],
       "additionalProperties": false,
@@ -262,10 +262,10 @@
       }
     },
     "Modifier": {
-      "description": "Something that changes how a set is done: its load, effort, rest, timing or a label.",
+      "description": "A set modifier specifying load, effort, rest, timing, the `auto` flag, or a label.",
       "oneOf": [
         {
-          "description": "A weight, or a percentage of the one-rep max, and whether the lifter is asked for the load used.",
+          "description": "A load expressed as a weight or a percentage of one-rep max, along with whether the lifter is prompted for the actual load used.",
           "type": "object",
           "required": ["kind", "amount", "unit", "asks"],
           "additionalProperties": false,
@@ -277,7 +277,7 @@
           }
         },
         {
-          "description": "No load is given, and the lifter is asked for the load used.",
+          "description": "A load prompt with no prescribed weight, asking the lifter to enter the load used.",
           "type": "object",
           "required": ["kind"],
           "additionalProperties": false,
@@ -286,7 +286,7 @@
           }
         },
         {
-          "description": "A target effort, and whether the lifter logs the effort reached.",
+          "description": "A target RPE (rate of perceived exertion) and whether the lifter logs the actual RPE achieved.",
           "type": "object",
           "required": ["kind", "value", "logs"],
           "additionalProperties": false,
@@ -297,7 +297,7 @@
           }
         },
         {
-          "description": "Rest after each set, in seconds.",
+          "description": "Rest duration after each set, in seconds.",
           "type": "object",
           "required": ["kind", "seconds"],
           "additionalProperties": false,
@@ -307,7 +307,7 @@
           }
         },
         {
-          "description": "How long each set lasts in seconds, whether the clock counts up, and the rest after it.",
+          "description": "A timed-set duration in seconds, whether the timer counts up, and an optional rest duration in seconds.",
           "type": "object",
           "required": ["kind", "seconds", "countsUp", "rest"],
           "additionalProperties": false,
@@ -321,7 +321,7 @@
           }
         },
         {
-          "description": "The `auto` marker.",
+          "description": "The `auto` modifier marker.",
           "type": "object",
           "required": ["kind"],
           "additionalProperties": false,
@@ -330,7 +330,7 @@
           }
         },
         {
-          "description": "A name for the sets.",
+          "description": "A display label for the sets.",
           "type": "object",
           "required": ["kind", "text"],
           "additionalProperties": false,
@@ -342,10 +342,10 @@
       ]
     },
     "Value": {
-      "description": "The value of a property section, by the property it belongs to.",
+      "description": "The parsed value of a property section, tagged by property kind.",
       "oneOf": [
         {
-          "description": "How the exercise progresses.",
+          "description": "The progression rule for the exercise.",
           "type": "object",
           "required": ["kind", "progression"],
           "additionalProperties": false,
@@ -355,7 +355,7 @@
           }
         },
         {
-          "description": "A custom call that runs when a workout is updated.",
+          "description": "A custom script call (variables and optional script) evaluated when a workout is updated.",
           "type": "object",
           "required": ["kind", "variables", "script"],
           "additionalProperties": false,
@@ -371,7 +371,7 @@
           }
         },
         {
-          "description": "Warm-up sets, or null when the warm-up is turned off.",
+          "description": "Custom warmup sets, or null when the warmup is explicitly disabled (`warmup: none`).",
           "type": "object",
           "required": ["kind", "sets"],
           "additionalProperties": false,
@@ -397,7 +397,7 @@
           }
         },
         {
-          "description": "The name of the superset the exercise joins.",
+          "description": "The name of the superset group the exercise belongs to.",
           "type": "object",
           "required": ["kind", "name"],
           "additionalProperties": false,
@@ -407,7 +407,7 @@
           }
         },
         {
-          "description": "The exercise is a template that never appears in a workout.",
+          "description": "Marks the exercise as a template (`used: none`) omitted from workouts.",
           "type": "object",
           "required": ["kind"],
           "additionalProperties": false,
@@ -416,7 +416,7 @@
           }
         },
         {
-          "description": "Whole-number tags.",
+          "description": "Numeric tag identifiers.",
           "type": "object",
           "required": ["kind", "numbers"],
           "additionalProperties": false,
@@ -429,7 +429,7 @@
           }
         },
         {
-          "description": "The value of a key this crate does not know, kept as written.",
+          "description": "The raw value of an unrecognized property key, preserved as written.",
           "type": "object",
           "required": ["kind", "text"],
           "additionalProperties": false,
@@ -441,10 +441,10 @@
       ]
     },
     "Progression": {
-      "description": "A rule for changing the load or reps from one workout to the next.",
+      "description": "A rule defining how an exercise's load or reps progress from one workout to the next.",
       "oneOf": [
         {
-          "description": "No progression.",
+          "description": "Disables progression (`progress: none`).",
           "type": "object",
           "required": ["kind"],
           "additionalProperties": false,
@@ -453,7 +453,7 @@
           }
         },
         {
-          "description": "Linear progression: raise the load after enough successes and lower it after enough failures. Values not written are null.",
+          "description": "Linear progression: increases the load after a threshold of successful attempts and decreases it after a threshold of failures. Omitted fields are null.",
           "type": "object",
           "required": [
             "kind",
@@ -486,7 +486,7 @@
           }
         },
         {
-          "description": "Double progression: add reps up to a maximum, then raise the load and start again from the minimum.",
+          "description": "Double progression: increases reps up to `maxReps`, then increases the load and resets reps to `minReps`.",
           "type": "object",
           "required": ["kind", "increase", "minReps", "maxReps"],
           "additionalProperties": false,
@@ -498,7 +498,7 @@
           }
         },
         {
-          "description": "Raise the load once the reps of all sets add up to a threshold.",
+          "description": "Sum progression: increases the load once total reps across all sets reach `repsThreshold`.",
           "type": "object",
           "required": ["kind", "repsThreshold", "increase"],
           "additionalProperties": false,
@@ -509,7 +509,7 @@
           }
         },
         {
-          "description": "A progression defined by state variables and a script.",
+          "description": "Custom progression defined by state variables and an optional script.",
           "type": "object",
           "required": ["kind", "variables", "script"],
           "additionalProperties": false,
@@ -527,7 +527,7 @@
       ]
     },
     "Amount": {
-      "description": "A signed amount in a unit, such as the step of a progression.",
+      "description": "A numeric amount paired with a unit (such as a load or progression increment).",
       "type": "object",
       "required": ["amount", "unit"],
       "additionalProperties": false,
@@ -537,7 +537,7 @@
       }
     },
     "Variable": {
-      "description": "A state variable of a custom call: its name, whether the lifter is prompted for it, and its starting value, whose unit is null for a plain number.",
+      "description": "A state variable for a custom call: its name, whether the lifter is prompted for it, and its initial value (with a null unit for plain numbers).",
       "type": "object",
       "required": ["name", "prompts", "value"],
       "additionalProperties": false,
@@ -558,10 +558,10 @@
       }
     },
     "Script": {
-      "description": "The script of a custom call.",
+      "description": "The script body or script reuse attached to a custom call.",
       "oneOf": [
         {
-          "description": "A script written in place, kept as written between its delimiters.",
+          "description": "An inline script block, preserved verbatim between its delimiters.",
           "type": "object",
           "required": ["kind", "text"],
           "additionalProperties": false,
@@ -571,7 +571,7 @@
           }
         },
         {
-          "description": "A reference to the script of another exercise.",
+          "description": "A reference reusing another exercise's script.",
           "type": "object",
           "required": ["kind", "label", "name", "week", "day"],
           "additionalProperties": false,
@@ -590,7 +590,7 @@
       ]
     },
     "Description": {
-      "description": "A run of description comment lines, whether it is marked current, and what it holds.",
+      "description": "A block of description comment lines, whether it's marked current with `!`, and its parsed content.",
       "type": "object",
       "required": ["span", "current", "content"],
       "additionalProperties": false,
@@ -601,10 +601,10 @@
       }
     },
     "Content": {
-      "description": "What a description holds.",
+      "description": "The parsed content of a description block.",
       "oneOf": [
         {
-          "description": "Text, with the comment markers removed.",
+          "description": "Plain description text with leading comment markers stripped.",
           "type": "object",
           "required": ["kind", "text"],
           "additionalProperties": false,
@@ -614,7 +614,7 @@
           }
         },
         {
-          "description": "A reference to the description of another exercise, as written, and the column where it starts on the description's first line.",
+          "description": "A reference reusing another exercise's description, including the raw reuse text and its starting column on the description's first line.",
           "type": "object",
           "required": ["kind", "column", "text", "label", "name", "week", "day"],
           "additionalProperties": false,
@@ -633,7 +633,7 @@
           }
         },
         {
-          "description": "Only whitespace. It stops an earlier description from carrying forward.",
+          "description": "A whitespace-only description that clears any description inherited from earlier weeks.",
           "type": "object",
           "required": ["kind"],
           "additionalProperties": false,
@@ -642,7 +642,7 @@
           }
         },
         {
-          "description": "A reference to another description that has an error.",
+          "description": "A malformed description reuse.",
           "type": "object",
           "required": ["kind"],
           "additionalProperties": false,
@@ -653,7 +653,7 @@
       ]
     },
     "Note": {
-      "description": "A note comment line and its text.",
+      "description": "A note comment line, with its source span and text.",
       "type": "object",
       "required": ["span", "text"],
       "additionalProperties": false,
@@ -663,16 +663,16 @@
       }
     },
     "Decimal": {
-      "description": "A decimal number kept as written: an optional minus sign, ASCII digits, and an optional fraction with digits on both sides of the point. Only the amounts in a property value can be negative.",
+      "description": "A decimal number preserved as written: an optional leading minus sign, ASCII integer digits, and an optional fractional part with digits on both sides of the decimal point. Negative values are only valid in property amounts.",
       "type": "string",
       "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
     },
     "Unit": {
-      "description": "The unit of a load or amount: pounds, kilograms or a percentage.",
+      "description": "The unit for a load or amount: pounds, kilograms, or a percentage.",
       "enum": ["lb", "kg", "%"]
     },
     "WholeNumber": {
-      "description": "A whole number that fits in an unsigned 32-bit integer.",
+      "description": "A whole number representable as an unsigned 32-bit integer.",
       "type": "integer",
       "minimum": 0,
       "maximum": 4294967295

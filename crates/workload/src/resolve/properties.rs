@@ -1,24 +1,24 @@
-//! Collects the `progress:`, `update:`, `warmup:`, and `superset:` of each
-//! placed line, and gives each placed instance the ones its set reuse
-//! copies.
+//! Collects the `progress:`, `update:`, `warmup:`, and `superset:` properties
+//! of each placed line and propagates copied properties from set reuse to each
+//! placed instance.
 //!
 //! # Rules
 //!
-//! - A line has at most one section of each of these four keys. A second
-//!   one is an error at its first character that is not whitespace, with
-//!   the section as written on its first line, and it names the week the
-//!   line is written in. So is every later one. The first is used. (Our
-//!   own choice.)
-//!   **(pending)** What upstream does with two sections of one of these
-//!   keys on a line.
-//! - **(doc)** A reuse copies the warmup, the progression, and the update
-//!   script of the line it finds. An instance takes each of the three that
-//!   its own line does not have from the line its set reuse finds in that
-//!   week, `none` included. Only what that line has written is copied, not
-//!   what it inherits, and its superset is not copied. Copying comes before
-//!   inheritance. (Our own choice for these details.)
-//!   **(pending)** Whether upstream copies `none`, copies what the line
-//!   found inherits, or copies its superset.
+//! - A line may contain at most one section for each of these four keys. Any
+//!   duplicate section is reported as an error at its first non-whitespace
+//!   character, quoting the section's first line as written and naming the
+//!   week in which the line appears; the first section wins. (Our own choice.)
+//!   **(pending)** How upstream handles duplicate sections for these keys on a
+//!   single line.
+//! - **(doc)** Set reuse copies the target line's warmup, progression, and
+//!   update script. For each of these three properties that isn't written on
+//!   its own line, an instance copies the value (including `none`) from the
+//!   line its set reuse resolves to in that week. Only properties explicitly
+//!   written on the target line are copied (not inherited ones), and
+//!   `superset:` isn't copied. Copying occurs before inheritance. (Our own
+//!   choice for these details.)
+//!   **(pending)** Whether upstream copies `none`, copies properties inherited
+//!   by the target line, or copies its superset.
 
 use super::repeats::Grid;
 use super::reuse::Reused;

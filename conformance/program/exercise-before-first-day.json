@@ -1,6 +1,6 @@
 {
   "rules": ["program.exercise-needs-day"],
-  "note": "Reporting the run of exercise lines once, at its first line, and holding them in a day that was not written, are Workload's own choices.",
+  "note": "Reporting a run of exercise lines once at its first line and grouping them into an implicit day are Workload's own choices.",
   "diagnostics": [],
   "structure": [
     {

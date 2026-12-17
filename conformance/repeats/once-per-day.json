@@ -1,6 +1,6 @@
 {
   "rules": ["repeats.once-per-day"],
-  "note": "Reporting the second line, at its header, and leaving it out of the day are Workload's own choices.",
+  "note": "Reporting the duplicate on the second line's header and omitting it from the resolved day are Workload's own choices.",
   "diagnostics": [],
   "exercises": ["Cossack Lunge"],
   "resolution": [

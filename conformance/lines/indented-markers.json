@@ -1,6 +1,6 @@
 {
   "rules": ["lines.marker-indent", "lines.heading-name-leading-whitespace"],
-  "note": "The model's names leave out the space after the marker.",
+  "note": "Heading names in the model omit the whitespace immediately following the marker.",
   "diagnostics": [],
   "tree": {
     "lines": [

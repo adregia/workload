@@ -1,6 +1,6 @@
 {
   "rules": ["reuse.after-repeats"],
-  "note": "A line repeated from an earlier week comes before the lines written in the week, which is Workload's own choice.",
+  "note": "Placing lines repeated from earlier weeks ahead of lines written directly in the week is Workload's own choice.",
   "diagnostics": [],
   "exercises": ["Jefferson Curl", "Tibialis Raise"],
   "resolution": [],

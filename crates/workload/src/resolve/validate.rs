@@ -1,35 +1,36 @@
-//! Checks the values written in a program: each RPE, each set label, the
-//! attempts needed of each linear progression, and the number of sets in
-//! each set list and warmup.
+//! Validates written values across a program: RPE bounds, set label lengths,
+//! linear progression attempts needed, and set list and warmup sizes.
 //!
 //! # Rules
 //!
-//! - An RPE is from 0 to 10. A larger one is an error at its `@`, with the
-//!   text from the `@` to the end of its number. The parser already
-//!   rejects a negative one. (Our own choice for the bounds.)
-//!   **(pending)** Which RPEs upstream accepts.
-//! - **(doc)** A set label has at most 8 characters. A longer one is an
-//!   error at its `(`, with the label and its parentheses as written. Its
-//!   length is the number of Unicode scalar values between the parentheses
-//!   as written. (Our own choice for how to count.)
-//!   **(pending)** How upstream counts the length of a label.
-//! - **(doc)** The attempts needed of `lp` are 1 or more, so 0 is an error
-//!   at the number, with the number as written.
-//! - A set list or a warmup has at most 1000 sets: the counts of its groups
-//!   add up to 1000 or less, and a second count `x` reps does not count.
-//!   More is an error at the first character of the section that is not
-//!   whitespace or a continuation, with the section as written on its
-//!   first line. (Our own choice, so that a count such as `4294967295x8`
-//!   can be listed.)
+//! - Valid RPE values fall between 0 and 10 inclusive. Any larger value is
+//!   reported as an error at its `@`, quoting from `@` through the end of the
+//!   number; negative values are already rejected by the parser. (Our own
+//!   choice for the bounds.)
+//!   **(pending)** Which RPE values upstream accepts.
+//! - **(doc)** A set label may contain at most 8 characters. Longer labels are
+//!   reported as errors at their opening `(`, quoting the parenthesized label
+//!   as written. Length is measured in Unicode scalar values between the
+//!   parentheses as written. (Our own choice for how to count.)
+//!   **(pending)** How upstream measures label length.
+//! - **(doc)** The attempts count in `lp` must be at least 1; specifying 0 is
+//!   reported as an error at the written number.
+//! - A set list or warmup may contain at most 1000 sets: the sum of its group
+//!   counts can't exceed 1000 (ignoring any second `count x reps`). Exceeding
+//!   this limit is reported as an error at the section's first character that
+//!   isn't whitespace or a line continuation, quoting the section's first line
+//!   as written. (Our own choice, so that counts such as `4294967295x8` remain
+//!   bounded when expanded.)
 //!   **(pending)** How many sets upstream accepts.
-//! - Labels are checked in set lists, section-wide values, and warmups,
-//!   and RPEs in set lists and section-wide values. A value is checked even
-//!   when a section-wide value overrides it. (Our own choice.)
-//! - Every exercise line is checked, placed or not and template or not.
-//!   Each problem is reported once, where it is written, and names no week,
-//!   because it is about a value as written and not about one week. An
-//!   error's `found` is cut at the end of its physical line. (Our own
-//!   choice.)
+//! - Labels are validated in set lists, section-wide overrides, and warmups,
+//!   while RPEs are validated in set lists and section-wide overrides. Invalid
+//!   values are reported even when overridden by a section-wide value. (Our
+//!   own choice.)
+//! - Every exercise line is validated regardless of whether it's placed or
+//!   marked as a template. Each diagnostic is reported once at its written
+//!   location without a week number, since it reflects a literal value rather
+//!   than a week-specific resolution error. A diagnostic's `found` snippet is
+//!   truncated at the end of its physical line. (Our own choice.)
 
 use super::sets::MAX_SETS;
 use super::{ResolveExpected, first_line, section_error, widen};

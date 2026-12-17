@@ -1,5 +1,5 @@
-//! Problems reported while parsing, checking or resolving a program,
-//! shared by every layer.
+//! Diagnostics emitted while parsing, checking, or resolving a program,
+//! shared across all layers.
 
 use std::fmt;
 
@@ -14,21 +14,21 @@ use crate::reuse::ReuseExpected;
 use crate::scan::NumberExpected;
 use crate::sets::SetsExpected;
 
-/// A problem found while parsing, checking, or resolving a program.
+/// A diagnostic reported while parsing, checking, or resolving a program.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Diagnostic {
-    /// The physical line, counted from 1.
+    /// The 1-based physical line number.
     pub line: usize,
-    /// The column, counted from 0 in UTF-16 code units.
+    /// The 0-based column offset, measured in UTF-16 code units.
     pub column: usize,
-    /// The offending source text. Empty at the end of a line.
+    /// The offending source token or text (empty at the end of a line).
     pub found: String,
-    /// What was expected instead.
+    /// The syntax element or semantic constraint that wasn't met.
     pub expected: Expected,
-    /// The week the problem is in, counted from 1 among the weeks with a
-    /// week line, or `None` when the problem is not about one week, as
-    /// with every parse error, structure error, unknown exercise name, and
-    /// value that is wrong as written.
+    /// The 1-based week number (counted among weeks with a week line) when
+    /// the diagnostic applies to a specific week, or `None` when it isn't tied
+    /// to one week (such as parse errors, structure errors, unknown exercise
+    /// names, and values that are invalid as written).
     pub week: Option<usize>,
 }
 
@@ -101,32 +101,32 @@ impl<'a> Locator<'a> {
     }
 }
 
-/// What a parser, the structure check, or the resolver expected where it
-/// found a problem.
+/// The syntax element or constraint expected by a parser, structure check, or
+/// resolver when reporting a diagnostic.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Expected {
-    /// From the line layer.
+    /// Emitted by the line layer.
     Line(LineExpected),
-    /// From the exercise layer, about a section or a `\` line
-    /// continuation.
+    /// Emitted by the exercise layer for a section or `\` line continuation.
     Exercise(ExerciseExpected),
-    /// From the header parser.
+    /// Emitted by the header parser.
     Header(HeaderExpected),
-    /// From the set list parser.
+    /// Emitted by the set list parser.
     Sets(SetsExpected),
-    /// From the reuse parser.
+    /// Emitted by the reuse parser.
     Reuse(ReuseExpected),
-    /// From the property parser.
+    /// Emitted by the property parser.
     Property(PropertyExpected),
-    /// From the description parser.
+    /// Emitted by the description parser.
     Description(DescriptionExpected),
-    /// About a number, from any parser.
+    /// Emitted by any parser for a numeric token.
     Number(NumberExpected),
-    /// About how the program's lines are arranged, from
-    /// [`Program::structure_errors`](crate::model::Program::structure_errors).
+    /// Emitted by
+    /// [`Program::structure_errors`](crate::model::Program::structure_errors)
+    /// for structural line-ordering violations.
     Program(ProgramExpected),
-    /// From the resolver.
+    /// Emitted by the resolver.
     Resolve(ResolveExpected),
 }
 

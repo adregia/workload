@@ -1,42 +1,45 @@
-//! Gives each placed instance its description, and resolves a description
-//! that reuses another exercise's description.
+//! Assigns each placed exercise instance its description and resolves
+//! description reuse directives (`// ...Name`).
 //!
 //! # Rules
 //!
-//! - **(observed)** An instance repeated from another week has the
-//!   description of the line it repeats. A line written in a week replaces
-//!   the repeated instance there, description included. An instance whose
-//!   line has no description of its own has the one that the same exercise
-//!   has on the day with the same number in the nearest earlier week, as
-//!   that week inherited it.
-//! - **(doc)** A line's own description is the one marked `!`.
-//!   **(observed)** Without a mark, it is the first one. When several are
-//!   marked, it is the first marked one. (Our own choice.)
+//! - **(observed)** An instance repeated from another week carries the
+//!   description of the line it repeats. Writing a line directly in a week
+//!   replaces the repeated instance there, including its description. When an
+//!   instance's line has no description of its own, it inherits the description
+//!   that the same exercise resolved to on the same-numbered day in the nearest
+//!   earlier week (including anything that earlier week itself inherited).
+//! - **(doc)** A line's current description is the one marked with `!`.
+//!   **(observed)** If none is marked, the first description is selected. If
+//!   multiple descriptions are marked, the first marked one wins. (Our own
+//!   choice.)
 //!   **(pending)** Which of several marked descriptions upstream uses.
-//! - **(doc)** An empty description is a line's own: it gives no
-//!   description and carries forward as none. So does a description whose
-//!   reuse has a syntax error. A reuse that parses but fails in one week
-//!   gives no description there, and later weeks still inherit the reuse.
+//! - **(doc)** An empty description counts as the line's own: it clears the
+//!   description for that week and propagates forward as none. A description
+//!   whose reuse contains a syntax error behaves the same way. In contrast, a
+//!   syntactically valid reuse that fails to resolve in one week yields no
+//!   description in that week while still propagating the reuse to later weeks.
 //!   (Our own choice for the errors.)
-//! - **(doc)** A description `// ...Name` reuses the description of the
-//!   line it names. Descriptions are inherited first, and then each reuse
-//!   an instance has, its own or inherited, is looked up in that
-//!   instance's week, like a set reuse: without a bracket, finding the
-//!   line on several days is an error, and finding no line is one unless a
-//!   line that is not placed has the name. The line found may have
-//!   variants or a set reuse. (Our own choice.)
+//! - **(doc)** A description of the form `// ...Name` reuses the description of
+//!   the named line. Inheritance runs first; each instance's reuse (whether
+//!   written directly or inherited) is then looked up within that instance's
+//!   week using the same target rules as set reuse. Without an explicit
+//!   selector bracket, matching multiple days is an error, and finding no match
+//!   is an error unless an unplaced line bears that name. Unlike set reuse, the
+//!   target line may contain `|` variants or a set reuse. (Our own choice.)
 //!   **(pending)** How upstream looks up a reused description.
-//! - The reused description is the one the instance found has, its own or
-//!   inherited. One found without a description gives none and no error.
-//!   One found with a reuse of its own is an error, so only one level is
-//!   followed. (Our own choice.)
+//! - A reused description resolves to whatever description the target instance
+//!   carries (explicit or inherited). If the target has no description, the
+//!   reuse resolves to none without error. If the target's description is
+//!   itself a reuse, resolution fails with an error; only one level of
+//!   indirection is followed. (Our own choice.)
 //!   **(pending)** What upstream does with a chain of reused descriptions.
-//! - An error about a reused description is at its `...`, with the reuse as
-//!   written without the whitespace around it. It names the week, once for
-//!   each description written, for the first week where the reuse fails.
-//!   (Our own choice.)
-//! - A reuse in a description above a week or day line is not resolved.
-//!   (Our own choice.)
+//! - Diagnostics for description reuse are anchored at the `...` token, with
+//!   the trimmed reuse text as `found`. Each written description is reported at
+//!   most once, recording the first week in which its reuse fails. (Our own
+//!   choice.)
+//! - Description reuse above a week or day line isn't resolved. (Our own
+//!   choice.)
 //!   **(pending)** Whether upstream resolves it. Open question 21.
 
 use std::collections::HashMap;

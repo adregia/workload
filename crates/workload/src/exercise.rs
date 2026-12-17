@@ -1,68 +1,70 @@
 //! Splits an exercise line into its header and sections, and parses each
-//! of them.
+//! segment.
 //!
 //! # Rules
 //!
-//! - **(doc)** An exercise line is a header, then zero or more sections,
-//!   each after a `/`.
-//!   **(observed)** A line with only a header is valid.
-//! - A `/` splits the line only outside parentheses, braces and script
-//!   blocks, so that set labels, calls, and scripts can hold `/`. `(` and `{`
-//!   share one nesting depth, and an unmatched `)` or `}` is ignored. The
-//!   section classifier and set labels nest by the same rule.
-//!   (Our own choice.)
-//! - A section is tested in this order, after its leading whitespace and
-//!   line continuations:
-//!   - An empty one, as in `Row / / 3x8` or after a trailing `/`, is an
+//! - **(doc)** An exercise line consists of a header followed by zero or more
+//!   sections, each introduced by `/`.
+//!   **(observed)** A header-only line is valid.
+//! - A `/` splits the line only outside parentheses, braces, and script
+//!   blocks, allowing set labels, calls, and scripts to contain `/`. `(` and
+//!   `{` share a single nesting depth, and unmatched `)` or `}` characters are
+//!   ignored. Both the section classifier and set labels follow the same
+//!   nesting rule. (Our own choice.)
+//! - Sections are classified in this order (after skipping leading whitespace
+//!   and line continuations):
+//!   - An empty section (such as `Row / / 3x8` or a trailing `/`) produces an
 //!     error at its end.
-//!     **(pending)** Whether upstream accepts an empty section. Until then
-//!     it is an error.
-//!   - One that starts with `...` is a reuse.
-//!   - One that starts with a key and `:` is a property.
-//!   - One that holds a count, `x` and reps outside parentheses, braces and
-//!     script blocks, wherever they sit, is a set list.
-//!   - Anything else is section-wide values. So a broken set list with no
-//!     count, lowercase `x` and reps, such as `3x` or `3X8`, gets the
-//!     errors of section-wide values.
+//!     **(pending)** Whether upstream accepts an empty section. Until then,
+//!     it's rejected as an error.
+//!   - A section starting with `...` is parsed as a reuse.
+//!   - A section starting with a key and `:` is parsed as a property.
+//!   - A section containing a count, `x`, and reps anywhere outside
+//!     parentheses, braces, and script blocks is parsed as a set list.
+//!   - Anything else is parsed as section-wide values. Consequently, a
+//!     malformed set list lacking a valid count, lowercase `x`, and reps (such
+//!     as `3x` or `3X8`) receives section-wide value diagnostics.
 //!
-//!   Whitespace and `\` may come between the count, the `x` and the reps,
-//!   as the set list parser reads them, so a misplaced `\` there is
-//!   reported as a continuation error.
+//!   Whitespace and `\` may appear between the count, `x`, and reps (matching
+//!   the set list parser), so a misplaced `\` there is reported as a
+//!   continuation error.
 //!
 //!   (Our own choice, following the Parser Design Notes.)
-//! - Only whitespace and line continuations may follow what a section
-//!   holds. Anything else is an error where it starts. (Our own choice.)
-//! - A `\` outside script blocks must be a line continuation. Each segment
-//!   is checked in this order, and the first failed check is its error:
-//!   - **(observed)** A `\` in the header is an error at the `\`, whatever
-//!     follows it.
-//!     **(pending)** Whether that holds for a `\` at the end of the input.
-//!     Until then it is an error here too.
-//!   - **(observed)** A `\` straight after a `/`, with only whitespace
-//!     before it in its section, is an error.
-//!     **(pending)** Where upstream reports it. Until then, we'll report it
-//!     at the `\`.
-//!   - **(observed)** A `\` followed by more than whitespace on its physical
-//!     line is an error. A `/` on the same line counts as more.
-//!     **(pending)** Where upstream reports it. Until then it is reported
-//!     at the `\`.
-//!   - A `\` inside parentheses or braces is an error at the `\`, because a
-//!     `/` there does not start a section. (Our own choice.)
+//! - Only whitespace and line continuations may follow a section's parsed
+//!   content; anything else produces an error where it begins. (Our own
+//!   choice.)
+//! - Any `\` outside script blocks must serve as a line continuation. Each
+//!   segment is validated in this order, reporting the first failing check:
+//!   - **(observed)** A `\` in the header is rejected as an error at the `\`,
+//!     regardless of what follows it.
+//!     **(pending)** Whether that applies to a `\` at the end of the input.
+//!     Until then, it's rejected as an error here too.
+//!   - **(observed)** A `\` immediately after a `/` (with only whitespace
+//!     preceding it in its section) is rejected as an error.
+//!     **(pending)** Where upstream reports it. Until then, we'll report it at
+//!     the `\`.
+//!   - **(observed)** A `\` followed by non-whitespace on the same physical
+//!     line (including a `/`) is rejected as an error.
+//!     **(pending)** Where upstream reports it. Until then, it's reported at
+//!     the `\`.
+//!   - A `\` inside parentheses or braces is rejected as an error at the `\`,
+//!     since a `/` inside brackets can't start a new section. (Our own
+//!     choice.)
 //!     **(pending)** What upstream does.
-//!   - **(observed)** After a continuation, the next text must be a `/` or
-//!     the end of the line. Other text is an error. A heading joined this
-//!     way is reported at its `#`.
-//!     **(pending)** Where upstream reports other text. Until then it is
-//!     reported where the text starts.
-//! - Each segment reports at most one error, its first, and parsing goes on
-//!   at the next `/`. A continuation error wins over a parse error at the
-//!   same place. (Our own choice.)
-//! - The segment that holds an unclosed script block is not parsed, because
-//!   the block swallows the rest of it. A header is then `None` and a
-//!   section is [`SectionKind::Invalid`], with no error of its own: the
-//!   line layer reports the block once. (Our own choice.)
-//! - A segment's text is kept verbatim. Joining the header and the sections
-//!   with `/` gives back the line. (Our own choice.)
+//!   - **(observed)** After a continuation, the next non-whitespace text must
+//!     be `/` or the end of the line; anything else is an error. A heading
+//!     joined this way is reported at its `#`.
+//!     **(pending)** Where upstream reports other text. Until then, it's
+//!     reported where the text begins.
+//! - Each segment reports at most one error (its first), and parsing resumes
+//!   at the next `/`. When a continuation error and a parse error occur at the
+//!   same position, the continuation error takes precedence. (Our own choice.)
+//! - A segment containing an unclosed script block isn't parsed, because the
+//!   block consumes the remainder of it. Its header is `None` or its section
+//!   is [`SectionKind::Invalid`], without emitting a duplicate error; the line
+//!   layer reports the unclosed block once. (Our own choice.)
+//! - Segment text is preserved verbatim: joining the header and sections with
+//!   `/` reconstructs the original line. (Our own choice.)
 
 use std::ops::Range;
 
@@ -73,22 +75,23 @@ use crate::scan::{Cursor, Nested, Nesting, SyntaxError, is_whitespace_or_continu
 use crate::sets::{self, Overrides, SetList};
 use std::fmt;
 
-/// What the exercise layer expected around a section or a `\` line
-/// continuation.
+/// Syntax elements expected by the exercise layer around sections and `\` line
+/// continuations.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExerciseExpected {
-    /// A section before a `\` line continuation.
+    /// A section preceding a `\` line continuation.
     SectionBeforeContinuation,
-    /// A line break after a `\` line continuation.
+    /// A line break following a `\` line continuation (with only optional
+    /// whitespace between them).
     LineBreakAfterContinuation,
     /// A `\` line continuation outside parentheses and braces.
     ContinuationOutsideBrackets,
-    /// A `/` starting the line after a `\` line continuation.
+    /// A leading `/` on the line following a `\` line continuation.
     SectionAfterContinuation,
-    /// Something in a section after a `/`.
+    /// Content inside a section following a `/`.
     Section,
-    /// The end of a section after what it holds.
+    /// The end of a section after its parsed content.
     SectionEnd,
 }
 
@@ -105,7 +108,7 @@ impl fmt::Display for ExerciseExpected {
     }
 }
 
-/// The parsed parts of an exercise line.
+/// The parsed representation of an exercise line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExerciseLine {
     header: Option<Header>,
@@ -114,23 +117,24 @@ pub struct ExerciseLine {
 }
 
 impl ExerciseLine {
-    /// The header, or `None` if it has an error.
+    /// The parsed header, or `None` if parsing failed.
     pub fn header(&self) -> Option<&Header> {
         self.header.as_ref()
     }
 
-    /// Where the header is, as byte offsets into the line's text.
+    /// The byte range of the header within the line's text.
     pub fn header_span(&self) -> Range<usize> {
         self.header_span.clone()
     }
 
-    /// The sections after the header, in order.
+    /// The sections following the header, in written order.
     pub fn sections(&self) -> &[Section] {
         &self.sections
     }
 }
 
-/// The text between one `/` and the next, or the end of the line.
+/// A section delimited by `/` characters (or extending to the end of the
+/// line).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Section {
     span: Range<usize>,
@@ -138,32 +142,31 @@ pub struct Section {
 }
 
 impl Section {
-    /// Where the section is, as byte offsets into the line's text. The `/`
-    /// before it is not included.
+    /// The byte range of the section within the line's text, excluding its
+    /// leading `/`.
     pub fn span(&self) -> Range<usize> {
         self.span.clone()
     }
 
-    /// What the section holds.
+    /// The parsed content of this section.
     pub fn kind(&self) -> &SectionKind {
         &self.kind
     }
 }
 
-/// What a section holds.
+/// The parsed content of an exercise section.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SectionKind {
-    /// Set groups.
+    /// One or more set groups.
     Sets(SetList),
-    /// Section-wide values for every set of the line.
+    /// Section-wide modifiers applying to every set on the line.
     Overrides(Overrides),
-    /// Another exercise line whose sets to reuse.
+    /// A reference reusing sets from another exercise line.
     Reuse(Reuse),
-    /// A key and its value.
+    /// A `key: value` property.
     Property(Property),
-    /// A section with an error, or one that holds an unclosed script
-    /// block.
+    /// A section that failed to parse or contains an unclosed script block.
     Invalid,
 }
 

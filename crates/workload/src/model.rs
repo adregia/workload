@@ -1,74 +1,73 @@
-//! The program as written: weeks, days and exercise entries, built from the
-//! lines of a [`Tree`], with the place of each part in the source.
+//! Represents a program as written: weeks, days, and exercise entries built
+//! from the lines of a [`Tree`], along with source spans for each element.
 //!
 //! # Rules
 //!
-//! - **(doc)** A week line starts a week, and a day line starts a day in
-//!   the current week. An exercise line is an entry of the current day. So
-//!   a week line ends the current day.
-//! - **(observed, session 11)** An exercise line needs a day line above it
-//!   in its week. Without one, upstream reports an error at the start of
-//!   the exercise line. This holds for:
-//!   - a program with no week or day line at all, where the error is at
-//!     line 1, column 0;
-//!   - an exercise line before the first heading;
-//!   - an exercise line between a week line and that week's first day
-//!     line.
+//! - **(doc)** A week line starts a week, and a day line starts a day within
+//!   the current week. An exercise line becomes an entry in the current day, so
+//!   a week line implicitly ends the previous day.
+//! - **(observed, session 11)** An exercise line requires a preceding day line
+//!   in the same week; otherwise, upstream reports an error at the start of the
+//!   exercise line. This applies to:
+//!   - a program with no week or day lines at all (error at line 1, column 0);
+//!   - an exercise line preceding the first heading;
+//!   - an exercise line between a week line and that week's first day line.
 //!
-//!   The observation overrides the documentation, which calls a program
-//!   with no headings valid.
-//! - **(observed, session 12)** A day line needs a week line above it.
-//!   Without one, upstream reports an error at the start of the day line,
-//!   and not at the exercise line under it.
-//! - [`Program::structure_errors`] reports both errors, and
+//!   This observation overrides the documentation, which describes a program
+//!   without headings as valid.
+//! - **(observed, session 12)** A day line requires a preceding week line;
+//!   otherwise, upstream reports an error at the start of the day line rather
+//!   than on any exercise lines beneath it.
+//! - [`Program::structure_errors`] reports both structural errors, whereas
 //!   [`parse`](crate::parse) reports neither.
-//! - The model still holds those lines. An exercise line with no day line
-//!   above it in its week goes in a day that was not written, and a day
-//!   line with no week line above it goes in a week that was not written.
-//!   Their heading is `None`. So a program with no headings is one such
-//!   week that holds one such day. (Our own choice.)
-//! - A day whose heading is `None` gives one error, at column 0 of the line
-//!   where its first entry starts. Its `found` is the first physical line
-//!   of that entry as written, indentation included.
-//! - A week whose heading is `None` gives one error, at column 0 of its
-//!   first day line, if it has one. Its `found` is `##`, a space and the
-//!   name of that day, which is how [`Program::from_json`] writes a day
-//!   line back. (Our own choice for `found`.)
-//! - The errors come in source order. [`Program::structure_errors`] reads
-//!   only the program, so it gives the same errors for a program built by
-//!   [`Program::from_tree`] and for one read by [`Program::from_json`].
-//! - Two details are not tested against upstream yet. The rules above hold
-//!   whatever their answers are:
-//!   - **(pending)** Whether upstream reports every line of such a run, or
-//!     only the first. Workload reports the first exercise line of a day
-//!     that was not written, and the first day line of a week that was not
-//!     written.
-//!   - **(pending)** Which column upstream gives an indented exercise or
-//!     day line. Workload gives column 0.
-//! - **(observed, session 11)** A week with no day or exercise lines and a
-//!   day with no exercise lines are accepted. Such a week has no days, and
-//!   such a day has no entries. A program with no week, day or exercise
-//!   lines has no weeks. (Our own choice for how they are held.)
-//! - **(observed)** The rest of a week or day line after its marker is its
-//!   name, and punctuation is allowed. Whitespace may come before the
-//!   marker, and no space is needed after it.
-//! - **(observed, session 11)** The marker of a week is `#`. The marker of
-//!   a day is `##` and any further `#` straight after it, so `###Day B` and
-//!   `####Day B` are both named `Day B`. All whitespace after the marker is
-//!   trimmed from the start of the name, so `#   Base` is named `Base`. A
-//!   `#` that comes after that whitespace is not part of the marker, so
-//!   `## #Day B` is named `#Day B`.
-//! - Whitespace at the end of a name is kept. (Our own choice.)
-//!   **(pending)** Whether upstream trims whitespace at the end of a
-//!   heading name.
-//! - **(doc)** A description goes with the heading or entry of the week,
-//!   day or exercise line below it, and so does a note. (Our own choice for
-//!   notes.) The annotation module gives the rules. Descriptions and notes
-//!   that attach to nothing are left out. (Our own choice.)
-//! - **(observed)** A [`Span`] counts lines from 1 and columns from 0 in
-//!   UTF-16 code units, as diagnostics do. Its end is exclusive, and a
-//!   line's span leaves out its final line ending. (Our own choice for
-//!   these two.)
+//! - The model still retains those misplaced lines: an exercise line without a
+//!   preceding day line in its week is placed in an implicit day, and a day
+//!   line without a preceding week line is placed in an implicit week. Both
+//!   have `None` as their heading. Consequently, a program with no headings
+//!   consists of a single implicit week containing a single implicit day. (Our
+//!   own choice.)
+//! - An implicit day (whose heading is `None`) produces one error at column 0
+//!   of the line where its first entry begins. Its `found` text is the first
+//!   physical line of that entry as written, including indentation.
+//! - An implicit week (whose heading is `None`) produces one error at column 0
+//!   of its first explicit day line, if present. Its `found` text is `##`, a
+//!   space, and that day's name, matching how [`Program::from_json`]
+//!   reconstructs a day line. (Our own choice for `found`.)
+//! - Structural errors are emitted in source order. Because
+//!   [`Program::structure_errors`] inspects only the program model, it produces
+//!   identical diagnostics for programs built via [`Program::from_tree`] and
+//!   those decoded via [`Program::from_json`].
+//! - Two details haven't been tested against upstream yet, though the rules
+//!   above apply regardless of their outcomes:
+//!   - **(pending)** Whether upstream reports every line in such a run or only
+//!     the first. Workload reports only the first exercise line of an implicit
+//!     day and the first day line of an implicit week.
+//!   - **(pending)** Which column upstream reports for an indented exercise or
+//!     day line. Workload reports column 0.
+//! - **(observed, session 11)** A week with no day or exercise lines and a day
+//!   with no exercise lines are both valid; such a week has no days, and such a
+//!   day has no entries. A program without any week, day, or exercise lines has
+//!   no weeks. (Our own choice for how they are held.)
+//! - **(observed)** The text following a week or day marker forms its name, and
+//!   punctuation is permitted. Leading whitespace may precede the marker, and
+//!   no space is required after it.
+//! - **(observed, session 11)** The week marker is `#`. The day marker is `##`
+//!   plus any immediately contiguous `#` characters, so `###Day B` and
+//!   `####Day B` are both named `Day B`. All whitespace immediately after the
+//!   marker is trimmed from the start of the name (so `#   Base` is named
+//!   `Base`). Any `#` following that whitespace is part of the name rather than
+//!   the marker (so `## #Day B` is named `#Day B`).
+//! - Trailing whitespace in a name is preserved. (Our own choice.)
+//!   **(pending)** Whether upstream trims trailing whitespace from heading
+//!   names.
+//! - **(doc)** A description attaches to the heading or entry of the week, day,
+//!   or exercise line below it, and notes follow the same rule. (Our own choice
+//!   for notes.) See the annotation module for attachment rules. Unattached
+//!   descriptions and notes are discarded. (Our own choice.)
+//! - **(observed)** A [`Span`] uses 1-based line numbers and 0-based columns in
+//!   UTF-16 code units, matching diagnostics. End positions are exclusive, and
+//!   a line's span excludes its trailing line ending. (Our own choice for these
+//!   two.)
 
 pub(crate) mod json;
 
@@ -84,14 +83,13 @@ use crate::{
     Tree,
 };
 
-/// What the arrangement of the program's lines needed where it found a
-/// problem.
+/// Structural elements expected by the program model when an error occurs.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProgramExpected {
-    /// A day line above an exercise line, in the same week.
+    /// A day line preceding an exercise line within the same week.
     DayLine,
-    /// A week line above a day line.
+    /// A week line preceding a day line.
     WeekLine,
 }
 
@@ -104,10 +102,10 @@ impl fmt::Display for ProgramExpected {
     }
 }
 
-/// A place in the source text.
+/// A position in the source text.
 ///
-/// A line or column above `u32::MAX`, which only a source of more than
-/// 4 GiB can hold, is stored as `u32::MAX`.
+/// Any line or column exceeding `u32::MAX` (possible only in sources larger
+/// than 4 GiB) saturates at `u32::MAX`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Location {
     line: u32,
@@ -119,19 +117,18 @@ impl Location {
         Self { line, column }
     }
 
-    /// The physical line, counted from 1.
+    /// The 1-based physical line number.
     pub fn line(&self) -> u32 {
         self.line
     }
 
-    /// The column, counted from 0 in UTF-16 code units, as in a
-    /// [`Diagnostic`].
+    /// The 0-based column offset in UTF-16 code units, matching [`Diagnostic`].
     pub fn column(&self) -> u32 {
         self.column
     }
 }
 
-/// Where a part of the program is in the source text.
+/// A half-open range locating a program element in the source text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Span {
     start: Location,
@@ -143,18 +140,19 @@ impl Span {
         Self { start, end }
     }
 
-    /// Where the part starts.
+    /// The starting location of the element (inclusive).
     pub fn start(&self) -> Location {
         self.start
     }
 
-    /// Where the part ends: the place just after its last character.
+    /// The ending location of the element (exclusive, immediately after its
+    /// last character).
     pub fn end(&self) -> Location {
         self.end
     }
 }
 
-/// A program as written, with repeats and reuse not yet resolved.
+/// A program as written, before repeats and reuse are resolved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Program {
     weeks: Vec<Week>,
@@ -165,9 +163,10 @@ impl Program {
         Self { weeks }
     }
 
-    /// Builds the program from the lines of a parsed source. Syntax errors
-    /// stay in [`Parse::errors`](crate::Parse::errors): a header or section
-    /// with an error is kept, with its text and no parsed value.
+    /// Builds a program model from the lines of a parsed syntax tree. Syntax
+    /// errors remain in [`Parse::errors`](crate::Parse::errors); any header or
+    /// section with a syntax error is retained with its raw text and no parsed
+    /// value.
     pub fn from_tree(tree: &Tree) -> Self {
         let source = tree.to_string();
         let mut locator = Locator::new(&source);
@@ -207,15 +206,15 @@ impl Program {
         Self::new(weeks)
     }
 
-    /// The weeks, in order.
+    /// The weeks of the program, in source order.
     pub fn weeks(&self) -> &[Week] {
         &self.weeks
     }
 
-    /// The problems in how the program's lines are arranged, in source
-    /// order: one for each day that was not written, at its first entry,
-    /// and one for a week that was not written, at its first day line. The
-    /// module documentation gives the rules.
+    /// Structural diagnostics for misplaced lines, in source order: one for
+    /// each implicit day (reported at its first entry) and one for an implicit
+    /// week (reported at its first day line). See the module documentation for
+    /// full rules.
     pub fn structure_errors(&self) -> Vec<Diagnostic> {
         let weeks = self.weeks.iter();
         weeks.flat_map(Week::structure_errors).collect()
@@ -232,7 +231,7 @@ fn structure_error(span: Span, found: String, expected: ProgramExpected) -> Diag
     }
 }
 
-/// A week of the program.
+/// A week within a program.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Week {
     heading: Option<Heading>,
@@ -259,19 +258,19 @@ impl Week {
         Self { heading, days }
     }
 
-    /// Its week line, or `None` for a week that was not written: the one
-    /// that holds the lines before the first week line.
+    /// The week's heading, or `None` for an implicit week containing lines that
+    /// precede the first week line.
     pub fn heading(&self) -> Option<&Heading> {
         self.heading.as_ref()
     }
 
-    /// The days, in order.
+    /// The days in this week, in source order.
     pub fn days(&self) -> &[Day] {
         &self.days
     }
 }
 
-/// A day of a week.
+/// A day within a week.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Day {
     heading: Option<Heading>,
@@ -283,19 +282,19 @@ impl Day {
         Self { heading, entries }
     }
 
-    /// Its day line, or `None` for a day that was not written: the one that
-    /// holds the exercise lines before the first day line of its week.
+    /// The day's heading, or `None` for an implicit day containing exercise
+    /// lines that precede the first day line of its week.
     pub fn heading(&self) -> Option<&Heading> {
         self.heading.as_ref()
     }
 
-    /// The exercise entries, in order.
+    /// The exercise entries in this day, in source order.
     pub fn entries(&self) -> &[Entry] {
         &self.entries
     }
 }
 
-/// A week or day line.
+/// A parsed week or day heading line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Heading {
     name: String,
@@ -319,29 +318,29 @@ impl Heading {
         }
     }
 
-    /// The rest of the line after its `#` marks and the whitespace after
-    /// them, with any whitespace at its end kept.
+    /// The heading name: the remainder of the line after its `#` marker and
+    /// immediately following whitespace, with trailing whitespace preserved.
     pub fn name(&self) -> &str {
         &self.name
     }
 
-    /// Where the whole line is, from its indent to its end.
+    /// The span covering the entire line, from leading indentation to line end.
     pub fn span(&self) -> Span {
         self.span
     }
 
-    /// The descriptions written above it, in order.
+    /// The descriptions attached above this heading, in source order.
     pub fn descriptions(&self) -> &[Description] {
         &self.descriptions
     }
 
-    /// The notes written above it, in order.
+    /// The private notes attached above this heading, in source order.
     pub fn notes(&self) -> &[Note] {
         &self.notes
     }
 }
 
-/// An exercise line.
+/// A parsed exercise line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     span: Span,
@@ -374,47 +373,45 @@ impl Entry {
         }
     }
 
-    /// Where the whole logical line is. It ends on a later physical line
-    /// than it starts when a `\` continuation or a script block joins
-    /// physical lines.
+    /// The span covering the entire logical line. It extends onto subsequent
+    /// physical lines when joined by `\` continuations or script blocks.
     pub fn span(&self) -> Span {
         self.span
     }
 
-    /// The parsed header, or `None` if it has an error.
+    /// The parsed header, or `None` if it contains a syntax error.
     pub fn header(&self) -> Option<&Header> {
         self.header.as_ref()
     }
 
-    /// The header as written: everything before the first `/` that starts
-    /// a section.
+    /// The raw header text as written: everything preceding the first `/` that
+    /// begins a section.
     pub fn header_text(&self) -> &str {
         &self.header_text
     }
 
-    /// Where the header is.
+    /// The span covering the header text.
     pub fn header_span(&self) -> Span {
         self.header_span
     }
 
-    /// The sections after the header, in order.
+    /// The sections following the header, in source order.
     pub fn sections(&self) -> &[Section] {
         &self.sections
     }
 
-    /// The descriptions written above it, in order.
+    /// The descriptions attached above this entry, in source order.
     pub fn descriptions(&self) -> &[Description] {
         &self.descriptions
     }
 
-    /// The notes written above it, in order.
+    /// The private notes attached above this entry, in source order.
     pub fn notes(&self) -> &[Note] {
         &self.notes
     }
 }
 
-/// The text between one `/` of an exercise line and the next, or the end
-/// of the line.
+/// A single `/`-delimited section of an exercise line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Section {
     span: Span,
@@ -427,23 +424,23 @@ impl Section {
         Self { span, text, kind }
     }
 
-    /// Where the section is. The `/` before it is not included.
+    /// The span covering the section text, excluding its leading `/`.
     pub fn span(&self) -> Span {
         self.span
     }
 
-    /// The section as written, without the `/` before it.
+    /// The raw section text as written, excluding its leading `/`.
     pub fn text(&self) -> &str {
         &self.text
     }
 
-    /// What the section holds. [`SectionKind::Invalid`] if it has an error.
+    /// The parsed section kind, or [`SectionKind::Invalid`] on a syntax error.
     pub fn kind(&self) -> &SectionKind {
         &self.kind
     }
 }
 
-/// A description written above a week, day or exercise line.
+/// A description attached above a week, day, or exercise line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Description {
     span: Span,
@@ -460,24 +457,24 @@ impl Description {
         }
     }
 
-    /// Where the description is: from the start of its first `//` line to
-    /// the end of its last one.
+    /// The span covering the description, from the start of its first `//` line
+    /// to the end of its last one.
     pub fn span(&self) -> Span {
         self.span
     }
 
-    /// Whether `!` marks it as the current description.
+    /// Whether a leading `!` marks this as the current description.
     pub fn is_current(&self) -> bool {
         self.current
     }
 
-    /// What it holds.
+    /// The parsed content of the description.
     pub fn content(&self) -> &DescriptionContent {
         &self.content
     }
 }
 
-/// A `///` line: a private note.
+/// A private `///` note line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Note {
     span: Span,
@@ -489,13 +486,13 @@ impl Note {
         Self { span, text }
     }
 
-    /// Where the whole line is.
+    /// The span covering the entire note line.
     pub fn span(&self) -> Span {
         self.span
     }
 
-    /// Its text, without the indent, the `///`, and one space or tab after
-    /// it.
+    /// The note text, excluding leading indentation, the `///` marker, and a
+    /// single following space or tab.
     pub fn text(&self) -> &str {
         &self.text
     }

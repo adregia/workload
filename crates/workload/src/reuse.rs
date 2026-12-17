@@ -1,52 +1,52 @@
-//! Parses a reuse: `...` and the exercise line whose sets to reuse.
+//! Parses a reuse reference: `...` followed by the exercise line whose sets
+//! are reused.
 //!
 //! # Rules
 //!
-//! - **(doc)** A reuse is `...`, then the name of an exercise.
-//!   **(observed)** An optional label and `:` may come before the name.
-//!   **(pending)** Whether whitespace may follow `...` or come before the
-//!   `[`. Until then it is accepted.
-//! - The name ends at the first `[` or `}`, or at the end of the section,
-//!   and the label ends at the first `:` before that. Names and labels
-//!   cannot hold the characters that a header's name cannot hold. (Our own
-//!   choice.)
-//!   **(pending)** Whether a reuse may name an exercise with its
-//!   equipment, as in `...Sled Push, band`. Until then a `,` in the name is
-//!   an error at the `,`.
-//! - **(doc)** A bracket after the name gives a day, as in `[3]`, or a week
-//!   and a day, as in `[2:3]`. Without one, any day of the same week is
-//!   searched. **(observed)** The label and the name must both match.
-//!   Finding the exercise is left to the resolver.
-//! - Bracket numbers are whole numbers. (Our own choice.)
-//!   **(pending)** Whether whitespace may come inside the bracket. Until
-//!   then it is ignored, as in the header's bracket.
-//! - A reuse prints as text that parses back to an equal reuse. (Our own
-//!   choice.)
+//! - **(doc)** A reuse consists of `...` followed by an exercise name.
+//!   **(observed)** An optional label terminated by `:` may precede the name.
+//!   **(pending)** Whether whitespace may follow `...` or precede `[`. Until
+//!   then, it's accepted.
+//! - The name ends at the first `[`, `}`, or the end of the section, and the
+//!   label ends at the first `:` before that. Names and labels forbid the same
+//!   characters as header names. (Our own choice.)
+//!   **(pending)** Whether a reuse may specify equipment alongside the
+//!   exercise name (as in `...Sled Push, band`). Until then, a `,` in the name
+//!   is rejected as an error at the `,`.
+//! - **(doc)** An optional bracket after the name specifies a day (`[3]`) or a
+//!   week and day (`[2:3]`). Without a bracket, any day in the same week is
+//!   searched. **(observed)** Both the label and the name must match.
+//!   Resolving the target exercise is left to the resolver.
+//! - Bracket numbers must be whole numbers. (Our own choice.)
+//!   **(pending)** Whether whitespace is permitted inside the bracket. Until
+//!   then, it's ignored, matching header brackets.
+//! - Formatting a reuse produces text that parses back to an equal value. (Our
+//!   own choice.)
 
 use crate::header;
 use crate::scan::{Cursor, SyntaxError, is_whitespace_or_continuation};
 use std::fmt;
 
-/// What the reuse parser expected where it found a problem.
+/// Syntax elements expected by the reuse parser when an error occurs.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReuseExpected {
-    /// The `...` that starts a reuse.
+    /// The leading `...` that begins a reuse reference.
     Start,
-    /// A label before the `:` in a reuse.
+    /// A label preceding `:` in a reuse reference.
     Label,
-    /// The name of the exercise to reuse.
+    /// The name of the target exercise to reuse.
     ExerciseName,
-    /// Name text, which cannot hold `/`, `{`, `}`, `(`, `)`, `#`, `[`, `]`,
-    /// `|`, `!` or `:`.
+    /// Valid name text (excluding `/`, `{`, `}`, `(`, `)`, `#`, `[`, `]`, `|`,
+    /// `!`, and `:`).
     NameText,
-    /// A name with no `,` and equipment after it.
+    /// An exercise name without a `,` or equipment specifier.
     NameWithoutEquipment,
-    /// A day, or a week, `:` and a day, inside `[`…`]`.
+    /// A day number or `week:day` pair inside `[`…`]`.
     Day,
-    /// A day after the week and `:`.
+    /// A day number following the week and `:`.
     DayAfterWeek,
-    /// A `]` closing the bracket.
+    /// A closing `]` for the target bracket.
     DayEnd,
 }
 
@@ -67,8 +67,8 @@ impl fmt::Display for ReuseExpected {
     }
 }
 
-/// A reference to another exercise line, by its label and name, and the
-/// day it is on.
+/// A reference to another exercise line by its label, name, and optional
+/// target day.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Reuse {
     label: Option<String>,
@@ -92,22 +92,23 @@ impl Reuse {
         }
     }
 
-    /// The label before `:`.
+    /// The optional label preceding `:`.
     pub fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }
 
-    /// The exercise name, without surrounding whitespace.
+    /// The target exercise name with surrounding whitespace trimmed.
     pub fn name(&self) -> &str {
         &self.name
     }
 
-    /// The week in `[week:day]`. Only given with a day.
+    /// The target week in `[week:day]` (present only when a day is also
+    /// specified).
     pub fn week(&self) -> Option<u32> {
         self.week
     }
 
-    /// The day in `[day]` or `[week:day]`.
+    /// The target day in `[day]` or `[week:day]`.
     pub fn day(&self) -> Option<u32> {
         self.day
     }

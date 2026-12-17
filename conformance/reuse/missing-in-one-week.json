@@ -1,6 +1,6 @@
 {
   "rules": ["reuse.missing-in-one-week"],
-  "note": "The column of the error and that the line keeps no sets in that week are Workload's own choices.",
+  "note": "The diagnostic column and resolving the line with no sets in that week are Workload's own choices.",
   "diagnostics": [],
   "exercises": ["Jefferson Curl", "Tibialis Raise"],
   "resolution": [

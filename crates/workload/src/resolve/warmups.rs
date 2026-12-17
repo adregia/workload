@@ -1,17 +1,19 @@
-//! Gives each placed instance its warmup.
+//! Assigns each placed instance its resolved warmup.
 //!
 //! # Rules
 //!
-//! - **(doc)** An instance's warmup is its own `warmup:`, or the one its
-//!   set reuse copies. Without one, it is that of the nearest earlier week
-//!   where the same exercise has one on the day with the same number.
-//!   Without that, it is the first one the exercise has anywhere in the
-//!   program. Without any, the default warmup applies. The first one is the
-//!   first in the order of weeks, days, and places in a day, and it may be
-//!   in a later week. (Our own choice for that order.)
-//! - `warmup: none` is a value like any other: it carries forward and
-//!   stops an earlier warmup carrying. (Our own choice.)
-//!   **(pending)** Whether `warmup: none` carries to later weeks upstream.
+//! - **(doc)** An instance uses its own `warmup:` or the one copied by its set
+//!   reuse. If neither is present, it inherits from the nearest earlier week
+//!   where the same exercise specifies a warmup on the same day number.
+//!   Failing that, it falls back to the exercise's first warmup anywhere in
+//!   the program (ordered by week, day, and position within the day, even if
+//!   that's in a later week). If no warmup is defined anywhere for the
+//!   exercise, the default warmup applies. (Our own choice for that order.)
+//! - `warmup: none` behaves like any other explicit warmup value: it carries
+//!   forward to subsequent weeks and stops an earlier warmup from propagating.
+//!   (Our own choice.)
+//!   **(pending)** Whether `warmup: none` carries forward to later weeks
+//!   upstream.
 
 use std::collections::HashMap;
 

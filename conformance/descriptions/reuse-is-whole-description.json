@@ -1,6 +1,6 @@
 {
   "rules": ["descriptions.reuse-is-whole-description"],
-  "note": "Upstream stops reusing the description. Whether it reports an error is a pending test. The diagnostic and the `invalid` content are Workload's own choice until then.",
+  "note": "Upstream stops treating this as a description reuse. Whether it also reports an error is a pending test; until then, emitting the diagnostic and `invalid` content is Workload's own choice.",
   "diagnostics": [
     { "line": 7, "column": 22, "expected": "description.reuse-end" }
   ],

@@ -1,34 +1,36 @@
-//! A JSON value, a parser for it, and a compact printer, with no dependency.
+//! A zero-dependency JSON value representation, parser, and compact formatter.
 //!
-//! The parser accepts RFC 8259 JSON, except that an object may not repeat a
-//! key and arrays and objects may nest at most [`MAX_DEPTH`] levels deep.
-//! A number keeps its token text, so no precision is lost.
+//! The parser conforms to RFC 8259 with two additional constraints: objects
+//! forbid duplicate keys, and arrays and objects may nest at most
+//! [`MAX_DEPTH`] levels deep. Numbers preserve their exact token text so no
+//! precision is lost.
 
 use std::collections::HashSet;
 use std::fmt;
 
-/// The deepest that arrays and objects may nest in the input of [`parse`].
+/// The maximum nesting depth for arrays and objects accepted by [`parse`].
 pub const MAX_DEPTH: usize = 64;
 
 /// A JSON value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Value {
-    /// `null`.
+    /// A JSON `null` literal.
     Null,
-    /// `true` or `false`.
+    /// A JSON boolean (`true` or `false`).
     Bool(bool),
-    /// A number.
+    /// A JSON number.
     Number(Number),
-    /// A string.
+    /// A JSON string.
     String(String),
-    /// An array.
+    /// A JSON array.
     Array(Vec<Value>),
-    /// An object.
+    /// A JSON object.
     Object(Object),
 }
 
 impl Value {
-    /// The value of `key`, if this is an object that has it.
+    /// Returns the value associated with `key` if `self` is an object
+    /// containing it.
     pub fn get(&self, key: &str) -> Option<&Value> {
         match self {
             Self::Object(object) => {
@@ -40,30 +42,30 @@ impl Value {
     }
 }
 
-/// The fields of a JSON object, in order, with no key twice.
+/// An ordered collection of JSON object fields with unique keys.
 ///
-/// Two objects are equal when their fields are, in the same order.
+/// Two objects are equal only when their fields match in both value and order.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Object {
     fields: Vec<(String, Value)>,
 }
 
 impl Object {
-    /// The object that holds `fields` in the order given, or `None` if two
-    /// of them have the same key.
+    /// Constructs an object from `fields` in the given order, returning `None`
+    /// if any key appears more than once.
     pub fn new(fields: Vec<(String, Value)>) -> Option<Self> {
         let mut seen = HashSet::with_capacity(fields.len());
         let unique = fields.iter().all(|(key, _)| seen.insert(key.as_str()));
         unique.then_some(Self { fields })
     }
 
-    /// Each key and its value, in order.
+    /// The object's key-value pairs in insertion order.
     pub fn fields(&self) -> &[(String, Value)] {
         &self.fields
     }
 
-    /// Each key and its value, in order. The values can be changed, but the
-    /// keys cannot.
+    /// Iterates mutably over each key-value pair in order, allowing values to
+    /// be updated while keeping keys immutable.
     pub fn iter_mut(&mut self) -> impl Iterator<Item = (&str, &mut Value)> {
         let fields = self.fields.iter_mut();
         fields.map(|(key, value)| (key.as_str(), value))
@@ -114,31 +116,31 @@ impl<T: Into<Value>> From<Option<T>> for Value {
     }
 }
 
-/// A JSON number, kept as its token text so no precision is lost.
+/// A JSON number stored as its exact token text to avoid precision loss.
 ///
-/// Two numbers are equal when their tokens are, so `1.0` and `1` differ.
+/// Equality compares token text verbatim, so `1.0` and `1` aren't equal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Number {
     text: String,
 }
 
 impl Number {
-    /// The number that `text` writes, or `None` if `text` is not exactly one
-    /// JSON number token, such as `-12`, `0.5` or `6e-3`.
+    /// Parses `text` as a single JSON number token (such as `-12`, `0.5`, or
+    /// `6e-3`), returning `None` if it isn't an exact match.
     pub fn new(text: &str) -> Option<Self> {
         let mut parser = Parser { text, pos: 0 };
         let number = parser.number().ok()?;
         (parser.pos == text.len()).then_some(number)
     }
 
-    /// The token, as written.
+    /// The raw JSON number token as written.
     pub fn as_str(&self) -> &str {
         &self.text
     }
 
-    /// The number as a `u64`, if its token is digits only and the value
-    /// fits. A minus sign, a fraction or an exponent gives `None`, even in
-    /// `-0`, `2.0` or `1e2`.
+    /// Parses the number as a `u64` if its token consists solely of ASCII
+    /// digits and fits within `u64`. Any sign, fraction, or exponent yields
+    /// `None` (even for `-0`, `2.0`, or `1e2`).
     pub fn as_u64(&self) -> Option<u64> {
         let digits_only = self.text.bytes().all(|b| b.is_ascii_digit());
         digits_only.then(|| self.text.parse().ok()).flatten()
@@ -161,14 +163,14 @@ impl From<u64> for Number {
     }
 }
 
-/// Why [`parse`] rejected its input, and where.
+/// A diagnostic describing why and where [`parse`] rejected its input.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Error {
-    /// The line, counted from 1. Only `\n` ends a line.
+    /// The 1-based line number (split on `\n` only).
     pub line: usize,
-    /// The column, counted from 1 in characters (Unicode scalar values).
+    /// The 1-based column offset, measured in Unicode scalar values.
     pub column: usize,
-    /// What is wrong, such as ``expected `:`, found `1` ``.
+    /// A description of the error (for example, ``expected `:`, found `1` ``).
     pub message: String,
 }
 
@@ -184,12 +186,12 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// Parses `text` as one JSON value, with optional whitespace around it.
+/// Parses `text` as a single JSON value, allowing surrounding whitespace.
 ///
 /// # Errors
 ///
-/// Returns the first problem in `text`: malformed JSON, a key repeated in
-/// one object, or arrays and objects nested more than [`MAX_DEPTH`] deep.
+/// Returns the first error encountered in `text`: malformed JSON, a duplicate
+/// object key, or nesting deeper than [`MAX_DEPTH`] levels.
 pub fn parse(text: &str) -> Result<Value, Error> {
     let mut parser = Parser { text, pos: 0 };
     parser.skip_whitespace();
@@ -428,9 +430,9 @@ impl Parser<'_> {
 }
 
 impl fmt::Display for Value {
-    /// Prints compact JSON. [`parse`] reads it back as an equal value,
-    /// unless its arrays and objects nest more than [`MAX_DEPTH`] levels
-    /// deep.
+    /// Formats the value as compact JSON. Passing the output to [`parse`]
+    /// round-trips to an equal value unless nesting exceeds [`MAX_DEPTH`]
+    /// levels.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Null => f.write_str("null"),

@@ -1,6 +1,6 @@
 {
   "rules": ["header.second-week-range-ignored"],
-  "note": "The order number `1` puts `Kroc Pull` first, which is Workload's own reading of an order with lines that have none.",
+  "note": "The order number `1` places `Kroc Pull` first, which is Workload's own reading of how an ordered line sorts alongside lines without order numbers.",
   "diagnostics": [],
   "exercises": ["Reverse Hyper", "Kroc Pull"],
   "resolution": [],

@@ -1,6 +1,6 @@
-//! Checks the JSON of the model and of the resolved program against
-//! `schemas/program.schema.json` and `schemas/resolved.schema.json`, the
-//! schemas that tools outside Rust read them with.
+//! Validates serialized program models and resolved programs against
+//! `schemas/program.schema.json` and `schemas/resolved.schema.json` (the
+//! schemas consumed by tooling outside Rust).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -174,9 +174,9 @@ fn every_kind_each_schema_declares_appears_in_some_output() {
         let declared = declared_kinds(&schema.json());
         assert!(!declared.is_empty(), "{} declares no kinds", schema.file);
         let validator = schema.validator();
-        // A `oneOf` keeps the annotations of the one branch that matched, so
-        // each `properties` annotation under a branch says that an output
-        // object matched that branch.
+        // A `oneOf` retains annotations only from its matching branch, so
+        // each `properties` annotation under a branch confirms that an output
+        // object matched it.
         let mut seen = BTreeSet::new();
         for (path, json) in schema.outputs() {
             let evaluation = validator.evaluate(&json);

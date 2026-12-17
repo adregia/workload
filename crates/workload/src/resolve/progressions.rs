@@ -1,64 +1,67 @@
-//! Gives each placed instance its progression and its update script, and
-//! resolves a script that reuses another exercise's script.
+//! Assigns each placed instance its progression and update script, and
+//! resolves scripts that reuse another exercise's script.
 //!
 //! # Rules
 //!
-//! - **(doc)** An exercise has one progression across the program. The
-//!   first `progress:` other than `none` of an exercise, in the order of
-//!   weeks, days, and places in a day, is its progression, and every
-//!   instance of it has that progression, before it in the program too.
-//!   Its own `progress:` or the one its set reuse copies counts. (Our own
-//!   choice for the order.)
-//! - **(doc)** A later `progress:` of the exercise that is not the same as
-//!   written is an error, and the first is used. Two progressions are the
-//!   same when they hold the same values, whatever the spacing. The error
-//!   is at the `progress:` section, or at the `...` of the reuse that
-//!   copied it, with that section as written on its first line. It names
-//!   the week, once for each line, for the first week where it happens.
-//!   (Our own choice for where and how often.)
-//!   **(pending)** Where upstream reports two progressions of one
+//! - **(doc)** Each exercise shares a single progression across the program.
+//!   The first `progress:` value other than `none` for an exercise (ordered by
+//!   week, day, and position within the day) defines its progression and
+//!   applies to every instance of that exercise, including earlier ones. Both
+//!   an instance's own `progress:` and one copied via set reuse count. (Our
+//!   own choice for the order.)
+//! - **(doc)** A subsequent `progress:` for the same exercise that differs
+//!   from the first is reported as an error, and the first progression is
+//!   retained. Two progressions match when they contain identical values,
+//!   regardless of whitespace. The diagnostic points to the `progress:`
+//!   section (or to the `...` of the reuse that copied it), quoting that
+//!   section's first line as written, and names the first week in which the
+//!   conflict occurs (reported once per line). (Our own choice for where and
+//!   how often.)
+//!   **(pending)** Where upstream reports conflicting progressions for one
 //!   exercise.
-//! - **(doc)** `progress: none` turns the progression off for that one
-//!   instance, and for the copies of its line in other weeks. It is never
-//!   an error. (Our own choice for the copies.)
-//!   **(pending)** Whether upstream turns it off for more than that line.
-//! - `update:` is the instance's own, or the one its set reuse copies. It
-//!   does not spread to other instances of the exercise. (Our own choice.)
-//!   **(pending)** Whether upstream spreads an update script across the
+//! - **(doc)** `progress: none` disables progression for that instance and for
+//!   repeated copies of its line in other weeks. It never produces an error.
+//!   (Our own choice for the copies.)
+//!   **(pending)** Whether upstream disables progression for more than that
+//!   line.
+//! - An `update:` script belongs only to its own instance (or to an instance
+//!   that copies it via set reuse); it doesn't propagate to other instances of
+//!   the exercise. (Our own choice.)
+//!   **(pending)** Whether upstream propagates an update script across the
 //!   program like a progression.
 //! - **(doc)** A script written as `{ ...Name }` reuses the script of the
-//!   line it names, and merges its state variables. The name is looked up
-//!   like a set reuse, and always for the line that has the script
-//!   written: a line that copies a progression or an update gets it with
-//!   its script already reused, and looks nothing up itself. (Our own
-//!   choice.)
+//!   named line and merges its state variables. Lookup follows the same rules
+//!   as set reuse and always runs relative to the line where the script is
+//!   written: a line that copies a progression or update receives the already
+//!   resolved script and performs no lookup of its own. (Our own choice.)
 //!   **(pending)** How upstream looks up a reused script.
-//! - For a progression the name is looked up once, in the first week its
-//!   line is placed in. A copied progression that is the same as the one
-//!   the copied line's exercise has is that one, its script included,
-//!   through any number of copies. Exercises that copy theirs from each
-//!   other all have the script that one of their lines finds. The script is
-//!   that of the found exercise's progression, so finding that exercise on
-//!   several days is not an error. Finding different exercises on several
-//!   days, such as one line with variants and one without, is. (Our own
-//!   choice.)
-//! - For an update the name is looked up in the week of each instance of
-//!   the line, the script is that of the found instance's update, and
-//!   finding it on several days is an error. (Our own choice.)
-//! - Finding no line is an error, unless a line that is not placed has the
-//!   name. So is finding a line whose progression or update is not
-//!   `custom` with a `{~`…`~}` script block of its own. Only one level is
-//!   followed, so a reused script that reuses another is an error. The
-//!   error is at the `...` inside the braces, with the text from there to
-//!   the `}` without the whitespace before it. It names the week, once for
-//!   each written section, for the first week where it fails. The call
-//!   is then kept as written. (Our own choice.)
-//! - The merged call has the found call's state variables in order, each
-//!   replaced, value and prompt, by the first of the line's own with the
-//!   same name. The line's own variables with a name the found call does
-//!   not have follow, in order. Names compare exactly. The script is the
-//!   found script block. (Our own choice.)
-//!   **(pending)** The order and the case of names upstream uses when
+//! - For a progression, the target name is resolved once in the first week
+//!   where its line is placed. A copied progression that matches the copied
+//!   line's exercise progression inherits that progression (script included)
+//!   across any number of copies; exercises that copy progressions from one
+//!   another all share the script resolved by one of their lines. Because the
+//!   script comes from the target exercise's progression, matching that same
+//!   exercise across multiple days isn't an error, whereas matching distinct
+//!   exercises across days (such as one line with variants and one without)
+//!   is. (Our own choice.)
+//! - For an update, the target name is resolved in the week of each instance
+//!   of the line; the script is taken from the target instance's update, and
+//!   matching targets on multiple days is an error. (Our own choice.)
+//! - Failing to find a target line is an error unless an unplaced line has
+//!   that name. Matching a line whose progression or update isn't a `custom`
+//!   call with its own `{~`…`~}` script block is also an error. Resolution
+//!   follows only one level, so reusing a script that itself reuses another is
+//!   an error. The diagnostic points to the `...` inside the braces (quoting
+//!   the text from `...` to `}` with trailing whitespace trimmed) and names
+//!   the first week in which resolution fails, reported once per written
+//!   section. The call is then kept as written. (Our own choice.)
+//! - The merged call preserves the target call's state variables in order,
+//!   replacing each one (both value and prompt) with the first variable of the
+//!   same name from the referencing line. Any remaining variables from the
+//!   referencing line whose names don't appear in the target follow in order.
+//!   Variable names are matched exactly, and the merged call uses the target's
+//!   script block. (Our own choice.)
+//!   **(pending)** The variable order and case sensitivity upstream uses when
 //!   merging.
 
 use std::borrow::Cow;

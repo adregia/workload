@@ -1,5 +1,5 @@
-//! Tests of the runner itself: what it reports for a suite on disk, and how
-//! it matches an expectation.
+//! Self-tests for the conformance runner itself, verifying disk-suite error
+//! reporting and expectation matching behavior.
 
 use std::fs;
 use std::path::Path;

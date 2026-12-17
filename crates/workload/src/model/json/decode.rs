@@ -1,9 +1,10 @@
-//! Decodes a [`Program`] from the JSON that [`Program::to_json`] gives, and
-//! checks it as strictly as the parser checks text.
+//! Deserializes a [`Program`] from JSON produced by [`Program::to_json`],
+//! enforcing the same invariants as the text parser.
 //!
-//! The JSON comes from outside the program, so none of it is trusted. Where
-//! the JSON holds text, the decoder parses that text again and compares the
-//! result with the values beside it.
+//! Because JSON input is untrusted external data, the decoder never takes
+//! pre-parsed fields at face value: wherever JSON contains raw source text, it
+//! reparses that text and verifies that the accompanying structured fields
+//! match.
 //!
 //! # Rules
 //!
@@ -11,66 +12,74 @@
 //!
 //! ## Shape
 //!
-//! - Every object has exactly the keys of its shape. The keys may come in
-//!   any order, because JSON objects are unordered.
-//! - Every value has the type of its shape. A whole number fits a `u32`.
-//! - A location's line is at least 1. A span does not start after it ends.
+//! - Every object must contain the exact keys of its schema. Key order doesn't
+//!   matter, since JSON objects are unordered.
+//! - Every field value must match its schema type, and every whole number must
+//!   fit in a `u32`.
+//! - Every location's line number must be at least 1, and no span may start
+//!   after its end.
 //!
-//! So a decoded program encodes back to the same JSON, with the keys of
-//! each object in the order that [`Program::to_json`] gives them.
+//! Consequently, re-encoding a decoded program yields identical JSON, with each
+//! object's keys normalized to the canonical order produced by
+//! [`Program::to_json`].
 //!
 //! ## Entries
 //!
-//! An entry holds its content twice: as text (`headerText` and the `text`
-//! of each section) and as parsed values. The text is the authority.
+//! Each entry stores its content in two forms: raw text (`headerText` and each
+//! section's `text`) and parsed values. The raw text is authoritative:
 //!
-//! 1. The decoder joins the text with `/` and parses it as a source of its
-//!    own. It must make exactly one exercise line.
-//! 2. It moves the spans of that line to start at the entry's `span.start`.
-//!    Every line moves by the same amount. Columns move on the first line
-//!    only. A move past the largest `u32` is an error.
-//! 3. Every value of the entry, except its descriptions and notes, must
-//!    equal what that gives.
+//! 1. The decoder joins `headerText` and all section texts with `/` and parses
+//!    the result as standalone source, which must produce exactly one exercise
+//!    line.
+//! 2. It shifts that line's spans to begin at the entry's `span.start`. All
+//!    line numbers shift uniformly, while columns shift only on the first
+//!    physical line. Overflowing `u32::MAX` is rejected as an error.
+//! 3. Every field of the entry (except its descriptions and notes) must match
+//!    the reparsed and shifted result.
 //!
 //! ## Headings, notes, and descriptions
 //!
-//! Each is written back as its line and parsed again.
+//! Each annotation and heading is reconstructed as source text and reparsed:
 //!
-//! - A heading must stay one line and keep its name. It holds at most one
-//!   description, as the parser gives it.
-//! - A note must stay one line.
-//! - A description is written back as `//` lines above a line of its kind:
-//!   an exercise line for an entry, a week line for a heading. It must
-//!   parse back to the same mark and content. A reuse is written back as
-//!   its `text`. Its `column` leaves room for the `//` and the mark before
-//!   it, and is otherwise taken as it is, because the indent is not kept.
-//! - Invalid content holds no text to write back, so it is taken as it is.
+//! - A heading must remain a single line and parse back to the same name. It
+//!   may have at most one description, matching parser output.
+//! - A note must remain a single line.
+//! - A description is reconstructed as `//` lines above a line of the
+//!   corresponding kind (an exercise line for an entry, or a week line for a
+//!   heading) and must parse back to the same current marker and content. Reuse
+//!   content is reconstructed from its `text`; its `column` must leave room for
+//!   `//` and any `!` marker, and is otherwise accepted as-is because original
+//!   indentation isn't retained.
+//! - Invalid description content carries no source text to reconstruct and is
+//!   accepted as-is.
 //!
-//! One case needs its own form. Above a week or day line, the `//` lines on
-//! each side of an empty line are one description, joined by a space. That
-//! is the only way a heading's description can start with whitespace and
-//! then a `!` or a `...`. Such text is written back as two `//` lines around
-//! an empty line, split at its first space.
+//! One edge case requires special handling: above a week or day line, `//`
+//! lines separated by a blank line merge into a single description joined by a
+//! space, which is the only way a heading's description can begin with
+//! whitespace followed by `!` or `...`. Such text is reconstructed as two `//`
+//! lines separated by a blank line, split at its first space.
 //!
-//! ## Weeks and days that were not written
+//! ## Implicit weeks and days
 //!
-//! - Only the first week of a program, and the first day of a week, may
-//!   have no heading.
-//! - Such a week holds at least one day, and such a day at least one entry,
-//!   as [`Program::from_tree`] builds them.
+//! - Only the first week of a program, and the first day of a week, may have a
+//!   `null` heading.
+//! - Every implicit week must contain at least one day, and every implicit day
+//!   must contain at least one entry, matching [`Program::from_tree`].
 //!
-//! ## Order of the lines
+//! ## Line ordering
 //!
-//! - Each week, day, and exercise line starts on a later line than the one
-//!   before it ends on. So the diagnostics that follow the order of the
-//!   arrays, such as [`Program::structure_errors`], are in source order.
-//! - The lines need not be next to each other, because blank lines,
-//!   descriptions, and notes may come between them.
+//! - Every week, day, and exercise line must start on a strictly later line
+//!   than where the preceding one ends. This guarantees that diagnostics
+//!   derived from array order (such as [`Program::structure_errors`]) remain in
+//!   source order.
+//! - Lines needn't be adjacent, since blank lines, descriptions, and notes may
+//!   intervene.
 //!
-//! ## Text that is parsed again
+//! ## Reparsed text termination
 //!
-//! It is always followed by `\r\n`. So nothing after it can join it, and a
-//! `\r` at its end stays text, as it does at the end of a source.
+//! Reparsed fragments are always terminated with `\r\n`, preventing subsequent
+//! lines from merging with them and ensuring any trailing `\r` remains literal
+//! text (just as at EOF).
 
 use std::fmt;
 
@@ -83,13 +92,14 @@ use crate::model::{
 };
 use crate::{Annotations, DescriptionContent, DescriptionReuse, Line, Reuse, Tree, parse};
 
-/// Why [`Program::from_json`] rejected a value, and where.
+/// An error returned by [`Program::from_json`], identifying the rejected value
+/// and the reason it failed validation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JsonError {
-    /// Where the offending value is, from the top of the program, such as
-    /// `weeks[0].days[1].entries[0].headerText`. Empty for the top itself.
+    /// JSON path to the offending value from the root (for example,
+    /// `weeks[0].days[1].entries[0].headerText`), or empty for the root itself.
     pub path: String,
-    /// What is wrong with the value.
+    /// Explanation of why the value was rejected.
     pub message: String,
 }
 
@@ -106,30 +116,32 @@ impl fmt::Display for JsonError {
 impl std::error::Error for JsonError {}
 
 impl Program {
-    /// Reads a program back from the JSON that [`Program::to_json`] gives.
+    /// Deserializes a program from JSON in the format produced by
+    /// [`Program::to_json`].
     ///
-    /// A program it returns encodes back to `value`, except that the keys
-    /// of each object come in the order that `to_json` gives them. The
-    /// order of items in an array matters.
+    /// Any returned program re-encodes to `value` identically, except that
+    /// object keys are emitted in `to_json`'s canonical order. Array element
+    /// order is significant.
     ///
-    /// - Every object has exactly the keys of its shape, in any order, and
-    ///   every value has the type of its shape.
-    /// - An entry's text is the authority. Its `headerText` and the `text`
-    ///   of each section, joined with `/`, are parsed again, and every other
-    ///   value of the entry except its descriptions and notes must equal
-    ///   what the parser gives for that text at the entry's `span.start`. An
-    ///   entry may move to another place with all of its spans.
-    /// - The week, day, and exercise lines are in source order: each starts
-    ///   on a later line than the one before it ends on.
-    /// - A heading's name, a note's text and a description's mark and
-    ///   content must be ones that the parser can give.
-    /// - Only the first week, and the first day of a week, may have no
-    ///   heading, and such a week or day is never empty.
+    /// - Every object must have the exact keys of its schema (in any order),
+    ///   and every value must match its schema type.
+    /// - Raw text is authoritative for entries: `headerText` and section `text`
+    ///   fields are joined with `/` and reparsed, and every other field on the
+    ///   entry (except descriptions and notes) must match the parser output
+    ///   shifted to `span.start`. An entry may be relocated as long as all of
+    ///   its spans shift consistently.
+    /// - Week, day, and exercise lines must appear in strictly increasing
+    ///   source order, each starting on a later line than the previous one
+    ///   ends.
+    /// - Heading names, note text, and description markers and content must be
+    ///   representable by the parser.
+    /// - Only the first week, and the first day of a week, may omit a heading,
+    ///   and implicit weeks and days cannot be empty.
     ///
     /// # Errors
     ///
-    /// Returns the first value that breaks one of these rules, with its
-    /// path.
+    /// Returns a [`JsonError`] describing the first value that violates these
+    /// rules, together with its JSON path.
     pub fn from_json(value: &Value) -> Result<Program, JsonError> {
         program(value, &Path::Root)
     }

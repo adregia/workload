@@ -1,6 +1,7 @@
-//! Builds the JSON that a case's expectation is matched against, from the
-//! public API of `workload`. Every key of a shape is always present, with
-//! `null` where a value is absent, so a case can assert absence.
+//! Serializes `workload`'s public API outputs into the JSON shapes that
+//! conformance expectations match against. Every key of each shape is always
+//! emitted (using `null` for absent values) so cases can explicitly assert
+//! absence.
 
 use workload::{
     CustomCall, CustomScript, Description, DescriptionContent, Diagnostic, Expected, Header,

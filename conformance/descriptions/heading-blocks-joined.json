@@ -1,6 +1,6 @@
 {
   "rules": ["descriptions.heading-blocks-joined"],
-  "note": "How upstream joins the text of the two blocks is a pending test, so the text is not asserted.",
+  "note": "How upstream joins the text of the two blocks is a pending test, so the joined text isn't asserted.",
   "diagnostics": [],
   "tree": {
     "lines": [

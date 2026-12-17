@@ -1,6 +1,6 @@
 {
   "rules": ["reuse.label-and-name"],
-  "note": "The column of the error is Workload's own choice.",
+  "note": "The diagnostic column is Workload's own choice.",
   "diagnostics": [],
   "exercises": ["Meadows Pull", "Kroc Pull", "Seal Pull"],
   "resolution": [

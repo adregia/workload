@@ -1,71 +1,74 @@
-//! Collects the descriptions and notes written above an exercise, week or
-//! day line, and parses each description.
+//! Collects descriptions and notes preceding an exercise, week, or day line,
+//! and parses each description.
 //!
 //! # Rules
 //!
-//! - **(doc)** Consecutive `//` lines are one description. Several
-//!   descriptions may come before one line, separated by an empty line.
-//!   **(observed)** A whitespace-only line separates them too.
+//! - **(doc)** Consecutive `//` lines form a single description. Multiple
+//!   descriptions may precede a line, separated by empty lines.
+//!   **(observed)** Whitespace-only lines separate descriptions as well.
 //! - **(doc)** A `///` line is a private note, never a description.
 //!   **(pending)** Whether a note between two `//` lines splits them. Until
-//!   then it does: a note ends the open description.
-//! - **(doc)** Descriptions attach to the exercise, week or day line below
+//!   then, it does: a note closes the open description.
+//! - **(doc)** Descriptions attach to the exercise, week, or day line below
 //!   them. Notes attach the same way. (Our own choice for notes.)
-//!   **(pending)** Whether descriptions attach across blank lines between
-//!   the last description and that line. Until then they do.
-//! - **(observed)** Above a week or day line, an empty line does not
-//!   separate descriptions: the `//` lines on each side of it are one
-//!   description. A space joins their text. Any number of blank lines and
-//!   notes between `//` lines are read the same way, so a week or day line
-//!   has at most one description. (Our own choice for the space, the
-//!   number of blank lines and the notes.)
+//!   **(pending)** Whether descriptions attach across blank lines between the
+//!   last description and that line. Until then, they do.
+//! - **(observed)** Above a week or day line, an empty line doesn't separate
+//!   descriptions: the `//` lines on either side form a single description
+//!   joined by a space. Any number of blank lines and notes between `//` lines
+//!   are merged the same way, so a week or day line has at most one
+//!   description. (Our own choice for the space, the number of blank lines,
+//!   and the notes.)
 //!   **(pending)** Whether upstream joins the text with a space or a line
-//!   break, and what it does with a note there.
-//! - **(doc)** The rules below for `!`, an empty `//` and reuse are written
-//!   for exercise lines. They apply to the one description of a week or
-//!   day line in the same way. (Our own choice.)
-//!   **(pending)** Whether upstream reads `!`, an empty `//` and a reuse
-//!   above a week or day line as it does above an exercise line.
-//! - Descriptions and notes after the last exercise, week or day line
-//!   attach to nothing and give no error, even for a malformed reuse. (Our
-//!   own choice.) **(pending)** Whether upstream accepts them silently.
-//! - The text of a line starts after its indent, its marker, and one space
-//!   or tab if there is one. The rest is kept verbatim. A description's
-//!   lines are joined with `\n`. (Our own choice.)
-//! - **(doc)** `!` marks the current description. It is the first
-//!   character other than whitespace after the `//` of the description's
-//!   first line, and it is dropped with one space or tab after it. Text
-//!   may follow the `!` with no space between them. A `!` on a later line
-//!   is text. (Our own choice for the whitespace before the `!`, the text
-//!   straight after it, and the later lines.)
+//!   break, and how it handles a note there.
+//! - **(doc)** The rules below for `!`, an empty `//`, and reuse are defined
+//!   for exercise lines; they apply identically to the single description of a
+//!   week or day line. (Our own choice.)
+//!   **(pending)** Whether upstream interprets `!`, an empty `//`, and a reuse
+//!   above a week or day line the same way it does above an exercise line.
+//! - Descriptions and notes appearing after the final exercise, week, or day
+//!   line attach to nothing and emit no diagnostics, even for a malformed
+//!   reuse. (Our own choice.) **(pending)** Whether upstream accepts them
+//!   silently.
+//! - A line's text begins after its leading indentation, its marker, and at
+//!   most one following space or tab; the remainder is preserved verbatim.
+//!   Consecutive lines within a description are joined with `\n`. (Our own
+//!   choice.)
+//! - **(doc)** `!` marks the current description. It must be the first
+//!   non-whitespace character after `//` on the description's first line, and
+//!   is stripped along with one following space or tab. Text may follow `!`
+//!   directly without whitespace; a `!` on a subsequent line is ordinary text.
+//!   (Our own choice for the whitespace before the `!`, the text straight
+//!   after it, and the later lines.)
 //!   **(pending)** Whether upstream allows these.
-//!   Every marked description keeps its mark. Which description is current
-//!   when none or several are marked is left to the resolver.
-//! - **(doc)** An empty `//` stops a description carrying forward. A
-//!   description of one line that holds only whitespace after its marker
-//!   is [`DescriptionContent::Empty`]. A description of several such lines
-//!   is empty too, and so is one that holds only whitespace after its `!`.
-//!   A line that holds only whitespace is part of the text when another
-//!   line of its description has text. (Our own choice for these three.)
+//!   Every marked description retains its flag; determining which description
+//!   is current when none or several are marked is left to the resolver.
+//! - **(doc)** An empty `//` prevents an earlier description from carrying
+//!   forward. A single-line description containing only whitespace after its
+//!   marker becomes [`DescriptionContent::Empty`]. A multi-line description of
+//!   whitespace-only lines is also empty, as is one containing only whitespace
+//!   after its `!`. A whitespace-only line remains part of the text when
+//!   another line in the same description contains text. (Our own choice for
+//!   these three.)
 //!   **(pending)** What upstream does with each of them.
-//! - **(doc)** A description whose first line's text starts with `...`
-//!   reuses the description of another exercise line, named as in a reuse
-//!   section. The text is what follows the `!`, if there is one, so a reuse
-//!   may be marked. Whitespace may come before the `...`. A `\` ends the
-//!   reuse, because a description line is one physical line. A `...` that
-//!   starts a later line is text. (Our own choice for these four.)
+//! - **(doc)** A description whose first line begins with `...` reuses the
+//!   description of another exercise line, specified with reuse section
+//!   syntax. Because text starts after any `!`, a reuse may also be marked as
+//!   current. Whitespace may precede `...`, a `\` terminates the reuse (since a
+//!   description line spans one physical line), and a `...` starting a later
+//!   line is ordinary text. (Our own choice for these four.)
 //!   **(pending)** Whether upstream allows them.
-//! - Only whitespace may follow the reuse, on its line and on the
-//!   description's later lines. Anything else is an error where it starts.
-//!   An error in the reuse or after it makes the description
-//!   [`DescriptionContent::Invalid`], and a description reports at most one
-//!   error. (Our own choice.)
-//!   **(observed)** Text after a reuse stops the description being
-//!   reused.
-//!   **(pending)** Whether upstream reports an error for it, and what it
-//!   does with a malformed reuse. Until then these are errors.
-//! - **(observed)** Description and note lines are one physical line each,
-//!   as the line layer reads them.
+//! - Only whitespace may follow a reuse on its line or on subsequent lines of
+//!   the description; any other text produces an error where it begins. An
+//!   error within or after a reuse turns the description into
+//!   [`DescriptionContent::Invalid`], and each description emits at most one
+//!   diagnostic. (Our own choice.)
+//!   **(observed)** Trailing text after a reuse prevents the description from
+//!   being reused.
+//!   **(pending)** Whether upstream reports an error for it, and how it
+//!   handles a malformed reuse. Until then, these are reported as errors.
+//! - **(observed)** Description and note lines each span a single physical
+//!   line, as tokenized by the line layer.
 
 use std::fmt;
 use std::mem;
@@ -74,11 +77,11 @@ use std::ops::Range;
 use crate::reuse::{self, Reuse};
 use crate::scan::{Cursor, SyntaxError, utf16_len};
 
-/// What the description parser expected where it found a problem.
+/// Syntax elements expected by the description parser when an error occurs.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DescriptionExpected {
-    /// The end of a description after the reuse it holds.
+    /// The end of a description following a reuse reference.
     ReuseEnd,
 }
 
@@ -90,7 +93,7 @@ impl fmt::Display for DescriptionExpected {
     }
 }
 
-/// The descriptions and notes written above an exercise, week or day line.
+/// Descriptions and notes attached to an exercise, week, or day line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Annotations {
     descriptions: Vec<Description>,
@@ -98,19 +101,20 @@ pub struct Annotations {
 }
 
 impl Annotations {
-    /// The descriptions, in order.
+    /// The attached descriptions, in source order.
     pub fn descriptions(&self) -> &[Description] {
         &self.descriptions
     }
 
-    /// The notes, in order.
+    /// The attached private notes, in source order.
     pub fn notes(&self) -> &[Note] {
         &self.notes
     }
 }
 
-/// One or more consecutive `//` lines. Above a week or day line, every
-/// `//` line, whatever comes between them.
+/// A description composed of one or more consecutive `//` lines. Above a week
+/// or day line, this spans all preceding `//` lines regardless of intervening
+/// blank lines or notes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Description {
     lines: Range<usize>,
@@ -119,41 +123,42 @@ pub struct Description {
 }
 
 impl Description {
-    /// Its lines, as indexes into [`Tree::lines`](crate::Tree::lines).
-    /// Above a week or day line, the range also holds the blank lines and
-    /// notes between its `//` lines.
+    /// The index range of this description's lines within
+    /// [`Tree::lines`](crate::Tree::lines). Above a week or day line, the
+    /// range also includes any blank lines and notes between its `//` lines.
     pub fn lines(&self) -> Range<usize> {
         self.lines.clone()
     }
 
-    /// Whether `!` marks it as the current description.
+    /// Whether a leading `!` marks this as the current description.
     pub fn is_current(&self) -> bool {
         self.current
     }
 
-    /// What it holds.
+    /// The parsed content of this description.
     pub fn content(&self) -> &DescriptionContent {
         &self.content
     }
 }
 
-/// What a description holds.
+/// The parsed content of a description.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DescriptionContent {
-    /// Markdown text, with the description's lines joined by `\n`. Above
-    /// a week or day line, a space joins the text on each side of a gap.
+    /// Markdown text with consecutive lines joined by `\n`. Above a week or
+    /// day line, a single space joins text across gaps.
     Text(String),
-    /// Another exercise line whose description to reuse.
+    /// A reference reusing the description of another exercise line.
     Reuse(DescriptionReuse),
-    /// Only whitespace. It stops an earlier description from carrying
+    /// Whitespace only, preventing an earlier description from carrying
     /// forward.
     Empty,
-    /// A reuse with an error.
+    /// A malformed reuse reference that produced a diagnostic.
     Invalid,
 }
 
-/// A reuse that a description holds, and where it is written.
+/// A reuse reference inside a description, along with its source text and
+/// column.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DescriptionReuse {
     target: Reuse,
@@ -170,24 +175,24 @@ impl DescriptionReuse {
         }
     }
 
-    /// The exercise line it names.
+    /// The referenced exercise line.
     pub fn target(&self) -> &Reuse {
         &self.target
     }
 
-    /// The reuse as written, without the whitespace around it.
+    /// The raw reuse text as written, with surrounding whitespace trimmed.
     pub fn text(&self) -> &str {
         &self.text
     }
 
-    /// The column of its `...` on the description's first line, counted
-    /// from 0 in UTF-16 code units.
+    /// The 0-based column of the leading `...` on the description's first
+    /// line, measured in UTF-16 code units.
     pub fn column(&self) -> u32 {
         self.column
     }
 }
 
-/// A `///` line: a private note, which is never a description.
+/// A private `///` note, which never serves as a description.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Note {
     line: usize,
@@ -195,13 +200,14 @@ pub struct Note {
 }
 
 impl Note {
-    /// Its line, as an index into [`Tree::lines`](crate::Tree::lines).
+    /// The index of this note's line within
+    /// [`Tree::lines`](crate::Tree::lines).
     pub fn line(&self) -> usize {
         self.line
     }
 
-    /// Its text, without the indent, the `///`, and one space or tab after
-    /// it.
+    /// The note's text after stripping leading indentation, the `///` marker,
+    /// and at most one following space or tab.
     pub fn text(&self) -> &str {
         &self.text
     }
