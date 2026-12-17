@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use workload::json::{self, Object, Value};
 use workload::model::Program;
+use workload::{Exercise, ExerciseList, ExerciseOrigin};
 
 #[test]
 fn conformance_cases_pass() {
@@ -165,23 +166,37 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
     let mut expected = Vec::new();
     let mut expected_model = None;
     let mut expected_structure = None;
+    let mut exercises = None;
+    let mut resolution = Vec::new();
     for (key, value) in object.fields() {
         match key.as_str() {
             "rules" => check_rules(value, rules, cited, &mut messages),
             "diagnostics" | "tree" => expected.push((key.clone(), value.clone())),
             "structure" => expected_structure = Some(value),
             "model" => expected_model = Some(value),
+            "exercises" => exercises = Some(exercise_list(value, &mut messages)),
+            "resolution" | "resolved" => resolution.push((key.clone(), value.clone())),
             "note" if matches!(value, Value::String(_)) => {}
             "note" => messages.push(format!("note: expected a string, found {value}")),
-            "resolved" => messages.push(format!("`{key}` is not supported yet")),
             _ => messages.push(format!(
-                "unknown key `{key}`; a case has `rules`, `diagnostics`, an optional `tree`, an optional `structure`, an optional `model` and an optional `note`"
+                "unknown key `{key}`; a case has `rules` and `diagnostics`, and may have `tree`, `structure`, `model`, `exercises`, `resolution`, `resolved`, and `note`"
             )),
         }
     }
     for required in ["rules", "diagnostics"] {
         if expectation.get(required).is_none() {
             messages.push(format!("missing the required key `{required}`"));
+        }
+    }
+    if exercises.is_some() && expectation.get("resolution").is_none() {
+        messages
+            .push("missing the key `resolution`, which a case with `exercises` needs".to_owned());
+    }
+    if exercises.is_none() {
+        for (key, _) in &resolution {
+            messages.push(format!(
+                "`{key}` needs `exercises`, the exercise list that the resolver gets"
+            ));
         }
     }
     let parse = workload::parse(&input);
@@ -205,7 +220,43 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
     if let Some(expected_model) = expected_model {
         match_expectation(expected_model, &program.to_json(), "model", &mut messages);
     }
+    if let Some(exercises) = exercises {
+        let resolved = workload::resolve(&program, &exercises);
+        let actual = Object::new(vec![
+            (
+                "resolution".to_owned(),
+                actual::diagnostics(&resolved.errors),
+            ),
+            ("resolved".to_owned(), resolved.to_json()),
+        ]);
+        match_expectation(
+            &Value::Object(Object::new(resolution).expect("a parsed object has no key twice")),
+            &Value::Object(actual.expect("the keys differ")),
+            "",
+            &mut messages,
+        );
+    }
     messages
+}
+
+fn exercise_list(value: &Value, messages: &mut Vec<String>) -> ExerciseList {
+    let name = |item: &Value| match item {
+        Value::String(name) => Some(Exercise::new(name.as_str(), ExerciseOrigin::BuiltIn)),
+        _ => None,
+    };
+    let exercises: Option<Vec<_>> = match value {
+        Value::Array(items) => items.iter().map(name).collect(),
+        _ => None,
+    };
+    exercises.map_or_else(
+        || {
+            messages.push(format!(
+                "exercises: expected an array of exercise names, found {value}"
+            ));
+            ExerciseList::default()
+        },
+        ExerciseList::new,
+    )
 }
 
 fn check_rules(

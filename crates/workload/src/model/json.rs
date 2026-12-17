@@ -17,7 +17,7 @@ use crate::{
     Variant,
 };
 
-type Fields = Vec<(&'static str, Value)>;
+pub(crate) type Fields = Vec<(&'static str, Value)>;
 
 impl Program {
     /// The program as JSON, so that tools in any language can read it.
@@ -119,7 +119,7 @@ fn heading(heading: &Heading) -> Value {
     ])
 }
 
-fn span(span: Span) -> Value {
+pub(crate) fn span(span: Span) -> Value {
     object(vec![
         ("start", location(span.start())),
         ("end", location(span.end())),
@@ -279,7 +279,7 @@ fn property_value(value: &PropertyValue) -> Value {
     }
 }
 
-fn progression(progress: &Progress) -> Value {
+pub(crate) fn progression(progress: &Progress) -> Value {
     match progress {
         Progress::None => tagged("none", vec![]),
         Progress::Linear(lp) => tagged(
@@ -319,7 +319,7 @@ fn increment(increment: &Increment) -> Value {
     ])
 }
 
-fn custom_fields(call: &CustomCall) -> Fields {
+pub(crate) fn custom_fields(call: &CustomCall) -> Fields {
     vec![
         ("variables", array(call.variables(), state_variable)),
         ("script", call.script().map(script).into()),
@@ -379,28 +379,28 @@ fn note(note: &Note) -> Value {
     ])
 }
 
-fn decimal(decimal: &Decimal) -> Value {
+pub(crate) fn decimal(decimal: &Decimal) -> Value {
     decimal.as_str().into()
 }
 
-fn unit(unit: LoadUnit) -> Value {
+pub(crate) fn unit(unit: LoadUnit) -> Value {
     unit.as_str().into()
 }
 
-fn object(fields: Fields) -> Value {
+pub(crate) fn object(fields: Fields) -> Value {
     let fields = fields
         .into_iter()
         .map(|(key, value)| (key.to_owned(), value));
     Value::Object(Object::new(fields.collect()).expect("a shape has no key twice"))
 }
 
-fn tagged(kind: &str, fields: Fields) -> Value {
+pub(crate) fn tagged(kind: &str, fields: Fields) -> Value {
     let mut all = vec![("kind", kind.into())];
     all.extend(fields);
     object(all)
 }
 
-fn array<T>(items: &[T], item: impl Fn(&T) -> Value) -> Value {
+pub(crate) fn array<T>(items: &[T], item: impl Fn(&T) -> Value) -> Value {
     Value::Array(items.iter().map(item).collect())
 }
 

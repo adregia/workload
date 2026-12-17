@@ -1,0 +1,57 @@
+{
+  "rules": ["header.second-week-range-ignored"],
+  "note": "The order number `1` puts `Kroc Pull` first, which is Workload's own reading of an order with lines that have none.",
+  "diagnostics": [],
+  "exercises": ["Reverse Hyper", "Kroc Pull"],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["kroc pull"]
+                }
+              },
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["reverse hyper"]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "week": 2,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["kroc pull"]
+                }
+              },
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["reverse hyper"]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      { "week": 3, "days": [{ "day": 1, "exercises": [] }] },
+      { "week": 4, "days": [{ "day": 1, "exercises": [] }] }
+    ]
+  }
+}

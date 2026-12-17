@@ -1,0 +1,38 @@
+{
+  "rules": ["repeats.labels-tell-apart"],
+  "diagnostics": [],
+  "exercises": ["Cossack Lunge"],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": "heavy",
+                  "names": ["cossack lunge"]
+                }
+              },
+              {
+                "exercise": {
+                  "label": "light",
+                  "names": ["cossack lunge"]
+                }
+              },
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["cossack lunge"]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

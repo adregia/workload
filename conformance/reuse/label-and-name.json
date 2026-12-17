@@ -1,0 +1,48 @@
+{
+  "rules": ["reuse.label-and-name"],
+  "note": "The column of the error is Workload's own choice.",
+  "diagnostics": [],
+  "exercises": ["Meadows Pull", "Kroc Pull", "Seal Pull"],
+  "resolution": [
+    {
+      "line": 5,
+      "column": 12,
+      "found": "...Meadows Pull",
+      "expected": "resolve.reuse-target",
+      "week": 1
+    }
+  ],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": "top",
+                  "names": ["meadows pull"]
+                }
+              },
+              {
+                "setVariations": [
+                  {
+                    "sets": [
+                      { "set": 1, "reps": { "min": 6 } },
+                      { "set": 2, "reps": { "min": 6 } },
+                      { "set": 3, "reps": { "min": 6 } },
+                      { "set": 4, "reps": { "min": 6 } }
+                    ]
+                  }
+                ]
+              },
+              { "setVariations": [] }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

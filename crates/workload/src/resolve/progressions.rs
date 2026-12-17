@@ -110,7 +110,7 @@ pub(super) fn progressions<'p>(
                     _ => progress.section,
                 };
                 let expected = ResolveExpected::OneProgressionPerExercise;
-                errors.push(section_error(at, expected, instance.week_index));
+                errors.push(section_error(at, expected, Some(instance.week_index)));
             }
         }
     }

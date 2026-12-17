@@ -1,0 +1,97 @@
+{
+  "rules": ["reuse.missing-in-one-week"],
+  "note": "The column of the error and that the line keeps no sets in that week are Workload's own choices.",
+  "diagnostics": [],
+  "exercises": ["Jefferson Curl", "Tibialis Raise"],
+  "resolution": [
+    {
+      "line": 4,
+      "column": 23,
+      "found": "...Jefferson Curl",
+      "expected": "resolve.reuse-target",
+      "week": 3
+    }
+  ],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["jefferson curl"]
+                }
+              },
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["tibialis raise"]
+                },
+                "setVariations": [
+                  {
+                    "sets": [
+                      { "set": 1, "reps": { "min": 10 } },
+                      { "set": 2, "reps": { "min": 10 } },
+                      { "set": 3, "reps": { "min": 10 } }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "week": 2,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["tibialis raise"]
+                },
+                "setVariations": [
+                  {
+                    "sets": [
+                      { "set": 1, "reps": { "min": 6 } },
+                      { "set": 2, "reps": { "min": 6 } }
+                    ]
+                  }
+                ]
+              },
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["jefferson curl"]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "week": 3,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["tibialis raise"]
+                },
+                "setVariations": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

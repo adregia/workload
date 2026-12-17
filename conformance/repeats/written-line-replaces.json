@@ -1,0 +1,89 @@
+{
+  "rules": ["repeats.written-line-replaces"],
+  "diagnostics": [],
+  "exercises": ["Landmine Press"],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              {
+                "span": { "start": { "line": 3, "column": 0 } },
+                "equipment": null,
+                "setVariations": [
+                  {
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 8 },
+                        "rest": 90
+                      },
+                      {
+                        "set": 2,
+                        "reps": { "min": 8 },
+                        "rest": 90
+                      },
+                      {
+                        "set": 3,
+                        "reps": { "min": 8 },
+                        "rest": 90
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "week": 2,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              {
+                "span": { "start": { "line": 6, "column": 0 } },
+                "setVariations": []
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "week": 3,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              {
+                "span": { "start": { "line": 9, "column": 0 } },
+                "equipment": "band",
+                "setVariations": [
+                  {
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 5 },
+                        "rest": null
+                      },
+                      {
+                        "set": 2,
+                        "reps": { "min": 5 },
+                        "rest": null
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

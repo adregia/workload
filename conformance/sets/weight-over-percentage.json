@@ -1,0 +1,63 @@
+{
+  "rules": ["sets.weight-over-percentage", "sets.two-loads"],
+  "diagnostics": [],
+  "exercises": ["Cossack Lunge", "Nordic Curl"],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              {
+                "setVariations": [
+                  {
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 6 },
+                        "load": {
+                          "amount": "40",
+                          "unit": "kg"
+                        },
+                        "rpe": null
+                      },
+                      {
+                        "set": 2,
+                        "reps": { "min": 6 },
+                        "load": {
+                          "amount": "40",
+                          "unit": "kg"
+                        },
+                        "rpe": null
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "setVariations": [
+                  {
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 5 },
+                        "load": {
+                          "amount": "10",
+                          "unit": "lb"
+                        },
+                        "rpe": null
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

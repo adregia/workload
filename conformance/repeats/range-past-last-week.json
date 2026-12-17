@@ -1,0 +1,58 @@
+{
+  "rules": ["repeats.range-past-last-week"],
+  "diagnostics": [],
+  "exercises": ["Nordic Curl"],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["nordic curl"]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "week": 2,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["nordic curl"]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "week": 3,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["nordic curl"]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

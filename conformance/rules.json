@@ -96,7 +96,7 @@
   },
   {
     "id": "header.name-only",
-    "rule": "An exercise line with a name and no sections is valid.",
+    "rule": "An exercise line with a name and no sections is valid, and it has no sets.",
     "source": "observed, session 3"
   },
   {
@@ -193,5 +193,100 @@
     "id": "descriptions.reuse-is-whole-description",
     "rule": "Text after a description reuse stops it being a reuse.",
     "source": "observed, session 9"
+  },
+  {
+    "id": "exercises.unknown-name",
+    "rule": "An exercise name that is not in the user's exercise list is an error. The list holds the user's custom exercises along with the built-in ones, so a custom exercise is accepted.",
+    "source": "observed, session 1"
+  },
+  {
+    "id": "exercises.name-case",
+    "rule": "Exercise names match the user's exercise list whatever their case.",
+    "source": "observed, session 1"
+  },
+  {
+    "id": "repeats.once-per-day",
+    "rule": "The same label and exercise name twice on one day is an error.",
+    "source": "observed, sessions 2 and 3"
+  },
+  {
+    "id": "repeats.labels-tell-apart",
+    "rule": "Two lines of the same exercise with different labels on one day are accepted.",
+    "source": "observed, session 3"
+  },
+  {
+    "id": "repeats.range-either-side",
+    "rule": "A line appears in the week it is written in and in every week of its range, before or after that week.",
+    "source": "observed, sessions 3 and 4"
+  },
+  {
+    "id": "repeats.range-past-last-week",
+    "rule": "A week range that runs past the last week is accepted, and the line stops at the last week.",
+    "source": "observed, session 4"
+  },
+  {
+    "id": "repeats.written-line-replaces",
+    "rule": "A line written in a week replaces the line repeated there from another week completely, also when the written line has no sections.",
+    "source": "observed, sessions 2 and 4"
+  },
+  {
+    "id": "reuse.after-repeats",
+    "rule": "A reuse is resolved in the week of each copy of its line, after the line is repeated.",
+    "source": "observed, session 2"
+  },
+  {
+    "id": "reuse.missing-in-one-week",
+    "rule": "A reuse whose line is missing in one week of a repeated line is an error at the written line, and the error names that week.",
+    "source": "observed, session 2"
+  },
+  {
+    "id": "reuse.pinned-week-and-day",
+    "rule": "A reuse with `[week:day]` gives the same sets in every copy of a repeated line.",
+    "source": "observed, session 7"
+  },
+  {
+    "id": "reuse.label-and-name",
+    "rule": "A reuse finds a line by its label and name, so `...Name` does not find a line written as `label: Name`.",
+    "source": "observed, session 4"
+  },
+  {
+    "id": "reuse.target-without-reuse",
+    "rule": "Reusing a line that reuses another line itself is an error.",
+    "source": "observed, session 1"
+  },
+  {
+    "id": "reuse.target-on-one-day",
+    "rule": "A reuse with no bracket whose line is on more than one day of the week is an error.",
+    "source": "observed, session 13"
+  },
+  {
+    "id": "sets.section-wide-values",
+    "rule": "A section-wide value overrides the value of that kind in every set group, and a later section-wide value overrides an earlier one.",
+    "source": "observed, session 1"
+  },
+  {
+    "id": "sets.section-wide-after-reuse",
+    "rule": "A section-wide value after a reuse overrides the reused values.",
+    "source": "observed, session 1"
+  },
+  {
+    "id": "sets.weight-over-percentage",
+    "rule": "A set group with both a weight and a percentage uses the weight, in either order.",
+    "source": "observed, sessions 4 and 7"
+  },
+  {
+    "id": "descriptions.repeated-line",
+    "rule": "A repeated line keeps its description in every week it repeats in.",
+    "source": "observed, session 2"
+  },
+  {
+    "id": "descriptions.nearest-earlier-week",
+    "rule": "A line written without a description takes the description that the same exercise has on that day in the nearest earlier week.",
+    "source": "observed, session 3"
+  },
+  {
+    "id": "descriptions.first-without-mark",
+    "rule": "Of several descriptions above an exercise line with no `!`, the first one is used.",
+    "source": "observed, session 8"
   }
 ]

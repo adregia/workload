@@ -27,7 +27,8 @@ pub struct Diagnostic {
     pub expected: Expected,
     /// The week the problem is in, counted from 1 among the weeks with a
     /// week line, or `None` when the problem is not about one week, as
-    /// with every parse error, structure error, and unknown exercise name.
+    /// with every parse error, structure error, unknown exercise name, and
+    /// value that is wrong as written.
     pub week: Option<usize>,
 }
 
@@ -347,6 +348,12 @@ mod tests {
             Expected::Resolve(ResolveExpected::OneProgressionPerExercise),
             Expected::Resolve(ResolveExpected::TargetWithScript),
             Expected::Resolve(ResolveExpected::DescriptionWithoutReuse),
+            Expected::Resolve(ResolveExpected::WeekInProgram),
+            Expected::Resolve(ResolveExpected::DayInWeek),
+            Expected::Resolve(ResolveExpected::RpeInRange),
+            Expected::Resolve(ResolveExpected::ShorterSetLabel),
+            Expected::Resolve(ResolveExpected::AttemptsNeeded),
+            Expected::Resolve(ResolveExpected::FewerSets),
         ];
         let mut messages: Vec<_> = all.iter().map(Expected::to_string).collect();
         messages.sort();

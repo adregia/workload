@@ -1,0 +1,55 @@
+{
+  "rules": ["repeats.once-per-day"],
+  "note": "Reporting the second line, at its header, and leaving it out of the day are Workload's own choices.",
+  "diagnostics": [],
+  "exercises": ["Cossack Lunge"],
+  "resolution": [
+    {
+      "line": 4,
+      "column": 0,
+      "found": "cossack lunge",
+      "expected": "resolve.exercise-once-per-day",
+      "week": 1
+    }
+  ],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["cossack lunge"]
+                },
+                "setVariations": [
+                  {
+                    "sets": [
+                      { "set": 1, "reps": { "min": 6 } },
+                      { "set": 2, "reps": { "min": 6 } },
+                      { "set": 3, "reps": { "min": 6 } }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "day": 2,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["cossack lunge"]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

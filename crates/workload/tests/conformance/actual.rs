@@ -30,6 +30,7 @@ fn diagnostic(diagnostic: &Diagnostic) -> Value {
         ("column", diagnostic.column.into()),
         ("found", diagnostic.found.as_str().into()),
         ("expected", expected_id(diagnostic.expected).into()),
+        ("week", diagnostic.week.into()),
     ])
 }
 
@@ -705,6 +706,30 @@ mod tests {
             (
                 Expected::Resolve(ResolveExpected::DescriptionWithoutReuse),
                 "resolve.description-without-reuse",
+            ),
+            (
+                Expected::Resolve(ResolveExpected::WeekInProgram),
+                "resolve.week-in-program",
+            ),
+            (
+                Expected::Resolve(ResolveExpected::DayInWeek),
+                "resolve.day-in-week",
+            ),
+            (
+                Expected::Resolve(ResolveExpected::RpeInRange),
+                "resolve.rpe-in-range",
+            ),
+            (
+                Expected::Resolve(ResolveExpected::ShorterSetLabel),
+                "resolve.shorter-set-label",
+            ),
+            (
+                Expected::Resolve(ResolveExpected::AttemptsNeeded),
+                "resolve.attempts-needed",
+            ),
+            (
+                Expected::Resolve(ResolveExpected::FewerSets),
+                "resolve.fewer-sets",
             ),
             (
                 Expected::Property(PropertyExpected::Progression),

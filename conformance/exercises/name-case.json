@@ -1,0 +1,57 @@
+{
+  "rules": ["exercises.name-case"],
+  "note": "How letters outside ASCII compare is Workload's own choice: it uses Rust's lowercase mapping. An identity's names are lower-cased, and the names as written are in `variants`.",
+  "diagnostics": [],
+  "exercises": ["Landmine Press", "Jefferson Curl", "tibialis raise"],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["landmine press"]
+                },
+                "variants": [
+                  {
+                    "name": "landmine press",
+                    "current": true
+                  }
+                ]
+              },
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["jefferson curl"]
+                },
+                "variants": [
+                  {
+                    "name": "JEFFERSON CURL",
+                    "current": true
+                  }
+                ]
+              },
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["tibialis raise"]
+                },
+                "variants": [
+                  {
+                    "name": "Tibialis Raise",
+                    "current": true
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

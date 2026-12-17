@@ -205,7 +205,7 @@ pub(super) fn place<'p>(program: &'p Program, errors: &mut Vec<Diagnostic>) -> G
     }
 }
 
-fn identity_of(header: &Header) -> (Option<&str>, Vec<String>) {
+pub(super) fn identity_of(header: &Header) -> (Option<&str>, Vec<String>) {
     let names = header.variants().iter().map(|variant| fold(variant.name()));
     (header.label(), names.collect())
 }

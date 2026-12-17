@@ -1,0 +1,19 @@
+{
+  "rules": ["descriptions.first-without-mark"],
+  "diagnostics": [],
+  "exercises": ["Jefferson Curl"],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [{ "description": "Brace first." }]
+          }
+        ]
+      }
+    ]
+  }
+}

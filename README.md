@@ -58,12 +58,22 @@ tool, and a browser package.
 >   superset group, copied through a reuse or inherited from other weeks,
 >   and `ResolvedDay::supersets` groups a day's exercises. Template lines,
 >   with `used: none`, are left out of the days but can still be reused.
->   Its errors name the week they are in.
+>   Its errors name the week they are in. A reuse whose week or day the
+>   program does not have says so.
+> - `workload::resolve` also checks values written in the program: an RPE
+>   from 0 to 10, a set label of at most 8 characters, `lp` attempts of 1
+>   or more, and at most 1000 sets in one set list or warmup. Each problem
+>   is reported once, where it is written.
+> - `ResolvedExercise::set_variations` and `Warmup::sets` list the
+>   concrete sets, each a `ResolvedSet` with its reps, load, RPE, timer,
+>   rest, and label. `Resolved::to_json` gives the resolved program as JSON,
+>   and `schemas/resolved.schema.json` describes it, with an address for
+>   each week, day, exercise, and set.
 > - `workload::json` holds `Value`, the JSON value that the model uses, and
 >   `json::parse`, which reads JSON text.
 >
 > A conformance suite holds at least one case for each observed parsing
-> rule. The command-line tool only prints its version.
+> and resolver rule. The command-line tool only prints its version.
 
 ## Contribution
 
@@ -100,7 +110,7 @@ recorded in the [Parser Design Notes](https://linear.app/overload-apps/document/
 | `crates/workload`     | Core library, with no dependencies                       |
 | `crates/workload-cli` | The `workload` command-line tool                         |
 | `conformance`         | Conformance cases, described below                       |
-| `schemas`             | The JSON Schema for the model's JSON, described below    |
+| `schemas`             | The JSON Schemas for the model and the resolved program  |
 | `justfile`            | Setup and check recipes                                  |
 | `rust-toolchain.toml` | The Rust toolchain and components that `rustup` installs |
 | `AGENTS.md`           | Rules for coding agents                                  |
@@ -145,7 +155,7 @@ just check   # every check below except the minimum Rust version and fuzzing
 | Tests                | `just test`                               | Unit, integration, snapshot (`insta`) and property (`proptest`) tests                                        |
 | Coverage             | `just coverage`                           | Any line, region or function the unit and CLI tests don't run. The threshold is 100%                         |
 | Conformance          | `just conformance`                        | A case in `conformance/` that fails, or a rule that no case cites                                            |
-| Schema               | `just schema`                             | Model JSON that does not match `schemas/program.schema.json`, or a `kind` in the schema that no output shows |
+| Schema               | `just schema`                             | Model or resolved JSON that does not match its schema, a `kind` no output shows, or a bad address            |
 | No core dependencies | `just core-deps`                          | Any dependency added to `crates/workload`                                                                    |
 | Dependencies         | `just deny`                               | Security advisories, disallowed licenses, unknown sources                                                    |
 | Fuzzing              | `just fuzz`                               | Crashes on generated input. Runs each target for 60 seconds; `just fuzz 600` runs longer                     |
@@ -160,7 +170,7 @@ version, so it works only after the first release.
 
 ### Conformance cases
 
-Each case is represented by a Workload program and the result that the parser must produce from it. Any implementation can run the same cases. The Rust runner is located at
+Each case is represented by a Workload program and the result that the parser, and the resolver when a case asks for it, must produce from it. Any implementation can run the same cases. The Rust runner is located at
 `crates/workload/tests/conformance/main.rs`. Run it with `just conformance`.
 
 #### Layout
@@ -198,17 +208,25 @@ The `.json` file holds one object with these keys:
 - `model` is optional. It is the expected program as written: the weeks,
   days and exercise entries that the runner builds from the tree, with the
   headings, descriptions and notes that attach to them.
+- `exercises` is optional. It is an array of exercise names, the exercise
+  list that the resolver gets. Each name is a built-in exercise. Give it to
+  check the resolver.
+- `resolution` is required when `exercises` is given, and an error
+  without it. It is the array of the resolver's errors, in source order.
+  `[]` means that the resolver reports none.
+- `resolved` is optional, and an error without `exercises`. It is the
+  expected resolved program, from `Resolved::to_json`.
 - `note` is optional. It is a sentence for the reader, and the runner does
   not match it. Use it to say which part of the expectation is Workload's
   own choice.
 
-Any other key is an error. `resolved` is reserved for a later stage and is
-rejected for now.
+Any other key is an error.
 
 #### Matching
 
-The runner turns the parse, the structure errors, and the model into JSON,
-in the shapes outlined below, and matches the expectation against them:
+The runner turns the parse, the structure errors, the model, the
+resolver's errors, and the resolved program into JSON, in the shapes
+outlined below, and matches the expectation against them:
 
 - An object matches when every key in the expectation is in the output and
   its value matches. Keys that the expectation leaves out are ignored. A
@@ -290,7 +308,7 @@ Content      { kind } and, by kind:
                "empty"      nothing more
                "invalid"    nothing more
 Note         { line, text }
-Diagnostic   { line, column, found, expected }
+Diagnostic   { line, column, found, expected, week }
 ```
 
 The model, which `Program::to_json` gives. A header, set group, modifier,
@@ -327,7 +345,12 @@ Some values need more detail:
   as `sets.count-and-reps`. The runner composes it from the name of the Rust
   `Expected` variant in kebab case. The groups of `diagnostics` are `line`,
   `exercise`, `header`, `sets`, `reuse`, `property`, `description`, and
-  `number`. The group of `structure` is `program`.
+  `number`. The group of `structure` is `program`, and the group of
+  `resolution` is `resolve`.
+- A diagnostic's `week` is the number of the week the error is in,
+  counted from 1, or `null` when the error is not about one week. Only the
+  resolver names a week, for an error about a line in one week, such as a
+  reuse that finds no line there.
 - A `heading` is `null` when the program has no week or day line at that
   place. Every exercise line still needs a week and a day to exist under, so
   the model makes one with no heading:
@@ -393,16 +416,56 @@ the value that `Program::to_json` returns. Every object lists all of its
 keys as required and allows no other key. A whole number fits a `u32`. A
 decimal, such as an `amount`, is a string.
 
-`just schema` runs `crates/workload/tests/schema.rs`. It validates the
-model of every `.wkl` file in `conformance/` and of
-`crates/workload/tests/schema/every-construct.wkl`. It fails when the
-schema declares a `kind` that no output shows. It also fails when the
-schema accepts an output with a key removed, a key added, or a value of
-the wrong form.
+`schemas/resolved.schema.json` is the same kind of schema for the value
+that `Resolved::to_json` returns. A definition that both schemas have,
+such as `Span` or `Decimal`, is the same in both. Its shape is documented
+on `Resolved::to_json`:
 
-When the model's shape changes, change the schema in the same commit. A
-new kind needs a line in the file `every-construct.wkl` to ensure that it is tested
-as part of the conformance test suite.
+```text
+Resolved      { weeks: [Week], progressions: [{ exercise: Identity, progression }] }
+Week          { week, name, description, days: [Day] }
+Day           { day, name, description, exercises: [Exercise] }
+Exercise      { exercise: Identity, span: Span, variants: [{ name, current }], equipment,
+                description, superset, warmup: Warmup, setVariations: [SetVariation],
+                progression, update: { variables, script } | null }
+Identity      { label, names }
+SetVariation  { variation, current, sets: [Set] }
+Warmup        { kind: "default" | "none" | "sets" }, and "sets" adds sets: [Set]
+Set           { set, reps: { min, max, amrap }, load: { amount, unit } | null, asksLoad,
+                rpe: { value, logs } | null, timer: { seconds, countsUp } | null,
+                rest, auto, label }
+```
+
+An address points at a week, a day, an exercise, or a set of a resolved
+program. It holds the keys of the same name on the path down to it:
+
+```text
+WeekAddress      { week }
+DayAddress       { week, day }
+ExerciseAddress  { week, day, exercise: Identity }
+SetAddress       { week, day, exercise: Identity, variation, set }
+```
+
+`variation` is `null` for a warmup set. An address is unique in a program,
+and the same program text always gives the same addresses. An edit can
+move them: a week inserted above renumbers the later ones. So data kept
+outside the program should store an address with a hash of the program
+text. Equipment, order numbers, the place in the day, and the `!` marks are
+not part of an address. The schema defines the four shapes, and `Address`
+as any of them.
+
+`just schema` runs `crates/workload/tests/schema.rs`. For each schema, it
+validates the output of every `.wkl` file in `conformance/` and of the
+fixtures `every-construct.wkl` and `every-resolved-kind.wkl` in
+`crates/workload/tests/schema/`. It fails when a schema declares a `kind`
+that no output shows. It also fails when a schema accepts an output with a
+key removed, a key added, or a value of the wrong form. It checks that
+every address built from a resolved output is valid and unique, and that
+the two schemas define a shared name the same way.
+
+When the model's or the resolved program's shape changes, change its
+schema in the same commit. A new kind needs a line in a fixture, so that
+the schema test sees it.
 
 ## License
 

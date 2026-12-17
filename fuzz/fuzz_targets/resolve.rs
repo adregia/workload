@@ -7,7 +7,7 @@ use libfuzzer_sys::fuzz_target;
 use workload::model::{Entry, Program};
 use workload::{
     Exercise, ExerciseList, ExerciseOrigin, Position, Progress, PropertyValue, ResolveExpected,
-    Resolved, ResolvedDay, SectionKind,
+    Resolved, ResolvedDay, ResolvedExercise, SectionKind,
 };
 
 fuzz_target!(|data: &[u8]| {
@@ -19,7 +19,10 @@ fuzz_target!(|data: &[u8]| {
     let resolved = workload::resolve(&program, &exercises);
     check_places(text, &program, &resolved);
     check_errors(text, &resolved);
+    check_sets(text, &resolved);
 });
+
+const PRINTED_SETS: usize = 10_000;
 
 fn written_places(program: &Program) -> HashMap<*const Entry, (usize, usize)> {
     let mut places = HashMap::new();
@@ -115,15 +118,67 @@ fn check_supersets(text: &str, day: &ResolvedDay<'_>) {
     assert!(ungrouped.is_empty(), "{text:?}");
 }
 
+fn exercises<'a, 'p>(resolved: &'a Resolved<'p>) -> impl Iterator<Item = &'a ResolvedExercise<'p>> {
+    let days = resolved.weeks().iter().flat_map(|week| week.days());
+    days.flat_map(|day| day.exercises())
+}
+
+fn check_sets(text: &str, resolved: &Resolved<'_>) {
+    for exercise in exercises(resolved) {
+        let variations = exercise.set_variations();
+        let current = variations.iter().filter(|v| v.is_current()).count();
+        assert_eq!(current, usize::from(!variations.is_empty()), "{text:?}");
+        assert_eq!(variations.len(), exercise.set_lists().len(), "{text:?}");
+        for (variation, list) in variations.iter().zip(exercise.set_lists()) {
+            let sets: Vec<_> = variation.sets().collect();
+            let mut end = 0;
+            for group in list.groups() {
+                let start = end;
+                end += usize::try_from(group.count()).expect("a count fits");
+                for number in start..end.min(1000) {
+                    let last_of_group = number + 1 == end;
+                    let amrap = group.reps().is_amrap() && last_of_group;
+                    assert_eq!(sets[number].is_amrap(), amrap, "{text:?}");
+                }
+            }
+            assert_eq!(sets.len(), end.min(1000), "{text:?}");
+        }
+        assert!(exercise.warmup().sets().count() <= 1000, "{text:?}");
+    }
+    let listed = exercises(resolved).flat_map(|exercise| {
+        let variations = exercise.set_variations();
+        let counts: Vec<_> = variations.iter().map(|v| v.sets().count()).collect();
+        counts.into_iter().chain([exercise.warmup().sets().count()])
+    });
+    let mut total = 0;
+    for count in listed {
+        total += count;
+        if total > PRINTED_SETS {
+            return;
+        }
+    }
+    let printed = resolved.to_json().to_string();
+    let parsed = workload::json::parse(&printed).expect("the printed JSON parses");
+    assert_eq!(parsed.to_string(), printed, "{text:?}");
+}
+
 fn check_errors(text: &str, resolved: &Resolved<'_>) {
     let positions: Vec<_> = resolved.errors.iter().map(|e| (e.line, e.column)).collect();
     assert!(positions.is_sorted(), "{text:?}");
+    let as_written = [
+        ResolveExpected::KnownExercise,
+        ResolveExpected::RpeInRange,
+        ResolveExpected::ShorterSetLabel,
+        ResolveExpected::AttemptsNeeded,
+        ResolveExpected::FewerSets,
+    ]
+    .map(Into::into);
     for error in &resolved.errors {
-        let unknown_name = error.expected == ResolveExpected::KnownExercise.into();
+        let as_written = as_written.contains(&error.expected);
         let weeks = 1..=resolved.weeks().len();
         let in_a_week = error.week.is_some_and(|week| weeks.contains(&week));
-        assert_eq!(in_a_week, !unknown_name, "{text:?}");
-        assert_eq!(error.week.is_none(), unknown_name, "{text:?}");
+        assert_eq!(in_a_week, !as_written, "{text:?}");
+        assert_eq!(error.week.is_none(), as_written, "{text:?}");
         let physical = text
             .split('\n')
             .nth(error.line - 1)

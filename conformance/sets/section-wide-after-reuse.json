@@ -1,0 +1,84 @@
+{
+  "rules": ["sets.section-wide-after-reuse"],
+  "diagnostics": [],
+  "exercises": ["Zercher Carry", "Suitcase Carry"],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "days": [
+          {
+            "day": 1,
+            "exercises": [
+              {
+                "setVariations": [
+                  {
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 20 },
+                        "load": {
+                          "amount": "60",
+                          "unit": "kg"
+                        },
+                        "rpe": {
+                          "value": "7",
+                          "logs": false
+                        }
+                      },
+                      {
+                        "set": 2,
+                        "reps": { "min": 20 },
+                        "load": {
+                          "amount": "60",
+                          "unit": "kg"
+                        },
+                        "rpe": {
+                          "value": "7",
+                          "logs": false
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "setVariations": [
+                  {
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 20 },
+                        "load": {
+                          "amount": "40",
+                          "unit": "kg"
+                        },
+                        "rpe": {
+                          "value": "7",
+                          "logs": false
+                        }
+                      },
+                      {
+                        "set": 2,
+                        "reps": { "min": 20 },
+                        "load": {
+                          "amount": "40",
+                          "unit": "kg"
+                        },
+                        "rpe": {
+                          "value": "7",
+                          "logs": false
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
