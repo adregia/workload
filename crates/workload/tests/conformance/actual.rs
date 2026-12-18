@@ -9,6 +9,7 @@ use workload::{
     PropertyValue, Reps, Reuse, Section, SectionKind, SetGroup, SetList,
 };
 
+use crate::common::expected_id;
 use workload::json::{Object, Value};
 
 type Fields = Vec<(&'static str, Value)>;
@@ -33,29 +34,6 @@ fn diagnostic(diagnostic: &Diagnostic) -> Value {
         ("expected", expected_id(diagnostic.expected).into()),
         ("week", diagnostic.week.into()),
     ])
-}
-
-fn expected_id(expected: Expected) -> String {
-    let debug = format!("{expected:?}");
-    let is_name = |name: &str| !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric());
-    let parts = debug
-        .strip_suffix(')')
-        .and_then(|rest| rest.split_once('('));
-    let Some((group, variant)) = parts.filter(|(g, v)| is_name(g) && is_name(v)) else {
-        panic!("cannot derive a diagnostic id from `{debug}`; expected the form `Group(Variant)`");
-    };
-    format!("{}.{}", kebab_case(group), kebab_case(variant))
-}
-
-fn kebab_case(name: &str) -> String {
-    let mut out = String::new();
-    for (index, c) in name.chars().enumerate() {
-        if c.is_ascii_uppercase() && index > 0 {
-            out.push('-');
-        }
-        out.push(c.to_ascii_lowercase());
-    }
-    out
 }
 
 fn line(line: &Line) -> Value {

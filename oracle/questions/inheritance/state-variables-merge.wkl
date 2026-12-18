@@ -1,0 +1,4 @@
+# Week 1
+## Day 1
+Squat / 3x5 / progress: custom(a: 1, b: 2) {~ state.a += state.b ~}
+Bench Press / 3x5 / progress: custom(b: 5, c: 3) { ...Squat }

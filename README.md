@@ -15,6 +15,7 @@
   <a href="#checks">Checks</a> ·
   <a href="#conformance-cases">Conformance cases</a> ·
   <a href="#model-schema">Model schema</a> ·
+  <a href="#oracle-runs">Oracle runs</a> ·
   <a href="#clean-implementation-rule">Clean-implementation rule</a> ·
   <a href="#undocumented-input">Undocumented input</a> ·
   <a href="#layout">Layout</a> ·
@@ -122,6 +123,7 @@ as **(observed)**, just like any other observed behavior.
 | `crates/workload`     | Core library (zero dependencies)                                 |
 | `crates/workload-cli` | The `workload` command-line tool                                 |
 | `conformance`         | Conformance test suite, detailed below                           |
+| `oracle`              | Oracle runs against a local Liftosaur checkout, detailed below   |
 | `schemas`             | JSON Schemas for the program model and resolved output           |
 | `justfile`            | Setup and verification recipes                                   |
 | `rust-toolchain.toml` | Rust toolchain and component specification managed by `rustup`   |
@@ -169,6 +171,8 @@ just check   # runs every check below except MSRV and fuzzing
 | Coverage             | `just coverage`                           | Any line, region, or function unexercised by the unit and CLI tests (enforced at 100%)                             |
 | Conformance          | `just conformance`                        | Failing cases in `conformance/`, or declared rules that no case cites                                              |
 | Schema               | `just schema`                             | Model or resolved JSON violating its schema, unexercised `kind` variants, or invalid addresses                     |
+| Oracle comparer      | `just oracle-selftest`                    | Regressions in the oracle comparer or in the test helpers it shares with the conformance runner                    |
+| Upstream names       | `just upstream-names`                     | An upstream identifier used anywhere but `oracle/upstream.js`, the one file flagged for legal review               |
 | No core dependencies | `just core-deps`                          | Any dependency introduced into `crates/workload`                                                                   |
 | Dependencies         | `just deny`                               | Security advisories, disallowed licenses, and unknown package sources                                              |
 | Fuzzing              | `just fuzz`                               | Crashes on generated input (60 seconds per target by default; pass a duration like `just fuzz 600` for longer runs) |
@@ -493,6 +497,69 @@ and that shared definitions stay identical between the two schemas.
 Whenever the model or resolved program shape changes, update the corresponding
 schema in the same commit, and add a line to the relevant fixture for any new
 `kind` variant so the schema suite exercises it.
+
+### "Oracle" runs
+
+An oracle run (in this case, oracle refers to Liftosaur's upstream parsing behavior) 
+checks Workload against an unmodified local Liftosaur checkout.
+`oracle/upstream.js` runs program texts through the checkout and records, in
+Workload's vocabulary, whether upstream accepts each program, where it rejects
+one, and how it resolves one. The comparer in `crates/workload/tests/oracle/`
+then resolves the same texts with Workload and reports every case where the
+two differ.
+
+```sh
+just oracle ../liftosaur                  # the inputs under oracle/questions
+just oracle ../liftosaur path/to/inputs   # the inputs under another folder
+just oracle-builtin ../liftosaur          # upstream's built-in programs
+```
+
+Each recipe writes its results and its report to `target/oracle/`, and fails
+when any case differs (which is expected while Workload and upstream
+disagree). Neither recipe is part of `just check`, since CI has no checkout.
+Each run is an oracle session under the
+[clean-implementation rule](#clean-implementation-rule): log it in
+[Liftosaur Findings](https://linear.app/overload-apps/document/liftosaur-findings-c1c4081901e2),
+with the commit recorded in the results file, before any work that depends on
+it is merged.
+
+#### Setup
+
+The checkout needs a one-time setup:
+
+1. Clone Liftosaur outside this repository, and don't modify the clone.
+2. In the clone, run `npm ci --ignore-scripts`, then `npm run build:markdown`.
+
+#### Boundary
+
+- `oracle/upstream.js` is the only file in this repository that names upstream
+  identifiers (module paths, function names, and field names); `just
+  upstream-names` fails if any other file uses one of the names it lists. 
+- The harness reads only the fields its projection names. It never copies
+  whole upstream objects into the results, and it never reads a progression's
+  script.
+- Upstream's built-in programs are read from the checkout at run time and are
+  never stored in this repository. Their text lands only in
+  `target/oracle/builtin.json`, and values quoted from them land only in
+  `target/oracle/builtin.report.txt` (both files are git-ignored). Coding
+  agents must not read that text (see `AGENTS.md`), which is why `just
+  oracle-builtin` prints only the summary line.
+
+#### Reading the results
+
+- Upstream's full evaluator decides whether a program is accepted and where
+  it's rejected. The resolved program comes from the app's
+  stored form of the program, and the result of evaluating that form. The full
+  evaluator folds week and day descriptions into the next exercise's
+  description, while the stored form keeps them apart, so the second path is
+  the one whose output lines up with Workload's. This choice is inferred from
+  the two outputs; it hasn't been checked against the running app.
+- An exercise's `variants`, and each set variation's `current`, are compared
+  only when upstream marks one of them current. When nothing is marked with
+  `!`, upstream reports every one as not current, so the harness leaves the
+  key out (session 14). **(observed)**
+- An exercise's `description` is the one marked current or, when none is
+  marked, the first (session 8). **(observed)**
 
 ## License
 
