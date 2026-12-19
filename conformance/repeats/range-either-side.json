@@ -13,18 +13,12 @@
             "day": 1,
             "exercises": [
               {
-                "exercise": {
-                  "label": null,
-                  "names": ["turkish get-up"]
-                },
-                "span": { "start": { "line": 3, "column": 0 } }
+                "exercise": { "label": null, "names": ["suitcase carry"] },
+                "span": { "start": { "line": 8, "column": 0 } }
               },
               {
-                "exercise": {
-                  "label": null,
-                  "names": ["suitcase carry"]
-                },
-                "span": { "start": { "line": 8, "column": 0 } }
+                "exercise": { "label": null, "names": ["turkish get-up"] },
+                "span": { "start": { "line": 3, "column": 0 } }
               }
             ]
           }
@@ -37,10 +31,7 @@
             "day": 1,
             "exercises": [
               {
-                "exercise": {
-                  "label": null,
-                  "names": ["suitcase carry"]
-                },
+                "exercise": { "label": null, "names": ["suitcase carry"] },
                 "span": { "start": { "line": 8, "column": 0 } }
               }
             ]
@@ -54,17 +45,11 @@
             "day": 1,
             "exercises": [
               {
-                "exercise": {
-                  "label": null,
-                  "names": ["turkish get-up"]
-                },
+                "exercise": { "label": null, "names": ["turkish get-up"] },
                 "span": { "start": { "line": 3, "column": 0 } }
               },
               {
-                "exercise": {
-                  "label": null,
-                  "names": ["suitcase carry"]
-                },
+                "exercise": { "label": null, "names": ["suitcase carry"] },
                 "span": { "start": { "line": 8, "column": 0 } }
               }
             ]

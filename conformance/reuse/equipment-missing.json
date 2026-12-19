@@ -1,0 +1,11 @@
+{
+  "rules": ["reuse.equipment"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Lunge", "equipment": "barbell" },
+    { "name": "Squat", "equipment": "barbell" }
+  ],
+  "resolution": [
+    { "line": 4, "column": 8, "expected": "resolve.reuse-target", "week": 1 }
+  ]
+}

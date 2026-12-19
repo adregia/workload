@@ -1,0 +1,76 @@
+{
+  "rules": ["inheritance.copied-script-reuse"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Overhead Press", "equipment": "barbell" },
+    { "name": "Pull Up", "equipment": "bodyweight" },
+    { "name": "Squat", "equipment": "barbell" }
+  ],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "name": "Week 1",
+        "description": null,
+        "days": [
+          {
+            "day": 1,
+            "name": "Day 1",
+            "description": null,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["pull up"],
+                  "equipment": ["bodyweight"]
+                },
+                "variants": [
+                  { "name": "Pull Up", "equipment": null, "current": true }
+                ],
+                "description": null,
+                "superset": null,
+                "warmup": { "kind": "default" },
+                "setVariations": [
+                  {
+                    "variation": 1,
+                    "current": true,
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 4, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      }
+                    ]
+                  }
+                ],
+                "progression": 0,
+                "update": null
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "progressions": [
+      {
+        "exercise": {
+          "label": null,
+          "names": ["pull up"],
+          "equipment": ["bodyweight"]
+        },
+        "progression": {
+          "kind": "custom",
+          "variables": [],
+          "script": { "kind": "block", "text": " " }
+        }
+      }
+    ]
+  }
+}

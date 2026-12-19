@@ -1,0 +1,6 @@
+{
+  "rules": ["sets.unreadable-after-comma"],
+  "diagnostics": [
+    { "line": 3, "column": 12, "expected": "number.whole-number" }
+  ]
+}

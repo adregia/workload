@@ -1,0 +1,6 @@
+{
+  "rules": ["properties.used-value"],
+  "diagnostics": [
+    { "line": 3, "column": 19, "expected": "property.used-none" }
+  ]
+}

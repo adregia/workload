@@ -1,0 +1,6 @@
+{
+  "rules": ["properties.value-grammar"],
+  "diagnostics": [
+    { "line": 3, "column": 24, "expected": "property.progression" }
+  ]
+}

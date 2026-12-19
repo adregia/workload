@@ -1,0 +1,17 @@
+{
+  "rules": ["inheritance.progress"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Lunge", "equipment": "barbell" },
+    { "name": "Plank", "equipment": "bodyweight" },
+    { "name": "Squat", "equipment": "barbell" }
+  ],
+  "resolution": [
+    {
+      "line": 8,
+      "column": 8,
+      "expected": "resolve.target-with-own-progression",
+      "week": 1
+    }
+  ]
+}

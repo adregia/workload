@@ -1,0 +1,96 @@
+{
+  "rules": ["reuse.section-wide-values"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Lunge", "equipment": "barbell" },
+    { "name": "Squat", "equipment": "barbell" }
+  ],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "name": "Week 1",
+        "description": null,
+        "days": [
+          {
+            "day": 1,
+            "name": "Day 1",
+            "description": null,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["squat"],
+                  "equipment": ["barbell"]
+                },
+                "variants": [
+                  { "name": "Squat", "equipment": null, "current": true }
+                ],
+                "description": null,
+                "superset": null,
+                "warmup": { "kind": "default" },
+                "setVariations": [
+                  {
+                    "variation": 1,
+                    "current": true,
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 8, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": { "seconds": 20, "countsUp": false },
+                        "rest": 90,
+                        "auto": false,
+                        "label": null
+                      }
+                    ]
+                  }
+                ],
+                "progression": null,
+                "update": null
+              },
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["lunge"],
+                  "equipment": ["barbell"]
+                },
+                "variants": [
+                  { "name": "Lunge", "equipment": null, "current": true }
+                ],
+                "description": null,
+                "superset": null,
+                "warmup": { "kind": "default" },
+                "setVariations": [
+                  {
+                    "variation": 1,
+                    "current": true,
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 10, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": { "seconds": 20, "countsUp": false },
+                        "rest": 30,
+                        "auto": false,
+                        "label": null
+                      }
+                    ]
+                  }
+                ],
+                "progression": null,
+                "update": null
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "progressions": []
+  }
+}

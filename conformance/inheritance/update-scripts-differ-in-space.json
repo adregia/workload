@@ -1,0 +1,13 @@
+{
+  "rules": ["inheritance.update"],
+  "diagnostics": [],
+  "exercises": [{ "name": "Squat", "equipment": "barbell" }],
+  "resolution": [
+    {
+      "line": 5,
+      "column": 14,
+      "expected": "resolve.one-update-per-exercise",
+      "week": 1
+    }
+  ]
+}

@@ -3,63 +3,83 @@
 //!
 //! # Rules
 //!
+//! - **(observed)** Of a line's descriptions, those with no text at all don't
+//!   count, a lone `// !` included. The exception is a line whose only
+//!   description is an empty one: that's its description, of no text. A line
+//!   with several descriptions that are all empty has none.
+//!   **(pending)** Whether several empty descriptions stop an earlier week's
+//!   description from carrying forward. Until then, they don't.
+//! - **(doc)** A line's current description is the one marked with `!`.
+//!   **(observed)** If none is marked, the first description is selected. If
+//!   multiple descriptions are marked, the first marked one wins. (Our own
+//!   choice.)
+//!   **(pending)** Which of several marked descriptions upstream uses.
 //! - **(observed)** An instance repeated from another week carries the
 //!   description of the line it repeats. Writing a line directly in a week
 //!   replaces the repeated instance there, including its description. When an
 //!   instance's line has no description of its own, it inherits the description
 //!   that the same exercise resolved to on the same-numbered day in the nearest
 //!   earlier week (including anything that earlier week itself inherited).
-//! - **(doc)** A line's current description is the one marked with `!`.
-//!   **(observed)** If none is marked, the first description is selected. If
-//!   multiple descriptions are marked, the first marked one wins. (Our own
-//!   choice.)
-//!   **(pending)** Which of several marked descriptions upstream uses.
-//! - **(doc)** An empty description counts as the line's own: it clears the
-//!   description for that week and propagates forward as none. A description
-//!   whose reuse contains a syntax error behaves the same way. In contrast, a
-//!   syntactically valid reuse that fails to resolve in one week yields no
-//!   description in that week while still propagating the reuse to later weeks.
-//!   (Our own choice for the errors.)
+//!   The search stops at a week that has no day of that number.
+//! - **(observed)** A copy repeated into a week before its own line's week is
+//!   excluded from that chain: later weeks inherit nothing from it, and it has
+//!   the description that its line has in the line's own week, inherited or
+//!   not.
+//! - **(doc)** An empty description counts as the line's own: its text is
+//!   empty in that week, and that propagates forward.
 //! - **(doc)** A description of the form `// ...Name` reuses the description of
-//!   the named line. Inheritance runs first; each instance's reuse (whether
-//!   written directly or inherited) is then looked up within that instance's
-//!   week using the same target rules as set reuse. Without an explicit
-//!   selector bracket, matching multiple days is an error, and finding no match
-//!   is an error unless an unplaced line bears that name. Unlike set reuse, the
-//!   target line may contain `|` variants or a set reuse. (Our own choice.)
-//!   **(pending)** How upstream looks up a reused description.
-//! - A reused description resolves to whatever description the target instance
-//!   carries (explicit or inherited). If the target has no description, the
-//!   reuse resolves to none without error. If the target's description is
-//!   itself a reuse, resolution fails with an error; only one level of
-//!   indirection is followed. (Our own choice.)
-//!   **(pending)** What upstream does with a chain of reused descriptions.
-//! - Diagnostics for description reuse are anchored at the `...` token, with
-//!   the trimmed reuse text as `found`. Each written description is reported at
-//!   most once, recording the first week in which its reuse fails. (Our own
-//!   choice.)
-//! - Description reuse above a week or day line isn't resolved. (Our own
-//!   choice.)
-//!   **(pending)** Whether upstream resolves it. Open question 21.
+//!   the named exercise. **(observed)** That only happens when it's the line's
+//!   only description that counts; next to another description it's text as
+//!   written, marked or not. Inheritance runs first; each instance's reuse
+//!   (whether written directly or inherited) is then looked up within that
+//!   instance's week (or the week its bracket names), matching the label,
+//!   name, and equipment like line identity.
+//! - **(observed)** The day number in a description reuse's bracket counts
+//!   the days that have the exercise, in day order, and not the days of the
+//!   week: `[2]` is the second day that has the exercise, whichever day that
+//!   is. (A set reuse counts the days of the week.)
+//! - **(observed)** A description reuse also finds a copy repeated into a
+//!   week that has no day of the copy's number. Such a copy counts after the
+//!   days that the week has, and has the description that its own line
+//!   writes. The same goes for a week past the program's last that the
+//!   line's week range names (as `[1-5]` does in a program of 3 weeks, for
+//!   weeks 4 and 5).
+//! - **(observed)** A reuse that finds no line is no error: the description is
+//!   then the reuse's text as written. A reuse that finds the exercise on
+//!   several days takes the first of them.
+//! - **(observed)** A reused description resolves to the description of the
+//!   target instance (explicit or inherited), and to none when the target has
+//!   none. If the target's description is itself a reuse (resolved or not),
+//!   that's an error, and so is a reuse that finds its own line first. Both are
+//!   reported at the first non-whitespace character of the reusing instance's
+//!   exercise line, quoting its trimmed header. Each line is reported at most
+//!   once, with the first week in which its reuse fails, and has no description
+//!   there. (Our own choice for what's quoted and for reporting once.)
+//! - **(observed)** Description reuse above a week or day line isn't resolved:
+//!   there it's text. Even so, when a week's or day's description is one line
+//!   of reuse syntax (after an optional `!`), the first exercise line below it
+//!   is checked as if the reuse were its own, unless that line has a
+//!   description: the two errors above apply to it, and it gets no description
+//!   from the reuse. The description that counts is the day's, or else the
+//!   week's for the week's first day.
+//!   **(pending)** Whether that check reaches a repeated copy of the line in
+//!   another week. Until then, it doesn't.
 
 use std::collections::HashMap;
 
-use super::repeats::Grid;
-use super::reuse::{Lookup, Targets};
-use super::{ResolveExpected, current, error_at, widen};
+use super::repeats::{Grid, PlacedLine};
+use super::reuse::{Described, Targets};
+use super::{ResolveExpected, current, line_error};
+use crate::annotation::reuse_in_heading;
 use crate::diagnostic::Diagnostic;
 use crate::model::{Description, Entry};
-use crate::{DescriptionContent, DescriptionReuse};
+use crate::scan::Trimmed;
+use crate::{DescriptionContent, DescriptionReuse, Reuse};
 
 #[derive(Clone, Copy)]
-enum Unresolved<'p> {
+enum Source<'p> {
     Text(&'p str),
-    Reuse {
-        line_index: usize,
-        description: &'p Description,
-        reuse: &'p DescriptionReuse,
-    },
-    Nothing,
+    Reuse(&'p DescriptionReuse),
 }
 
 pub(super) fn descriptions<'p>(
@@ -67,249 +87,764 @@ pub(super) fn descriptions<'p>(
     targets: &Targets<'_>,
     errors: &mut Vec<Diagnostic>,
 ) -> Vec<Option<&'p str>> {
-    let own: Vec<_> = (grid.lines.iter().enumerate())
-        .map(|(line_index, placed)| own(placed.entry, line_index))
-        .collect();
-    let mut nearest = HashMap::new();
-    let unresolved: Vec<_> = (grid.instances.iter())
-        .map(|instance| {
-            let key = (grid.lines[instance.line_index].identity, instance.day_index);
-            let inherited = || nearest.get(&key).copied();
-            let unresolved = own[instance.line_index]
-                .or_else(inherited)
-                .unwrap_or(Unresolved::Nothing);
-            nearest.insert(key, unresolved);
-            unresolved
-        })
+    let of_lines: Vec<_> = grid.lines.iter().map(|placed| own(placed.entry)).collect();
+    // For each day number, the description that each exercise has there in
+    // the nearest earlier week.
+    let mut nearest: Vec<HashMap<usize, Option<Source<'p>>>> = Vec::new();
+    let mut sources = vec![None; grid.instances.len()];
+    let mut in_own_week = vec![None; grid.lines.len()];
+    for week in &grid.weeks {
+        nearest.resize_with(week.days.len(), HashMap::new);
+        for index in week.days.iter().flat_map(|day| day.instances.clone()) {
+            let instance = &grid.instances[index];
+            let line = &grid.lines[instance.line_index];
+            if instance.week_index < line.week_index {
+                continue;
+            }
+            let of_day = &mut nearest[instance.day_index];
+            let inherited = || of_day.get(&line.identity).copied()?;
+            let source = of_lines[instance.line_index].or_else(inherited);
+            of_day.insert(line.identity, source);
+            sources[index] = source;
+            if instance.week_index == line.week_index {
+                in_own_week[instance.line_index] = source;
+            }
+        }
+    }
+    for (index, instance) in grid.instances.iter().enumerate() {
+        if instance.week_index < grid.lines[instance.line_index].week_index {
+            sources[index] = in_own_week[instance.line_index];
+        }
+    }
+    let above: Vec<_> = (grid.lines.iter())
+        .map(|line| reuse_above_heading(grid, line))
         .collect();
     let mut reported = vec![false; grid.lines.len()];
-    let mut resolved = Vec::with_capacity(unresolved.len());
-    for (index, instance) in grid.instances.iter().enumerate() {
-        let (line_index, description, reuse) = match unresolved[index] {
-            Unresolved::Text(text) => {
-                resolved.push(Some(text));
-                continue;
-            }
-            Unresolved::Nothing => {
-                resolved.push(None);
-                continue;
-            }
-            Unresolved::Reuse {
-                line_index,
-                description,
-                reuse,
-            } => (line_index, description, reuse),
-        };
-        let found = targets.on_one_day(grid, index, reuse.target());
-        let found = found.and_then(|instance_index| match unresolved[instance_index] {
-            Unresolved::Text(text) => Lookup::Found(Some(text)),
-            Unresolved::Nothing => Lookup::Found(None),
-            Unresolved::Reuse { .. } => Lookup::Failed(ResolveExpected::DescriptionWithoutReuse),
-        });
-        resolved.push(match found {
-            Lookup::Found(text) => text,
-            Lookup::Failed(expected) if !reported[line_index] => {
-                reported[line_index] = true;
-                let start = description.span().start();
-                let column = widen(reuse.column());
+    let instances = grid.instances.iter().enumerate();
+    instances
+        .map(|(index, instance)| {
+            let line = &grid.lines[instance.line_index];
+            let above = above[instance.line_index].as_ref();
+            let above = above.filter(|_| instance.week_index == line.week_index);
+            let (own, inherited) = match sources[index] {
+                Some(Source::Reuse(reuse)) => (Some(reuse), None),
+                Some(Source::Text(text)) => (None, Some(text)),
+                None => (None, None),
+            };
+            let Some(reuse) = own.map(DescriptionReuse::target).or(above) else {
+                return inherited;
+            };
+            let Some(found) = targets.described(grid, instance, reuse) else {
+                return own.map(DescriptionReuse::text).or(inherited);
+            };
+            let (is_self, source) = match found {
+                Described::Instance(found) => (found == index, sources[found]),
+                Described::UnplacedLine(line_index) => (false, of_lines[line_index]),
+            };
+            let expected = match source {
+                _ if is_self => ResolveExpected::TargetOtherThanSelf,
+                Some(Source::Reuse(_)) => ResolveExpected::DescriptionWithoutReuse,
+                Some(Source::Text(text)) if own.is_some() => return Some(text),
+                None if own.is_some() => return None,
+                _ => return inherited,
+            };
+            if !reported[instance.line_index] {
+                reported[instance.line_index] = true;
+                let found = line.entry.header_text().between_spaces();
                 let week_index = Some(instance.week_index);
-                errors.push(error_at(start, column, reuse.text(), expected, week_index));
-                None
+                errors.push(line_error(line.entry, found, expected, week_index));
             }
-            _ => None,
-        });
-    }
-    resolved
+            None
+        })
+        .collect()
 }
 
-fn own(entry: &Entry, line_index: usize) -> Option<Unresolved<'_>> {
-    let descriptions = entry.descriptions();
-    let description = &descriptions[current(descriptions, Description::is_current)?];
-    Some(match description.content() {
-        DescriptionContent::Text(text) => Unresolved::Text(text),
-        DescriptionContent::Reuse(reuse) => Unresolved::Reuse {
-            line_index,
-            description,
-            reuse,
+/// The reuse that the description of the heading above a line parses as, when
+/// the line is the first below that heading and has no description itself.
+fn reuse_above_heading(grid: &Grid<'_>, line: &PlacedLine<'_>) -> Option<Reuse> {
+    if !line.is_first_in_day || !line.entry.descriptions().is_empty() {
+        return None;
+    }
+    let week = &grid.weeks[line.week_index];
+    let of_day = week.days[line.day_index].heading.descriptions().first();
+    let of_week = || (week.heading.descriptions().first()).filter(|_| line.day_index == 0);
+    reuse_in_heading(text_of(of_day.or_else(of_week)?))
+}
+
+fn own(entry: &Entry) -> Option<Source<'_>> {
+    let all = entry.descriptions();
+    let counted: Vec<_> = (all.iter())
+        .filter(|description| *description.content() != DescriptionContent::Empty)
+        .collect();
+    if let [only] = counted[..] {
+        if let DescriptionContent::Reuse(reuse) = only.content() {
+            return Some(Source::Reuse(reuse));
+        }
+    }
+    let shown = match current(&counted, |description| description.is_current()) {
+        Some(shown) => counted[shown],
+        None => match all {
+            [only] => only,
+            _ => return None,
         },
-        DescriptionContent::Empty | DescriptionContent::Invalid => Unresolved::Nothing,
-    })
+    };
+    Some(Source::Text(text_of(shown)))
+}
+
+pub(super) fn text_of(description: &Description) -> &str {
+    match description.content() {
+        DescriptionContent::Text(text) => text,
+        DescriptionContent::Reuse(reuse) => reuse.text(),
+        DescriptionContent::Empty => "",
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::ResolveExpected::{DescriptionWithoutReuse, ReuseTarget, TargetOnOneDay};
-    use crate::resolve::tests::{descriptions, error_in_week, errors_except_unknown_names, placed};
+    use crate::testing::{check, resolved};
 
     #[test]
-    fn a_repeat_keeps_its_lines_description_and_a_written_line_without_one_takes_the_nearest_earlier_week()
-     {
-        let repeated = "# Base\n## Heavy\n// Brace first\nKeg Load [1-4]\n\
-                        # Build\n## Heavy\n// Drive through\nKeg Load\n\
-                        # Peak\n## Heavy\n\
-                        # Taper\n## Heavy\n";
-        assert_eq!(
-            descriptions(repeated),
-            [
-                vec![vec!["Brace first"]],
-                vec![vec!["Drive through"]],
-                vec![vec!["Brace first"]],
-                vec![vec!["Brace first"]],
-            ]
-        );
-        let written = "# Base\n## Heavy\n// Brace first\nKeg Load [1-4]\n\
-                       # Build\n## Heavy\n// Drive through\nKeg Load\n\
-                       # Peak\n## Heavy\nKeg Load\n";
-        assert_eq!(
-            descriptions(written),
-            [
-                vec![vec!["Brace first"]],
-                vec![vec!["Drive through"]],
-                vec![vec!["Drive through"]],
-            ]
-        );
-    }
-
-    #[test]
-    fn a_line_has_its_first_marked_description_or_else_its_first() {
-        let source = "# Base\n## Heavy\n\
-                      // Slow down\n\n// !Stay tight\n\n// Breathe\nKeg Load\n\
-                      // Slow down\n\n// Breathe\nLog Press\n";
-        assert_eq!(
-            descriptions(source),
-            [vec![vec!["Stay tight", "Slow down"]]]
-        );
-    }
-
-    #[test]
-    fn an_empty_description_stops_an_earlier_one_carrying_forward() {
-        let source = "# Base\n## Heavy\n// Brace first\nKeg Load\n\
-                      # Build\n## Heavy\n//\nKeg Load\n\
-                      # Peak\n## Heavy\nKeg Load\n";
-        assert_eq!(
-            descriptions(source),
-            [vec![vec!["Brace first"]], vec![vec![""]], vec![vec![""]]]
-        );
-    }
-
-    #[test]
-    fn a_reuse_with_a_syntax_error_stops_an_earlier_one_but_a_reuse_that_finds_nothing_carries_on()
-    {
-        let source = "# Base\n## Heavy\n// Brace first\nKeg Load\n\
-                      # Build\n## Heavy\n// ...Log [x\nKeg Load\n\
-                      # Peak\n## Heavy\nKeg Load\n// Press hard\nLog Press\n";
-        assert_eq!(
-            descriptions(source),
-            [
-                vec![vec!["Brace first"]],
-                vec![vec![""]],
-                vec![vec!["", "Press hard"]],
-            ]
-        );
-        let not_found = source.replace("...Log [x", "...Log Press");
-        assert_eq!(
-            errors_except_unknown_names(&not_found),
-            [error_in_week(7, 3, 2, "...Log Press", ReuseTarget)]
-        );
-        assert_eq!(
-            descriptions(&not_found),
-            [
-                vec![vec!["Brace first"]],
-                vec![vec![""]],
-                vec![vec!["Press hard", "Press hard"]],
-            ]
-        );
-    }
-
-    #[test]
-    fn a_reused_description_is_looked_up_in_the_week_of_each_instance_unless_pinned() {
-        let source = "# Base\n## Heavy\n// ...Log Press\nKeg Load [1-2]\n// Slow eccentric\nLog Press\n\
-                      # Build\n## Heavy\n// Explode up\nLog Press\n";
-        assert_eq!(errors_except_unknown_names(source), []);
-        assert_eq!(
-            descriptions(source),
-            [
-                vec![vec!["Slow eccentric", "Slow eccentric"]],
-                vec![vec!["Explode up", "Explode up"]],
-            ]
-        );
-        let pinned = source.replace("...Log Press", "...Log Press[1:1]");
-        assert_eq!(
-            descriptions(&pinned),
-            [
-                vec![vec!["Slow eccentric", "Slow eccentric"]],
-                vec![vec!["Slow eccentric", "Explode up"]],
-            ]
-        );
-        let inherited = source.replace("Keg Load [1-2]", "Keg Load");
-        let inherited = inherited.replace("## Heavy\n// Explode", "## Heavy\nKeg Load\n// Explode");
-        assert_eq!(
-            descriptions(&inherited),
-            [
-                vec![vec!["Slow eccentric", "Slow eccentric"]],
-                vec![vec!["Explode up", "Explode up"]],
-            ]
-        );
-    }
-
-    #[test]
-    fn a_reused_description_is_the_one_the_line_found_has_inherited() {
-        let source = "# Base\n## Heavy\n// Hold the top\nLog Press\n\
-                      # Build\n## Heavy\nLog Press\n// ...Log Press\nKeg Load\n";
-        assert_eq!(
-            descriptions(source),
-            [
-                vec![vec!["Hold the top"]],
-                vec![vec!["Hold the top", "Hold the top"]]
-            ]
-        );
-    }
-
-    #[test]
-    fn a_template_description_can_be_reused() {
-        let source = "# Base\n## Heavy\n// Brace hard\nBase Pattern / used: none\n// ...Base Pattern\nKeg Load\n";
-        assert_eq!(placed(source), [vec![vec!["Keg Load"]]]);
-        assert_eq!(descriptions(source), [vec![vec!["Brace hard"]]]);
-    }
-
-    #[test]
-    fn a_reused_description_must_be_found_on_one_day_without_a_reuse_of_its_own() {
-        let source = "Sled Drag\n# Base\n## Heavy\n\
-                      \u{20} // ! ...Tyre Flip[ 1 ] \nKeg Load [1-2]\n\
-                      // ...Log Press\nYoke Walk\n\
-                      Log Press\n\
-                      // ...Yoke Walk\nAtlas Stone\n\
-                      // ...Sled Drag\nFarmer Hold\n\
-                      // ...Bike Sprint\nStone Lap\n\
-                      // ...Log Press\nRope Pull\n\
-                      // Light grip\nBike Sprint | Sled Push / ...Log Press[1]\n\
-                      ## Light\nLog Press\n\
-                      # Build\n## Heavy\n";
-        assert_eq!(
-            errors_except_unknown_names(source),
-            [
-                error_in_week(4, 7, 1, "...Tyre Flip[ 1 ]", ReuseTarget),
-                error_in_week(6, 3, 1, "...Log Press", TargetOnOneDay),
-                error_in_week(9, 3, 1, "...Yoke Walk", DescriptionWithoutReuse),
-                error_in_week(15, 3, 1, "...Log Press", TargetOnOneDay),
-            ]
-        );
-        assert_eq!(
-            descriptions(source),
-            [
-                vec![
-                    vec!["", "", "", "", "", "Light grip", "", "Light grip"],
-                    vec![""]
+    fn empty_descriptions_count_only_when_alone() {
+        check(
+            resolved,
+            &[(
+                "# Base\n## Heavy\n//\nSquat / 1x1\n// !\nLunge / 1x1\n//\n\n// Brace.\nPlank / 1x1\n//\n\n//\nDeadlift / 1x1\n",
+                &[
+                    "1.1 Squat | 1x1 | // \"\"",
+                    "1.1 Lunge | 1x1 | // \"\"",
+                    "1.1 Plank | 1x1 | // \"Brace.\"",
+                    "1.1 Deadlift | 1x1",
                 ],
-                vec![vec![""]],
-            ]
+            )],
         );
     }
 
     #[test]
-    fn a_line_found_without_a_description_gives_none_and_no_error() {
-        let source = "# Base\n## Heavy\n// ...Log Press\nKeg Load\nLog Press\n";
-        assert_eq!(errors_except_unknown_names(source), []);
-        assert_eq!(descriptions(source), [vec![vec!["", ""]]]);
+    fn the_current_description_is_the_first_marked_one_or_else_the_first() {
+        check(
+            resolved,
+            &[(
+                "# Base\n## Heavy\n// One.\n\n// Two.\nSquat / 1x1\n// One.\n\n//! Two.\n\n//! Three.\nLunge / 1x1\n",
+                &[
+                    "1.1 Squat | 1x1 | // \"One.\"",
+                    "1.1 Lunge | 1x1 | // \"Two.\"",
+                ],
+            )],
+        );
+    }
+
+    #[test]
+    fn a_description_carries_to_later_weeks_on_the_same_day() {
+        check(
+            resolved,
+            &[(
+                "# One\n## A\n// Brace.\nSquat[1-2] / 1x1\n// Tall.\nLunge / 1x1\nPlank / 1x1\n## B\nLunge / 1x1\n# Two\n## A\nLunge / 1x1\n// Still.\nPlank / 1x1\n# Three\n## A\nSquat / 1x1\n//\nLunge / 1x1\n# Four\n## A\nLunge / 1x1\nPlank / 1x1\n",
+                &[
+                    "1.1 Squat[1-2] | 1x1 | // \"Brace.\"",
+                    "1.1 Lunge | 1x1 | // \"Tall.\"",
+                    "1.1 Plank | 1x1",
+                    "1.2 Lunge | 1x1",
+                    "2.1 Squat[1-2] | 1x1 | // \"Brace.\"",
+                    "2.1 Lunge | 1x1 | // \"Tall.\"",
+                    "2.1 Plank | 1x1 | // \"Still.\"",
+                    "3.1 Squat | 1x1 | // \"Brace.\"",
+                    "3.1 Lunge | 1x1 | // \"\"",
+                    "4.1 Lunge | 1x1 | // \"\"",
+                    "4.1 Plank | 1x1 | // \"Still.\"",
+                ],
+            )],
+        );
+    }
+
+    #[test]
+    fn a_sole_reuse_takes_the_description_of_the_named_exercise_in_its_week() {
+        check(
+            resolved,
+            &[
+                (
+                    "# One\n## A\n// Brace.\nSquat / 1x1\n// ...Squat\nLunge[1-2] / 1x1\n// ...Squat\n\n// More.\nPlank / 1x1\n// ...Keg Toss\nDeadlift / 1x1\n// ...Chin Up\nPush Up / 1x1\nChin Up / 1x1\n# Two\n## A\n// Tall.\nSquat / 1x1\n## B\n// Other.\nSquat / 1x1\n",
+                    &[
+                        "1.1 Squat | 1x1 | // \"Brace.\"",
+                        "1.1 Lunge[1-2] | 1x1 | // \"Brace.\"",
+                        "1.1 Plank | 1x1 | // \"...Squat\"",
+                        "1.1 Deadlift | 1x1 | // \"...Keg Toss\"",
+                        "1.1 Push Up | 1x1",
+                        "1.1 Chin Up | 1x1",
+                        "2.1 Squat | 1x1 | // \"Tall.\"",
+                        "2.1 Lunge[1-2] | 1x1 | // \"Tall.\"",
+                        "2.2 Squat | 1x1 | // \"Other.\"",
+                    ],
+                ),
+                (
+                    "# One\n## A\n// Brace.\nSquat / 1x1\n# Two\n## A\n// ...Squat[1:1]\nLunge / 1x1\n// ...Squat, dumbbell\nPlank / 1x1\n",
+                    &[
+                        "1.1 Squat | 1x1 | // \"Brace.\"",
+                        "2.1 Lunge | 1x1 | // \"Brace.\"",
+                        "2.1 Plank | 1x1 | // \"...Squat, dumbbell\"",
+                    ],
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_reuse_of_a_reuse_or_of_its_own_line_is_an_error_at_the_line() {
+        check(
+            resolved,
+            &[
+                (
+                    "# One\n## A\n// ...Lunge\n  Squat[1-2] / 1x1\n// ...Plank\nLunge / 1x1\n// Brace.\nPlank / 1x1\n// ...Deadlift\nDeadlift / 1x1\n# Two\n## A\n",
+                    &[
+                        "1.1 Squat[1-2] | 1x1",
+                        "1.1 Lunge | 1x1 | // \"Brace.\"",
+                        "1.1 Plank | 1x1 | // \"Brace.\"",
+                        "1.1 Deadlift | 1x1",
+                        "2.1 Squat[1-2] | 1x1 | // \"...Lunge\"",
+                        "4:2 in week 1 \"Squat[1-2]\" => Resolve(DescriptionWithoutReuse)",
+                        "10:0 in week 1 \"Deadlift\" => Resolve(TargetOtherThanSelf)",
+                    ],
+                ),
+                (
+                    "# One\n## A\n// ...Deadlift\nDeadlift[1-2] / 1x1\n# Two\n## A\n",
+                    &[
+                        "1.1 Deadlift[1-2] | 1x1",
+                        "2.1 Deadlift[1-2] | 1x1",
+                        "4:0 in week 1 \"Deadlift[1-2]\" => Resolve(TargetOtherThanSelf)",
+                    ],
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_reuse_above_a_heading_is_checked_for_the_first_line_below_it() {
+        check(
+            resolved,
+            &[
+                (
+                    "// ...Squat\n# One\n## A\nSquat / 1x1\nLunge / 1x1\n",
+                    &[
+                        "1 // Text(\"...Squat\")",
+                        "1.1 Squat | 1x1",
+                        "1.1 Lunge | 1x1",
+                        "4:0 in week 1 \"Squat\" => Resolve(TargetOtherThanSelf)",
+                    ],
+                ),
+                (
+                    "# One\n// ...Lunge\n## A\n\nSquat / 1x1\n// ...Squat\nLunge / 1x1\n",
+                    &[
+                        "1.1 // Text(\"...Lunge\")",
+                        "1.1 Squat | 1x1",
+                        "1.1 Lunge | 1x1",
+                        "5:0 in week 1 \"Squat\" => Resolve(DescriptionWithoutReuse)",
+                    ],
+                ),
+                (
+                    "# One\n//! ...Squat\n## A\n// Mine.\nSquat / 1x1\n## B\n// ...Squat\n// two lines\n## C\nSquat / 1x1\n",
+                    &[
+                        "1.1 // Text(\"! ...Squat\")",
+                        "1.1 Squat | 1x1 | // \"Mine.\"",
+                        "1.3 // Text(\"...Squat\\ntwo lines\")",
+                        "1.3 Squat | 1x1",
+                    ],
+                ),
+                (
+                    "// ...Squat\n# One\n// Day text.\n## A\nSquat / 1x1\n// ...Plank\n# Two\n## A\nLunge / 1x1\n## B\nPlank / 1x1\n",
+                    &[
+                        "1 // Text(\"...Squat\")",
+                        "1.1 // Text(\"Day text.\")",
+                        "1.1 Squat | 1x1",
+                        "2 // Text(\"...Plank\")",
+                        "2.1 Lunge | 1x1",
+                        "2.2 Plank | 1x1",
+                    ],
+                ),
+                (
+                    "// ...Keg Toss\n# One\n## A\nSquat[1-2] / 1x1\n// ...Squat\n# Two\n## A\n",
+                    &[
+                        "1 // Text(\"...Keg Toss\")",
+                        "1.1 Squat[1-2] | 1x1",
+                        "2 // Text(\"...Squat\")",
+                        "2.1 Squat[1-2] | 1x1",
+                    ],
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn inheritance_stops_at_a_week_that_lacks_the_day() {
+        check(
+            resolved,
+            &[
+                (
+                    "# Week 1\n## Day 1\n## Day 2\n// note 8\nSquat / 1x8\n# Week 2\n## Day 1\n# Week 3\n## Day 1\n## Day 2\nSquat / 1x7\n",
+                    &["1.2 Squat | 1x8 | // \"note 8\"", "3.2 Squat | 1x7"],
+                ),
+                (
+                    "# Week 1\n## Day 1\n## Day 2\n// note 8\nSquat / 1x8\n# Week 2\n## Day 1\n## Day 2\n# Week 3\n## Day 1\n## Day 2\nSquat / 1x7\n",
+                    &[
+                        "1.2 Squat | 1x8 | // \"note 8\"",
+                        "3.2 Squat | 1x7 | // \"note 8\"",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\n// note 8\nSquat / 1x8\n# Week 2\n## Day 1\nBench Press / 1x1\n# Week 3\n## Day 1\nSquat / 1x7\n",
+                    &[
+                        "1.1 Squat | 1x8 | // \"note 8\"",
+                        "2.1 Bench Press | 1x1",
+                        "3.1 Squat | 1x7 | // \"note 8\"",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\n## Day 2\n// note 8\nSquat / 1x8\n# Week 2\n## Day 1\n# Week 3\n## Day 1\n## Day 2\n# Week 4\n## Day 1\n## Day 2\nSquat / 1x7\n",
+                    &["1.2 Squat | 1x8 | // \"note 8\"", "4.2 Squat | 1x7"],
+                ),
+                (
+                    "# Week 1\n## Day 1\n## Day 2\n// note 8\nSquat / 1x8\n# Week 2\n## Day 1\n// note 5\nSquat / 2x2\n# Week 3\n## Day 1\nSquat / 2x2\n## Day 2\nSquat / 1x7\n",
+                    &[
+                        "1.2 Squat | 1x8 | // \"note 8\"",
+                        "2.1 Squat | 2x2 | // \"note 5\"",
+                        "3.1 Squat | 2x2 | // \"note 5\"",
+                        "3.2 Squat | 1x7",
+                    ],
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_reuse_counts_the_days_that_have_the_exercise() {
+        check(
+            resolved,
+            &[
+                (
+                    "# Week 1\n## Day 1\n// one\nSquat / 1x1\n## Day 2\nDeadlift / 1x1\n## Day 3\n// three\nSquat / 1x1\n## Day 4\n// ...Squat[2]\nBench Press / 1x1\n// ...Squat[3]\nDeadlift / 1x1\n",
+                    &[
+                        "1.1 Squat | 1x1 | // \"one\"",
+                        "1.2 Deadlift | 1x1",
+                        "1.3 Squat | 1x1 | // \"three\"",
+                        "1.4 Bench Press | 1x1 | // \"three\"",
+                        "1.4 Deadlift | 1x1 | // \"...Squat[3]\"",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\n// one\nSquat / 1x1\n## Day 2\nDeadlift / 1x1\n## Day 3\n// ...Squat[2]\nSquat / 1x1\n",
+                    &[
+                        "1.1 Squat | 1x1 | // \"one\"",
+                        "1.2 Deadlift | 1x1",
+                        "1.3 Squat | 1x1",
+                        "9:0 in week 1 \"Squat\" => Resolve(TargetOtherThanSelf)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\n// one\nSquat / 1x1\n## Day 2\nDeadlift / 1x1\n## Day 3\n// ...Squat[1]\nSquat / 1x1\n## Day 4\n// ...Squat[2]\nBench Press / 1x1\n",
+                    &[
+                        "1.1 Squat | 1x1 | // \"one\"",
+                        "1.2 Deadlift | 1x1",
+                        "1.3 Squat | 1x1 | // \"one\"",
+                        "1.4 Bench Press | 1x1",
+                        "12:0 in week 1 \"Bench Press\" => Resolve(DescriptionWithoutReuse)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\n## Day 2\n// about\nSquat / 3x12\n## Day 3\n// ...Squat\nBench Press / 3x11\n",
+                    &[
+                        "1.2 Squat | 3x12 | // \"about\"",
+                        "1.3 Bench Press | 3x11 | // \"about\"",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\n## Day 2\n// about\nSquat / 3x12\n## Day 3\n// ...Squat[1]\nBench Press / 3x11\n",
+                    &[
+                        "1.2 Squat | 3x12 | // \"about\"",
+                        "1.3 Bench Press | 3x11 | // \"about\"",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\n## Day 2\n// about\nSquat / 3x12\n## Day 3\n// ...Squat[2]\nBench Press / 3x11\n",
+                    &[
+                        "1.2 Squat | 3x12 | // \"about\"",
+                        "1.3 Bench Press | 3x11 | // \"...Squat[2]\"",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\n## Day 2\n// about\nSquat / 3x12\n## Day 3\n// ...Squat[1:1]\nBench Press / 3x11\n",
+                    &[
+                        "1.2 Squat | 3x12 | // \"about\"",
+                        "1.3 Bench Press | 3x11 | // \"about\"",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\n## Day 2\n// about\nSquat / 3x12\n## Day 3\n// ...Squat[1:2]\nBench Press / 3x11\n",
+                    &[
+                        "1.2 Squat | 3x12 | // \"about\"",
+                        "1.3 Bench Press | 3x11 | // \"...Squat[1:2]\"",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nDeadlift / 1x1\n## Day 2\n## Day 3\n// about\nSquat / 3x12\n## Day 4\n// ...Squat[3]\nBench Press / 3x11\n",
+                    &[
+                        "1.1 Deadlift | 1x1",
+                        "1.3 Squat | 3x12 | // \"about\"",
+                        "1.4 Bench Press | 3x11 | // \"...Squat[3]\"",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\n// w1d1\nSquat / 1x1\n## Day 2\n// w1d2\nSquat / 1x1\n# Week 2\n## Day 1\n// w2d1\nSquat / 1x1\n## Day 2\n// w2d2\nSquat / 1x1\n// ...Squat[1]\nBench Press / 1x1\n",
+                    &[
+                        "1.1 Squat | 1x1 | // \"w1d1\"",
+                        "1.2 Squat | 1x1 | // \"w1d2\"",
+                        "2.1 Squat | 1x1 | // \"w2d1\"",
+                        "2.2 Squat | 1x1 | // \"w2d2\"",
+                        "2.2 Bench Press | 1x1 | // \"w2d1\"",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\n// w1d1\nSquat / 1x1\n## Day 2\n// w1d2\nSquat / 1x1\n# Week 2\n## Day 1\n// w2d1\nSquat / 1x1\n## Day 2\n// w2d2\nSquat / 1x1\n// ...Squat[2]\nBench Press / 1x1\n",
+                    &[
+                        "1.1 Squat | 1x1 | // \"w1d1\"",
+                        "1.2 Squat | 1x1 | // \"w1d2\"",
+                        "2.1 Squat | 1x1 | // \"w2d1\"",
+                        "2.2 Squat | 1x1 | // \"w2d2\"",
+                        "2.2 Bench Press | 1x1 | // \"w2d2\"",
+                    ],
+                ),
+                (
+                    "# One\n## A\n// first\nSquat / 1x1\n## B\n// ...Squat[0]\nLunge / 1x1\n// ...Squat[0:1]\nRow / 1x1\n// ...Squat[2:1]\nCurl / 1x1\n// ...Plank\nDip / 1x1\n",
+                    &[
+                        "1.1 Squat | 1x1 | // \"first\"",
+                        "1.2 Lunge | 1x1 | // \"...Squat[0]\"",
+                        "1.2 Row | 1x1 | // \"...Squat[0:1]\"",
+                        "1.2 Curl | 1x1 | // \"...Squat[2:1]\"",
+                        "1.2 Dip | 1x1 | // \"...Plank\"",
+                        "9:0 \"Row\" => Resolve(KnownExercise)",
+                        "11:0 \"Curl\" => Resolve(KnownExercise)",
+                        "13:0 \"Dip\" => Resolve(KnownExercise)",
+                    ],
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_reuse_finds_a_copy_in_a_week_that_lacks_its_day() {
+        check(
+            resolved,
+            &[
+                (
+                    "# Week 1\n## Day 1\n## Day 2\nSquat[1-3] / 3x12\n# Week 2\n## Day 1\n# Week 3\n## Day 1\n// ...Squat\nBench Press / 3x11\n",
+                    &["1.2 Squat[1-3] | 3x12", "3.1 Bench Press | 3x11"],
+                ),
+                (
+                    "# Week 1\n## Day 1\n// ...Squat\nBench Press / 3x11\n# Week 2\n## Day 1\n# Week 3\n## Day 1\n## Day 2\n// about\nSquat[1-3] / 3x12\n",
+                    &[
+                        "1.1 Bench Press | 3x11 | // \"about\"",
+                        "3.2 Squat[1-3] | 3x12 | // \"about\"",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\n// one\nSquat / 1x1\n## Day 2\n// two\nSquat[1-2] / 3x12\n## Day 3\n// three\nSquat[1-2] / 3x12\n# Week 2\n## Day 1\n// ...Squat\nBench Press / 3x11\n",
+                    &[
+                        "1.1 Squat | 1x1 | // \"one\"",
+                        "1.2 Squat[1-2] | 3x12 | // \"two\"",
+                        "1.3 Squat[1-2] | 3x12 | // \"three\"",
+                        "2.1 Bench Press | 3x11 | // \"two\"",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\n// one\nSquat / 1x1\n## Day 2\n// two\nSquat[1-2] / 3x12\n# Week 2\n## Day 1\n// ...Squat\nBench Press / 3x11\n// zero\nSquat / 1x1\n",
+                    &[
+                        "1.1 Squat | 1x1 | // \"one\"",
+                        "1.2 Squat[1-2] | 3x12 | // \"two\"",
+                        "2.1 Bench Press | 3x11 | // \"zero\"",
+                        "2.1 Squat | 1x1 | // \"zero\"",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nDeadlift / 1x1\n## Day 2\n// ...Deadlift\nSquat[1-2] / 3x12\n# Week 2\n## Day 1\n// ...Squat\nBench Press / 3x11\n",
+                    &[
+                        "1.1 Deadlift | 1x1",
+                        "1.2 Squat[1-2] | 3x12",
+                        "2.1 Bench Press | 3x11",
+                        "10:0 in week 2 \"Bench Press\" => Resolve(DescriptionWithoutReuse)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\n## Day 2\n// about\nSquat[1-2] / 3x12\n# Week 2\n## Day 1\n// ...Squat\nSquat / 3x11\n",
+                    &[
+                        "1.2 Squat[1-2] | 3x12 | // \"about\"",
+                        "2.1 Squat | 3x11",
+                        "9:0 in week 2 \"Squat\" => Resolve(TargetOtherThanSelf)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\n## Day 2\n// about\nSquat[1-2] / 3x12\n# Week 2\n// ...Squat\n## Day 1\nBench Press / 3x11\n",
+                    &[
+                        "1.2 Squat[1-2] | 3x12 | // \"about\"",
+                        "2.1 // Text(\"...Squat\")",
+                        "2.1 Bench Press | 3x11",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nDeadlift / 1x1\n## Day 2\n// about\nSquat / 1x1\n# Week 2\n## Day 1\n// ...Squat\nBench Press / 1x1\n# Week 3\n## Day 1\nDeadlift / 1x1\n## Day 2\nSquat[2-3] / 2x2\n",
+                    &[
+                        "1.1 Deadlift | 1x1",
+                        "1.2 Squat | 1x1 | // \"about\"",
+                        "2.1 Bench Press | 1x1",
+                        "3.1 Deadlift | 1x1",
+                        "3.2 Squat[2-3] | 2x2",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\n// one\nSquat[1-2] / 1x1\n## Day 2\n// two\nSquat[1-2] / 1x1\n# Week 2\n## Day 1\n// ...Squat[2]\nBench Press / 1x1\n// ...Squat[3]\nDeadlift / 1x1\n",
+                    &[
+                        "1.1 Squat[1-2] | 1x1 | // \"one\"",
+                        "1.2 Squat[1-2] | 1x1 | // \"two\"",
+                        "2.1 Squat[1-2] | 1x1 | // \"one\"",
+                        "2.1 Bench Press | 1x1 | // \"two\"",
+                        "2.1 Deadlift | 1x1 | // \"...Squat[3]\"",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nDeadlift / 1x1\n## Day 2\n// about\nSquat[1-2] / 1x1 / used: none\n# Week 2\n## Day 1\n// ...Squat\nBench Press / 1x1\n",
+                    &["1.1 Deadlift | 1x1", "2.1 Bench Press | 1x1 | // \"about\""],
+                ),
+                (
+                    "# Week 1\n## Day 1\nDeadlift / 1x1\n## Day 2\n// about\nSquat[1-2] / 1x1\n# Week 2\n## Day 1\n// other\nSquat / 1x1\n// ...Squat[2]\nBench Press / 1x1\n",
+                    &[
+                        "1.1 Deadlift | 1x1",
+                        "1.2 Squat[1-2] | 1x1 | // \"about\"",
+                        "2.1 Squat | 1x1 | // \"other\"",
+                        "2.1 Bench Press | 1x1 | // \"about\"",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nDeadlift / 1x1\n## Day 2\n// about\nSquat[1-2] / 1x1\n## Day 3\n// later\nSquat[1-2] / 1x1\n# Week 2\n## Day 1\n// ...Squat[2]\nBench Press / 1x1\n## Day 2\nSquat / 2x2\n",
+                    &[
+                        "1.1 Deadlift | 1x1",
+                        "1.2 Squat[1-2] | 1x1 | // \"about\"",
+                        "1.3 Squat[1-2] | 1x1 | // \"later\"",
+                        "2.1 Bench Press | 1x1 | // \"later\"",
+                        "2.2 Squat | 2x2 | // \"about\"",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nDeadlift / 1x1\n## Day 2\n// about\nSquat[1-2] / 1x1\n# Week 2\n// ...Squat\n## Day 1\n// ...Squat\nBench Press / 1x1\n",
+                    &[
+                        "1.1 Deadlift | 1x1",
+                        "1.2 Squat[1-2] | 1x1 | // \"about\"",
+                        "2.1 // Text(\"...Squat\")",
+                        "2.1 Bench Press | 1x1 | // \"about\"",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nDeadlift / 1x1\n## Day 2\n// about\nSquat[1-3] / 3x12\n# Week 2\n## Day 1\nDeadlift / 1x1\n# Week 3\n## Day 1\n// ...Squat\nBench Press / 3x11\n",
+                    &[
+                        "1.1 Deadlift | 1x1",
+                        "1.2 Squat[1-3] | 3x12 | // \"about\"",
+                        "2.1 Deadlift | 1x1",
+                        "3.1 Bench Press | 3x11 | // \"about\"",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nDeadlift / 1x1\n## Day 2\n// about\nSquat[1-3] / 3x12\n# Week 2\n## Day 1\nDeadlift / 1x1\n# Week 3\n## Day 1\n// ...Squat[2]\nBench Press / 3x11\n",
+                    &[
+                        "1.1 Deadlift | 1x1",
+                        "1.2 Squat[1-3] | 3x12 | // \"about\"",
+                        "2.1 Deadlift | 1x1",
+                        "3.1 Bench Press | 3x11 | // \"...Squat[2]\"",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nDeadlift / 1x1\n## Day 2\n// about\nSquat[1-3] / 3x12\n# Week 2\n## Day 1\nDeadlift / 1x1\n# Week 3\n## Day 1\n// ...Squat[1:2]\nBench Press / 3x11\n",
+                    &[
+                        "1.1 Deadlift | 1x1",
+                        "1.2 Squat[1-3] | 3x12 | // \"about\"",
+                        "2.1 Deadlift | 1x1",
+                        "3.1 Bench Press | 3x11 | // \"...Squat[1:2]\"",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nDeadlift / 1x1\n## Day 2\n// about\nSquat[1-3] / 3x12\n# Week 2\n## Day 1\nDeadlift / 1x1\n# Week 3\n## Day 1\n// ...Squat[2:1]\nBench Press / 3x11\n",
+                    &[
+                        "1.1 Deadlift | 1x1",
+                        "1.2 Squat[1-3] | 3x12 | // \"about\"",
+                        "2.1 Deadlift | 1x1",
+                        "3.1 Bench Press | 3x11 | // \"about\"",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\n## Day 2\n// about\ntop: Squat[1-3] / 3x12\n# Week 2\n## Day 1\n# Week 3\n## Day 1\n// ...top: Squat\nBench Press / 3x11\n",
+                    &[
+                        "1.2 top: Squat[1-3] | 3x12 | // \"about\"",
+                        "3.1 Bench Press | 3x11 | // \"about\"",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\n## Day 2\n// about\ntop: Squat[1-3] / 3x12\n# Week 2\n## Day 1\n# Week 3\n## Day 1\n// ...Squat\nBench Press / 3x11\n",
+                    &[
+                        "1.2 top: Squat[1-3] | 3x12 | // \"about\"",
+                        "3.1 Bench Press | 3x11 | // \"...Squat\"",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\n## Day 2\n// about\nSquat, dumbbell[1-3] / 3x12\n# Week 2\n## Day 1\n# Week 3\n## Day 1\n// ...Squat\nBench Press / 3x11\n",
+                    &[
+                        "1.2 Squat, dumbbell[1-3] | 3x12 | // \"about\"",
+                        "3.1 Bench Press | 3x11 | // \"...Squat\"",
+                    ],
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn inheritance_goes_by_the_number_of_the_day() {
+        check(
+            resolved,
+            &[
+                (
+                    "# Week 1\n## Day 1\n// one\nSquat / 1x1\n## Day 2\n// two\nSquat / 1x1\n# Week 2\n## Day 1\nDeadlift / 1x1\n## Day 2\nSquat / 1x1\n",
+                    &[
+                        "1.1 Squat | 1x1 | // \"one\"",
+                        "1.2 Squat | 1x1 | // \"two\"",
+                        "2.1 Deadlift | 1x1",
+                        "2.2 Squat | 1x1 | // \"two\"",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nDeadlift / 1x1\n## Day 2\n// about\nSquat[1-2] / 1x1\n# Week 2\n## Day 1\nDeadlift / 1x1\n# Week 3\n## Day 1\nDeadlift / 1x1\n## Day 2\nSquat / 2x2\n",
+                    &[
+                        "1.1 Deadlift | 1x1",
+                        "1.2 Squat[1-2] | 1x1 | // \"about\"",
+                        "2.1 Deadlift | 1x1",
+                        "3.1 Deadlift | 1x1",
+                        "3.2 Squat | 2x2",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\n// one\nSquat / 1x1\n## Day 2\n// two\nSquat / 1x1\n# Week 2\n## Day 1\nSquat / 1x1\n## Day 2\n// ...Squat[1]\nBench Press / 1x1\n// ...Squat[1:2]\nDeadlift / 1x1\n",
+                    &[
+                        "1.1 Squat | 1x1 | // \"one\"",
+                        "1.2 Squat | 1x1 | // \"two\"",
+                        "2.1 Squat | 1x1 | // \"one\"",
+                        "2.2 Bench Press | 1x1 | // \"one\"",
+                        "2.2 Deadlift | 1x1 | // \"two\"",
+                    ],
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_reuse_finds_a_copy_in_a_week_past_the_last() {
+        check(
+            resolved,
+            &[
+                (
+                    "# Week 1\n## Day 1\n// about\nSquat[1-3] / 1x1\nBench Press / 1x1\n## Day 2\n// ...Squat[3:1]\nDeadlift / 1x1\n// ...Squat[4:1]\nPull Up / 1x1\n// ...Squat[2:1]\nOverhead Press / 1x1\n",
+                    &[
+                        "1.1 Squat[1-3] | 1x1 | // \"about\"",
+                        "1.1 Bench Press | 1x1",
+                        "1.2 Deadlift | 1x1 | // \"about\"",
+                        "1.2 Pull Up | 1x1 | // \"...Squat[4:1]\"",
+                        "1.2 Overhead Press | 1x1 | // \"about\"",
+                        "10:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "12:0 \"Overhead Press\" => Resolve(KnownExercise)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\n// ...Squat[2:1]\nSquat[1-2] / 1x1\n",
+                    &[
+                        "1.1 Squat[1-2] | 1x1",
+                        "4:0 in week 1 \"Squat[1-2]\" => Resolve(DescriptionWithoutReuse)",
+                    ],
+                ),
+                (
+                    "# One\n## A\n// about\nSquat[1-3] / 1x1\n// later\nLunge[2-3] / 1x1\n## B\n// second\nSquat[2-4] / 1x1\n// ...Squat[3:2]\nRow / 1x1\n// ...Squat[3:3]\nCurl / 1x1\n// ...Lunge[1:1]\nDip / 1x1\n// ...Squat[4:1]\nPlank / 1x1\n",
+                    &[
+                        "1.1 Squat[1-3] | 1x1 | // \"about\"",
+                        "1.1 Lunge[2-3] | 1x1 | // \"later\"",
+                        "1.2 Squat[2-4] | 1x1 | // \"second\"",
+                        "1.2 Row | 1x1 | // \"second\"",
+                        "1.2 Curl | 1x1 | // \"...Squat[3:3]\"",
+                        "1.2 Dip | 1x1 | // \"later\"",
+                        "1.2 Plank | 1x1 | // \"second\"",
+                        "11:0 \"Row\" => Resolve(KnownExercise)",
+                        "13:0 \"Curl\" => Resolve(KnownExercise)",
+                        "15:0 \"Dip\" => Resolve(KnownExercise)",
+                    ],
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_copy_in_an_earlier_week_is_excluded_from_inheritance() {
+        check(
+            resolved,
+            &[
+                (
+                    "# Week 1\n## Day 1\n# Week 2\n## Day 1\nBench Press / 1x1\n# Week 3\n## Day 1\n// about\nBench Press[1-3] / 1x4\n",
+                    &[
+                        "1.1 Bench Press[1-3] | 1x4 | // \"about\"",
+                        "2.1 Bench Press | 1x1",
+                        "3.1 Bench Press[1-3] | 1x4 | // \"about\"",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\n# Week 2\n## Day 1\nBench Press / 1x1\n# Week 3\n## Day 1\n// ...Deadlift\nBench Press[1-3] / 1x4\n",
+                    &[
+                        "1.1 Bench Press[1-3] | 1x4 | // \"...Deadlift\"",
+                        "2.1 Bench Press | 1x1",
+                        "3.1 Bench Press[1-3] | 1x4 | // \"...Deadlift\"",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\n// ...Deadlift\nBench Press / 1x1\n# Week 2\n## Day 1\nBench Press / 1x1\n",
+                    &[
+                        "1.1 Bench Press | 1x1 | // \"...Deadlift\"",
+                        "2.1 Bench Press | 1x1 | // \"...Deadlift\"",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\n// one\nBench Press / 1x1\n# Week 2\n## Day 1\n# Week 3\n## Day 1\nBench Press / 1x1\n# Week 4\n## Day 1\n// four\nBench Press[2-4] / 1x4\n",
+                    &[
+                        "1.1 Bench Press | 1x1 | // \"one\"",
+                        "2.1 Bench Press[2-4] | 1x4 | // \"four\"",
+                        "3.1 Bench Press | 1x1 | // \"one\"",
+                        "4.1 Bench Press[2-4] | 1x4 | // \"four\"",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\n// one\nBench Press / 1x1\n# Week 2\n## Day 1\n# Week 3\n## Day 1\nBench Press[2-3] / 1x4\n",
+                    &[
+                        "1.1 Bench Press | 1x1 | // \"one\"",
+                        "2.1 Bench Press[2-3] | 1x4 | // \"one\"",
+                        "3.1 Bench Press[2-3] | 1x4 | // \"one\"",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\n# Week 2\n## Day 1\n// two\nBench Press / 1x1\n# Week 3\n## Day 1\nBench Press[1-3] / 1x4\n# Week 4\n## Day 1\nBench Press / 2x2\n",
+                    &[
+                        "1.1 Bench Press[1-3] | 1x4 | // \"two\"",
+                        "2.1 Bench Press | 1x1 | // \"two\"",
+                        "3.1 Bench Press[1-3] | 1x4 | // \"two\"",
+                        "4.1 Bench Press | 2x2 | // \"two\"",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\n# Week 2\n## Day 1\n# Week 3\n## Day 1\n// three\nBench Press[1-4] / 1x4\n# Week 4\n## Day 1\n# Week 5\n## Day 1\nBench Press / 2x2\n",
+                    &[
+                        "1.1 Bench Press[1-4] | 1x4 | // \"three\"",
+                        "2.1 Bench Press[1-4] | 1x4 | // \"three\"",
+                        "3.1 Bench Press[1-4] | 1x4 | // \"three\"",
+                        "4.1 Bench Press[1-4] | 1x4 | // \"three\"",
+                        "5.1 Bench Press | 2x2 | // \"three\"",
+                    ],
+                ),
+            ],
+        );
     }
 }

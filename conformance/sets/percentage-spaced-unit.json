@@ -1,0 +1,6 @@
+{
+  "rules": ["sets.number-and-unit-one-token"],
+  "diagnostics": [
+    { "line": 3, "column": 15, "expected": "sets.count-or-unit" }
+  ]
+}

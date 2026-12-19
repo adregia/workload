@@ -12,17 +12,9 @@
           {
             "day": 1,
             "exercises": [
+              { "exercise": { "label": null, "names": ["jefferson curl"] } },
               {
-                "exercise": {
-                  "label": null,
-                  "names": ["jefferson curl"]
-                }
-              },
-              {
-                "exercise": {
-                  "label": null,
-                  "names": ["tibialis raise"]
-                },
+                "exercise": { "label": null, "names": ["tibialis raise"] },
                 "setVariations": [
                   {
                     "sets": [
@@ -44,30 +36,24 @@
             "day": 1,
             "exercises": [
               {
-                "exercise": {
-                  "label": null,
-                  "names": ["tibialis raise"]
-                },
+                "exercise": { "label": null, "names": ["jefferson curl"] },
+                "setVariations": [
+                  {
+                    "sets": [
+                      { "set": 1, "reps": { "min": 6 } },
+                      { "set": 2, "reps": { "min": 6 } }
+                    ]
+                  }
+                ]
+              },
+              {
+                "exercise": { "label": null, "names": ["tibialis raise"] },
                 "setVariations": [
                   {
                     "sets": [
                       { "set": 1, "reps": { "min": 10 } },
                       { "set": 2, "reps": { "min": 10 } },
                       { "set": 3, "reps": { "min": 10 } }
-                    ]
-                  }
-                ]
-              },
-              {
-                "exercise": {
-                  "label": null,
-                  "names": ["jefferson curl"]
-                },
-                "setVariations": [
-                  {
-                    "sets": [
-                      { "set": 1, "reps": { "min": 6 } },
-                      { "set": 2, "reps": { "min": 6 } }
                     ]
                   }
                 ]

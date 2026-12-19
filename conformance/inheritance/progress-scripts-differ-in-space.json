@@ -1,0 +1,13 @@
+{
+  "rules": ["inheritance.progress"],
+  "diagnostics": [],
+  "exercises": [{ "name": "Squat", "equipment": "barbell" }],
+  "resolution": [
+    {
+      "line": 5,
+      "column": 14,
+      "expected": "resolve.one-progression-per-exercise",
+      "week": 1
+    }
+  ]
+}

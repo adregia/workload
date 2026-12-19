@@ -1,0 +1,16 @@
+{
+  "rules": ["descriptions.reuse-counts-appearances"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Deadlift", "equipment": "barbell" },
+    { "name": "Squat", "equipment": "barbell" }
+  ],
+  "resolution": [
+    {
+      "line": 9,
+      "column": 0,
+      "expected": "resolve.target-other-than-self",
+      "week": 1
+    }
+  ]
+}

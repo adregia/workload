@@ -1,0 +1,6 @@
+{
+  "rules": ["reuse.underscore"],
+  "diagnostics": [
+    { "line": 5, "column": 25, "expected": "reuse.day-after-week" }
+  ]
+}

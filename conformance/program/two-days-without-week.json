@@ -1,0 +1,10 @@
+{
+  "rules": ["program.day-needs-week"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Bench Press", "equipment": "barbell" },
+    { "name": "Squat", "equipment": "barbell" }
+  ],
+  "resolution": [],
+  "resolved": { "weeks": [], "progressions": [] }
+}

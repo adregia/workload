@@ -1,0 +1,18 @@
+{
+  "rules": ["descriptions.reuse-of-copy-without-day"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Deadlift", "equipment": "barbell" },
+    { "name": "Overhead Press", "equipment": "barbell" },
+    { "name": "Pull Up", "equipment": "bodyweight" },
+    { "name": "Squat", "equipment": "barbell" }
+  ],
+  "resolution": [
+    {
+      "line": 3,
+      "column": 16,
+      "expected": "resolve.target-with-script",
+      "week": 1
+    }
+  ]
+}

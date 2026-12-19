@@ -13,65 +13,83 @@
 //!   nesting rule. (Our own choice.)
 //! - Sections are classified in this order (after skipping leading whitespace
 //!   and line continuations):
-//!   - An empty section (such as `Row / / 3x8` or a trailing `/`) produces an
-//!     error at its end.
-//!     **(pending)** Whether upstream accepts an empty section. Until then,
-//!     it's rejected as an error.
+//!   - **(observed)** An empty section (such as `Row / / 3x8` or a trailing
+//!     `/`) is accepted and has no content.
 //!   - A section starting with `...` is parsed as a reuse.
 //!   - A section starting with a key and `:` is parsed as a property.
-//!   - A section containing a count, `x`, and reps anywhere outside
-//!     parentheses, braces, and script blocks is parsed as a set list.
-//!   - Anything else is parsed as section-wide values. Consequently, a
-//!     malformed set list lacking a valid count, lowercase `x`, and reps (such
-//!     as `3x` or `3X8`) receives section-wide value diagnostics.
+//!   - A section containing a number and then a lowercase `x` anywhere
+//!     outside parentheses, braces, and script blocks is parsed as a set
+//!     list, so `3x` receives set list diagnostics. A `+` may come between
+//!     the number and the `x`.
+//!   - Anything else is parsed as section-wide values. Consequently, a set
+//!     list written with an uppercase `X` (such as `3X8`) receives
+//!     section-wide value diagnostics.
 //!
-//!   Whitespace and `\` may appear between the count, `x`, and reps (matching
-//!   the set list parser), so a misplaced `\` there is reported as a
-//!   continuation error.
+//!   Whitespace and `\` may appear between the number, the `+`, and the `x`
+//!   (matching the set list parser), so a misplaced `\` there is reported as
+//!   a continuation error.
 //!
 //!   (Our own choice, following the Parser Design Notes.)
+//! - **(observed)** Before a section is parsed by its class, a section that
+//!   starts with a word and has no `:` after it is reported by the rule in the
+//!   `property` module, regardless of its class.
 //! - Only whitespace and line continuations may follow a section's parsed
 //!   content; anything else produces an error where it begins. (Our own
 //!   choice.)
-//! - Any `\` outside script blocks must serve as a line continuation. Each
-//!   segment is validated in this order, reporting the first failing check:
-//!   - **(observed)** A `\` in the header is rejected as an error at the `\`,
-//!     regardless of what follows it.
-//!     **(pending)** Whether that applies to a `\` at the end of the input.
-//!     Until then, it's rejected as an error here too.
+//! - Any `\` outside script blocks and set labels must serve as a line
+//!   continuation. Each segment is validated in this order, reporting the
+//!   first failing check:
+//!   - **(observed)** In the header, a `\` directly after text belongs to
+//!     that text, so `Row\` names an exercise. Such a `\` never joins lines:
+//!     when it ends its physical line, the logical line ends there, and the
+//!     next physical line is parsed on its own. A `\` at the start of the
+//!     header or after whitespace in it is rejected as an error at the `\`,
+//!     regardless of what follows it (including the end of the input) and of
+//!     any earlier `\` that is text.
 //!   - **(observed)** A `\` immediately after a `/` (with only whitespace
-//!     preceding it in its section) is rejected as an error.
-//!     **(pending)** Where upstream reports it. Until then, we'll report it at
-//!     the `\`.
-//!   - **(observed)** A `\` followed by non-whitespace on the same physical
-//!     line (including a `/`) is rejected as an error.
-//!     **(pending)** Where upstream reports it. Until then, it's reported at
-//!     the `\`.
-//!   - A `\` inside parentheses or braces is rejected as an error at the `\`,
-//!     since a `/` inside brackets can't start a new section. (Our own
-//!     choice.)
-//!     **(pending)** What upstream does.
+//!     preceding it in its section) is rejected as an error at the `\`.
+//!   - **(observed)** A `\` that doesn't end its physical line is rejected as
+//!     an error. Inside the parentheses or braces of a property, it's
+//!     reported at the `\`, or where the text before the `\` ends when the
+//!     `\` ends the input. Elsewhere it's reported at a second `\` that
+//!     follows it, at the `\` when text touches it on both sides (as in
+//!     `@\8`), and at the text after it when the break of its line is the
+//!     last of the input and that text doesn't start with `#`. In every other
+//!     case it's reported immediately after the `\`.
+//!   - **(observed)** A `\` that ends its line inside the parentheses or
+//!     braces of a property is rejected as an error: at the `\` when a `)`
+//!     follows in the section, and where the text before the `\` ends
+//!     otherwise. Inside a set label, the set list parser decides (see the
+//!     `sets` module).
 //!   - **(observed)** After a continuation, the next non-whitespace text must
-//!     be `/` or the end of the line; anything else is an error. A heading
-//!     joined this way is reported at its `#`.
-//!     **(pending)** Where upstream reports other text. Until then, it's
-//!     reported where the text begins.
+//!     be `/` or the end of the line. Anything else is an error at the first
+//!     column of its line, unless the section before the `\` has an error of
+//!     its own, which is reported instead. A heading joined this way is
+//!     reported the same way.
 //! - Each segment reports at most one error (its first), and parsing resumes
 //!   at the next `/`. When a continuation error and a parse error occur at the
 //!   same position, the continuation error takes precedence. (Our own choice.)
 //! - A segment containing an unclosed script block isn't parsed, because the
 //!   block consumes the remainder of it. Its header is `None` or its section
-//!   is [`SectionKind::Invalid`], without emitting a duplicate error; the line
-//!   layer reports the unclosed block once. (Our own choice.)
+//!   is [`SectionKind::Invalid`], and the line layer reports the unclosed
+//!   block once. (Our own choice.) **(observed)** Three errors before the
+//!   block are still reported: text between a property's function call and
+//!   the `{~`, at that text; a misplaced `\` in a header; and the error that
+//!   a header has before a block in its own segment. Of the last two, the
+//!   earlier one in the line is reported. A header takes no script,
+//!   regardless of its label and name, so a block there is always reported
+//!   at its `{`.
 //! - Segment text is preserved verbatim: joining the header and sections with
 //!   `/` reconstructs the original line. (Our own choice.)
 
 use std::ops::Range;
 
 use crate::header::{self, Header};
-use crate::property::{self, Property};
+use crate::property::{self, BeforeScript, Property};
 use crate::reuse::{self, Reuse};
-use crate::scan::{Cursor, Nested, Nesting, SyntaxError, is_whitespace_or_continuation};
+use crate::scan::{
+    Cursor, Nested, Nesting, SyntaxError, Trimmed, is_space, is_space_or_continuation,
+};
 use crate::sets::{self, Overrides, SetList};
 use std::fmt;
 
@@ -89,8 +107,6 @@ pub enum ExerciseExpected {
     ContinuationOutsideBrackets,
     /// A leading `/` on the line following a `\` line continuation.
     SectionAfterContinuation,
-    /// Content inside a section following a `/`.
-    Section,
     /// The end of a section after its parsed content.
     SectionEnd,
 }
@@ -102,7 +118,6 @@ impl fmt::Display for ExerciseExpected {
             Self::LineBreakAfterContinuation => "a line break after the `\\` continuation",
             Self::ContinuationOutsideBrackets => "`)` or `}` before the `\\` continuation",
             Self::SectionAfterContinuation => "`/` at the start of the continued line",
-            Self::Section => "a section",
             Self::SectionEnd => "`/` or the end of the line",
         })
     }
@@ -166,25 +181,51 @@ pub enum SectionKind {
     Reuse(Reuse),
     /// A `key: value` property.
     Property(Property),
+    /// A section holding only whitespace, which is accepted and skipped.
+    Empty,
     /// A section that failed to parse or contains an unclosed script block.
     Invalid,
 }
 
-pub(crate) fn parse(
-    text: &str,
-    ends_in_unclosed_script_block: bool,
-) -> (ExerciseLine, Vec<SyntaxError>) {
+/// What ends an exercise line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LineEnd {
+    /// A line break that more text follows.
+    Break,
+    /// A line break that ends the text.
+    LastBreak,
+    /// The end of the text, with no line break.
+    Text,
+    /// A script block left unclosed, which runs to the end of the text. It
+    /// records where the block's `{` is in the line.
+    UnclosedBlock(usize),
+}
+
+pub(crate) fn parse(text: &str, line_end: LineEnd) -> (ExerciseLine, Vec<SyntaxError>) {
     let mut errors = Vec::new();
     let segments = split(text);
-    let parsed = segments.len() - usize::from(ends_in_unclosed_script_block);
+    let unclosed = match line_end {
+        LineEnd::UnclosedBlock(open) => Some(open),
+        _ => None,
+    };
+    let parsed = segments.len() - usize::from(unclosed.is_some());
     let mut segments = segments.into_iter();
     let header_segment = segments.next().unwrap_or_default();
-    let header = if parsed == 0 {
+    let header = if let Some(open) = unclosed.filter(|_| parsed == 0) {
+        // The unclosed block is in the header's segment, so the header isn't
+        // parsed. The block's `{` can't be in a header, and the first error
+        // that the header has before it is still reported.
+        let kind = SegmentKind::Header;
+        let continuation = misplaced_continuation(text, &header_segment, kind, line_end);
+        let error = header::parse(text, open + 1).err();
+        let before = continuation.into_iter().chain(error);
+        let before = before.filter(|error| error.start < open);
+        errors.extend(before.min_by_key(|error| error.start));
         None
     } else {
         value_or_log_earlier_error(
             &mut errors,
-            misplaced_continuation(text, &header_segment, SegmentKind::Header),
+            misplaced_continuation(text, &header_segment, SegmentKind::Header, line_end),
             header::parse(text, header_segment.span.end),
         )
     };
@@ -192,8 +233,21 @@ pub(crate) fn parse(
         .enumerate()
         .map(|(index, segment)| {
             let kind = if index + 1 < parsed {
-                let continuation = misplaced_continuation(text, &segment, SegmentKind::Section);
-                let section = section(text, segment.span.clone());
+                let class = SectionClass::of(text, segment.span.clone());
+                let kind = SegmentKind::Section(class);
+                let continuation = misplaced_continuation(text, &segment, kind, line_end);
+                let section = section(text, segment.span.clone(), class);
+                // An error at a property's key is about what its value is,
+                // and a misplaced `\` comes before it.
+                let key = segment.span.end - text[segment.span.clone()].after_spaces().len();
+                let section = match (&continuation, section) {
+                    (Some(_), Err(error))
+                        if class == SectionClass::Property && error.start == key =>
+                    {
+                        Ok(SectionKind::Invalid)
+                    }
+                    (_, section) => section,
+                };
                 value_or_log_earlier_error(&mut errors, continuation, section)
             } else {
                 None
@@ -210,6 +264,24 @@ pub(crate) fn parse(
         sections,
     };
     (line, errors)
+}
+
+/// What precedes the unclosed `{~` at `open` in its segment: a property's
+/// function call (for any key except `warmup` and `superset`), a call
+/// followed by text, or anything else.
+pub(crate) fn before_script(text: &str, open: usize) -> BeforeScript {
+    let mut segments = split(text);
+    let segment = segments.pop().unwrap_or_default();
+    if segments.is_empty() {
+        // A header takes no script, regardless of its label and name.
+        return BeforeScript::NoCall;
+    }
+    let mut c = Cursor::new(text, segment.span.start, open);
+    c.skip_whitespace_and_continuations();
+    match property::key(&mut c) {
+        Some(key) => property::before_script(key, &mut c),
+        None => BeforeScript::NoCall,
+    }
 }
 
 fn value_or_log_earlier_error<T>(
@@ -230,32 +302,105 @@ fn value_or_log_earlier_error<T>(
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SegmentKind {
     Header,
-    Section,
+    Section(SectionClass),
 }
 
-fn misplaced_continuation(text: &str, segment: &Segment, kind: SegmentKind) -> Option<SyntaxError> {
-    let Backslash {
-        at,
-        inside_brackets,
-    } = segment.first_backslash_outside_script_blocks?;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SectionClass {
+    Empty,
+    Reuse,
+    Property,
+    Sets,
+    Overrides,
+}
+
+impl SectionClass {
+    fn of(text: &str, span: Range<usize>) -> Self {
+        let mut c = Cursor::new(text, span.start, span.end);
+        c.skip_whitespace_and_continuations();
+        if c.rest().is_empty() {
+            Self::Empty
+        } else if c.rest().starts_with("...") {
+            Self::Reuse
+        } else if property::key(&mut c).is_some() {
+            Self::Property
+        } else if has_count_and_reps(&text[span]) {
+            Self::Sets
+        } else {
+            Self::Overrides
+        }
+    }
+
+    fn parentheses_hold_labels(self) -> bool {
+        matches!(self, Self::Sets | Self::Overrides)
+    }
+}
+
+fn misplaced_continuation(
+    text: &str,
+    segment: &Segment,
+    kind: SegmentKind,
+    line_end: LineEnd,
+) -> Option<SyntaxError> {
+    let class = match kind {
+        SegmentKind::Section(class) => Some(class),
+        SegmentKind::Header => None,
+    };
+    let labels = class.is_some_and(SectionClass::parentheses_hold_labels);
+    let (at, inside_brackets) = if labels {
+        (segment.first_backslash_outside_brackets?, false)
+    } else if kind == SegmentKind::Header {
+        // A `\` directly after text in a header is text, and never joins lines.
+        (segment.first_detached_backslash?, false)
+    } else {
+        let at = segment.first_backslash?;
+        (at, segment.first_backslash_outside_brackets != Some(at))
+    };
     let after = &text[at + 1..segment.span.end];
-    let rest = after.trim_start();
+    let rest = after.after_spaces();
     let ends_line = after[..after.len() - rest.len()].contains('\n');
+    let ends_text = rest.is_empty() && segment.span.end == text.len();
     let no_section_before =
-        kind == SegmentKind::Header || text[segment.span.start..at].trim().is_empty();
+        kind == SegmentKind::Header || text[segment.span.start..at].between_spaces().is_empty();
+    let attached = !text[segment.span.start..at].ends_with(is_space) && at > segment.span.start;
     let (start, expected) = if no_section_before {
         (at, ExerciseExpected::SectionBeforeContinuation)
-    } else if !ends_line && !(rest.is_empty() && segment.span.end == text.len()) {
-        (at, ExerciseExpected::LineBreakAfterContinuation)
+    } else if !ends_line && !(ends_text && line_end != LineEnd::Text) {
+        let text_after = segment.span.end - rest.len();
+        let start = if inside_brackets && ends_text {
+            text[..at].before_spaces().len()
+        } else if inside_brackets {
+            at
+        } else if rest.starts_with('\\') {
+            text_after
+        } else if attached && rest.len() == after.len() && !rest.is_empty() {
+            at
+        } else if rest.is_empty() || rest.starts_with('#') || line_end != LineEnd::LastBreak {
+            at + 1
+        } else {
+            text_after
+        };
+        (start, ExerciseExpected::LineBreakAfterContinuation)
     } else if inside_brackets {
-        (at, ExerciseExpected::ContinuationOutsideBrackets)
+        let unclosed = !rest.contains(')');
+        let start = if unclosed {
+            text[..at].before_spaces().len()
+        } else {
+            at
+        };
+        (start, ExerciseExpected::ContinuationOutsideBrackets)
     } else if rest.is_empty() {
         return None;
     } else {
-        (
-            segment.span.end - rest.len(),
-            ExerciseExpected::SectionAfterContinuation,
-        )
+        let text_after = segment.span.end - rest.len();
+        let line_start = text[..text_after]
+            .rfind('\n')
+            .map_or(text_after, |at| at + 1);
+        let before = segment.span.start..at;
+        let before = class.and_then(|class| section(text, before, class).err());
+        return Some(before.unwrap_or_else(|| {
+            SyntaxError::at(text, line_start, ExerciseExpected::SectionAfterContinuation)
+        }));
     };
     Some(SyntaxError::at(text, start, expected))
 }
@@ -263,13 +408,10 @@ fn misplaced_continuation(text: &str, segment: &Segment, kind: SegmentKind) -> O
 #[derive(Default)]
 struct Segment {
     span: Range<usize>,
-    first_backslash_outside_script_blocks: Option<Backslash>,
-}
-
-#[derive(Clone, Copy)]
-struct Backslash {
-    at: usize,
-    inside_brackets: bool,
+    first_backslash: Option<usize>,
+    first_backslash_outside_brackets: Option<usize>,
+    /// The first `\` that starts the segment or comes after a space or tab.
+    first_detached_backslash: Option<usize>,
 }
 
 fn split(text: &str) -> Vec<Segment> {
@@ -282,18 +424,21 @@ fn split(text: &str) -> Vec<Segment> {
             depth_before,
         } = nested;
         match byte {
-            b'\\' if segment.first_backslash_outside_script_blocks.is_none() => {
-                segment.first_backslash_outside_script_blocks = Some(Backslash {
-                    at,
-                    inside_brackets: depth_before > 0,
-                });
+            b'\\' => {
+                segment.first_backslash.get_or_insert(at);
+                if at == segment.span.start || text[..at].ends_with(is_space) {
+                    segment.first_detached_backslash.get_or_insert(at);
+                }
+                if depth_before == 0 {
+                    segment.first_backslash_outside_brackets.get_or_insert(at);
+                }
             }
             b'/' if depth_before == 0 => {
                 segment.span.end = at;
                 segments.push(segment);
                 segment = Segment {
                     span: at + 1..at + 1,
-                    first_backslash_outside_script_blocks: None,
+                    ..Segment::default()
                 };
             }
             _ => {}
@@ -304,20 +449,26 @@ fn split(text: &str) -> Vec<Segment> {
     segments
 }
 
-fn section(text: &str, span: Range<usize>) -> Result<SectionKind, SyntaxError> {
+fn section(
+    text: &str,
+    span: Range<usize>,
+    class: SectionClass,
+) -> Result<SectionKind, SyntaxError> {
     let mut c = Cursor::new(text, span.start, span.end);
     c.skip_whitespace_and_continuations();
-    let rest = c.rest();
-    let kind = if rest.is_empty() {
-        return Err(c.error(ExerciseExpected::Section));
-    } else if rest.starts_with("...") {
-        SectionKind::Reuse(reuse::parse(&mut c)?)
-    } else if let Some(key) = property::key(&mut c) {
-        SectionKind::Property(property::parse(key, &mut c)?)
-    } else if has_count_and_reps(&text[span]) {
-        SectionKind::Sets(sets::parse(&mut c)?)
-    } else {
-        SectionKind::Overrides(sets::overrides(&mut c)?)
+    if let Some(error) = property::key_without_colon(&c) {
+        return Err(error);
+    }
+    let kind = match class {
+        SectionClass::Empty => SectionKind::Empty,
+        SectionClass::Reuse => SectionKind::Reuse(reuse::parse(&mut c, true)?),
+        SectionClass::Property => {
+            let key_start = c.pos();
+            let key = property::key(&mut c).expect("a property section starts with a key");
+            SectionKind::Property(property::parse(key, key_start, &mut c)?)
+        }
+        SectionClass::Sets => SectionKind::Sets(sets::parse(&mut c)?),
+        SectionClass::Overrides => SectionKind::Overrides(sets::overrides(&mut c)?),
     };
     c.skip_whitespace_and_continuations();
     if !c.rest().is_empty() {
@@ -328,437 +479,469 @@ fn section(text: &str, span: Range<usize>) -> Result<SectionKind, SyntaxError> {
 
 fn has_count_and_reps(section: &str) -> bool {
     Nesting::new(section, 0, section.len()).any(|nested| {
-        nested.byte == b'x' && nested.depth_before == 0 && is_between_digits(section, nested.at)
+        nested.byte == b'x' && nested.depth_before == 0 && follows_a_number(section, nested.at)
     })
 }
 
-fn is_between_digits(section: &str, at: usize) -> bool {
-    let digit = |c: char| c.is_ascii_digit();
-    let before = section[..at].trim_end_matches(is_whitespace_or_continuation);
-    let after = section[at + 1..].trim_start_matches(is_whitespace_or_continuation);
-    before.ends_with(digit) && after.starts_with(digit)
+fn follows_a_number(section: &str, at: usize) -> bool {
+    let before = section[..at].trim_end_matches(is_space_or_continuation);
+    let before = before.strip_suffix('+').unwrap_or(before);
+    let before = before.trim_end_matches(is_space_or_continuation);
+    before.ends_with(|c: char| c.is_ascii_digit())
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
-    use crate::{
-        Diagnostic, Expected, HeaderExpected, LineExpected, NumberExpected, SetsExpected, parse,
-    };
-
-    pub(crate) fn exercise(source: &str) -> ExerciseLine {
-        let parse = parse(source);
-        assert_eq!(parse.errors, [], "{source:?}");
-        parse.tree.lines()[0].exercise().unwrap().clone()
-    }
-
-    pub(crate) fn error(source: &str) -> (usize, usize, String, Expected) {
-        let parse = parse(source);
-        assert_eq!(parse.errors.len(), 1, "{source:?} gave {:?}", parse.errors);
-        let Diagnostic {
-            line,
-            column,
-            found,
-            expected,
-            ..
-        } = &parse.errors[0];
-        (*line, *column, found.clone(), *expected)
-    }
-
-    fn texts<'a>(source: &'a str, line: &ExerciseLine) -> Vec<&'a str> {
-        line.sections()
-            .iter()
-            .map(|section| &source[section.span()])
-            .collect()
-    }
+    use crate::diagnostic::Expected;
+    use crate::line::LineExpected;
+    use crate::parse;
+    use crate::testing::{assert_each_error_points_at_its_found_text, check, parsed};
 
     #[test]
-    fn slash_splits_only_outside_parentheses_braces_and_script_blocks() {
-        let source = "Sled Push / 2x9 (in/out) / update: custom() {~ a / b ~} / superset: { c/d }";
-        let line = exercise(source);
-        assert_eq!(&source[line.header_span()], "Sled Push ");
-        assert_eq!(
-            texts(source, &line),
-            [
-                " 2x9 (in/out) ",
-                " update: custom() {~ a / b ~} ",
-                " superset: { c/d }"
-            ]
+    fn a_slash_splits_only_outside_parentheses_braces_and_script_blocks() {
+        check(
+            parsed,
+            &[
+                (
+                    "Sled Push / 2x9 / tag: (in/out) / update: custom() {~ a / b ~} / superset: { c/d }",
+                    &[
+                        "Sled Push / sets 2x9 / invalid / property update: custom() {~ a / b ~} / invalid",
+                        "1:23 \"(\" => Property(Value)",
+                        "1:75 \"{\" => Property(SupersetName)",
+                    ],
+                ),
+                (
+                    "Sled Push / tag: (a } / 40s / tag: { ( } / 60s",
+                    &[
+                        "Sled Push / invalid / wide 40s / invalid",
+                        "1:17 \"(\" => Property(Value)",
+                        "1:35 \"{\" => Property(Value)",
+                    ],
+                ),
+                (
+                    "Sled Push / tag: ) / 2x9 / tag: } / 40s",
+                    &[
+                        "Sled Push / invalid / sets 2x9 / invalid / wide 40s",
+                        "1:17 \")\" => Property(Value)",
+                        "1:32 \"}\" => Property(Value)",
+                    ],
+                ),
+            ],
         );
     }
 
     #[test]
-    fn unmatched_closing_brackets_do_not_stop_splitting() {
-        let source = "Sled Push ) / 2x9 } / 40s";
-        let parse = parse(source);
-        let line = parse.tree.lines()[0].exercise().unwrap();
-        assert_eq!(texts(source, line), [" 2x9 } ", " 40s"]);
-    }
-
-    #[test]
-    fn an_empty_section_is_an_error_at_its_end() {
-        let section = Expected::Exercise(ExerciseExpected::Section);
-        assert_eq!(error("Drag / / 3x8"), (1, 7, "/".to_owned(), section));
-        assert_eq!(error("Drag / 3x8 /  "), (1, 14, String::new(), section));
+    fn an_empty_section_has_no_content() {
+        check(
+            parsed,
+            &[
+                ("Drag / / 3x8", &["Drag / empty / sets 3x8"]),
+                ("Drag / 3x8 /  ", &["Drag / sets 3x8 / empty"]),
+                ("Drag /", &["Drag / empty"]),
+                ("Drag", &["Drag"]),
+            ],
+        );
     }
 
     #[test]
     fn a_section_is_a_reuse_then_a_property_then_a_set_list_then_section_wide_values() {
-        let line = exercise(
-            "Sled Push / ...Hip Thrust 2x9 / tempo: 3x8 / progress : none / 40s 2 x 9 / (a 2x9) 40s",
+        check(
+            parsed,
+            &[
+                (
+                    "Sled Push / ...Hip Thrust / tempo: 3x8 / progress : none / 40s 2 x 9 / (a 2x9) 40s",
+                    &[
+                        "Sled Push / reuse ...Hip Thrust / invalid / property progress: none / sets 2x9 40s / wide (a 2x9) 40s",
+                        "1:28 \"tempo\" => Property(KnownKey)",
+                    ],
+                ),
+                (
+                    "Drag / 3X8",
+                    &["Drag / invalid", "1:8 \"X8\" => Sets(Unit)"],
+                ),
+                (
+                    "Drag / 40s 3x",
+                    &["Drag / invalid", "1:13 \"\" => Number(WholeNumber)"],
+                ),
+                (
+                    "Drag / 40s {~ a } 3x4 ~}",
+                    &["Drag / invalid", "1:11 \"{\" => Sets(SectionWideValue)"],
+                ),
+                (
+                    "Drag / tag {~ 3x4 ~}: x",
+                    &["Drag / invalid", "1:11 \"{\" => Property(KeyColon)"],
+                ),
+            ],
         );
-        let kinds: Vec<_> = line.sections().iter().map(Section::kind).collect();
-        assert!(matches!(kinds[0], SectionKind::Reuse(_)));
-        assert!(matches!(kinds[1], SectionKind::Property(_)));
-        assert!(matches!(kinds[2], SectionKind::Property(_)));
-        assert!(matches!(kinds[3], SectionKind::Sets(_)));
-        assert!(matches!(kinds[4], SectionKind::Overrides(_)));
-    }
-
-    #[test]
-    fn a_broken_set_list_gets_the_errors_of_section_wide_values() {
-        assert_eq!(
-            error("Drag / 3X8"),
-            (1, 8, "X8".to_owned(), Expected::Sets(SetsExpected::Unit))
-        );
-        assert_eq!(
-            error("Drag / 40s 3x"),
-            (1, 12, "x".to_owned(), Expected::Sets(SetsExpected::Unit))
-        );
-    }
-
-    #[test]
-    fn a_backslash_between_count_x_and_reps_is_a_continuation_error() {
-        assert_eq!(
-            error("Drag / 3 \\\n x8"),
-            (
-                2,
-                1,
-                "x8".to_owned(),
-                Expected::Exercise(ExerciseExpected::SectionAfterContinuation)
-            )
-        );
-        assert_eq!(
-            error("Drag / 40s 3\\x8"),
-            (
-                1,
-                12,
-                "\\".to_owned(),
-                Expected::Exercise(ExerciseExpected::LineBreakAfterContinuation)
-            )
-        );
-    }
-
-    #[test]
-    fn the_segment_that_holds_an_unclosed_block_is_not_parsed() {
-        for source in [
-            "Drag / 2x9 / tempo: {~ x",
-            "Drag / 2x9 / superset: {~ x \\",
-            "Drag / 2x9 / 3x8 (top {~ x",
-        ] {
-            let parse = parse(source);
-            let line = parse.tree.lines()[0].exercise().unwrap();
-            assert!(line.header().is_some(), "{source:?}");
-            assert!(matches!(line.sections()[0].kind(), SectionKind::Sets(_)));
-            assert_eq!(line.sections()[1].kind(), &SectionKind::Invalid);
-            assert_eq!(parse.errors.len(), 1, "{source:?}");
-        }
-        let parse = parse("Drag {~ x / 2x9");
-        let line = parse.tree.lines()[0].exercise().unwrap();
-        assert_eq!((line.header(), line.sections()), (None, &[][..]));
-        assert_eq!(parse.errors.len(), 1);
     }
 
     #[test]
     fn only_whitespace_and_continuations_may_follow_what_a_section_holds() {
-        let end = Expected::Exercise(ExerciseExpected::SectionEnd);
-        assert_eq!(
-            error("Drag / ...Sled Push [2] 3x8"),
-            (1, 24, "3x8".to_owned(), end)
-        );
-        assert_eq!(error("Drag / used: none (a)"), (1, 18, "(".to_owned(), end));
-        let line = exercise("Drag / ...Sled Push [2] \\\n/ used: none \\");
-        assert_eq!(line.sections().len(), 2);
-    }
-
-    #[test]
-    fn the_missing_section_message_fits_a_header_and_an_empty_section() {
-        for source in ["Pendlay Row \\", "Drag / 2x9 /\\\n/ 40s"] {
-            let message = parse(source).errors[0].to_string();
-            assert!(
-                message.ends_with("expected a section before the `\\` continuation, found `\\`"),
-                "{message}"
-            );
-        }
-    }
-
-    #[test]
-    #[should_panic(expected = "no character starts at this column")]
-    fn byte_at_column_rejects_a_column_past_the_end() {
-        byte_at_column("Row", 4);
-    }
-
-    #[test]
-    #[should_panic(expected = "no character starts at this column")]
-    fn byte_at_column_rejects_a_column_inside_a_surrogate_pair() {
-        byte_at_column("🛷", 1);
-    }
-
-    #[test]
-    fn parentheses_and_braces_share_one_nesting_depth() {
-        let source = "Sled Push / tag: (a } / 40s / tag: { ( } / 60s";
-        assert_eq!(
-            texts(source, &exercise(source)),
-            [" tag: (a } ", " 40s ", " tag: { ( } / 60s"]
+        check(
+            parsed,
+            &[
+                (
+                    "Drag / ...Sled Push [2] 3x8",
+                    &["Drag / invalid", "1:24 \"3x8\" => Exercise(SectionEnd)"],
+                ),
+                (
+                    "Drag / used: none (a)",
+                    &["Drag / invalid", "1:18 \"(\" => Property(UsedNone)"],
+                ),
+                (
+                    "Drag / ...Sled Push [2] \\\n/ used: none \\",
+                    &[
+                        "Drag / reuse ...Sled Push[2] / invalid",
+                        "2:14 \"\" => Exercise(LineBreakAfterContinuation)",
+                    ],
+                ),
+            ],
         );
     }
 
     #[test]
-    fn count_x_reps_inside_a_script_block_does_not_make_a_set_list() {
-        let wide = Expected::Sets(SetsExpected::SectionWideValue);
-        for (source, column) in [
-            ("Drag / 40s {~ a } 3x4 ~}", 11),
-            ("Drag / 40s {~ ) 3x4 ~} b", 11),
-            ("Drag / (a {~ ) ~} 3x4) {", 23),
-        ] {
-            assert_eq!(error(source), (1, column, "{".to_owned(), wide), "{source}");
-        }
-    }
-
-    #[test]
-    fn a_header_only_line_has_no_sections() {
-        let line = exercise("Nordic Curl");
-        assert_eq!(line.sections(), []);
-        assert_eq!(line.header().unwrap().variants()[0].name(), "Nordic Curl");
-    }
-
-    #[test]
-    fn each_segment_reports_its_first_error_and_parsing_goes_on() {
-        let parse = parse("Sled | / 2x9 / 4x6.5 / 3x1 (a");
-        let found: Vec<_> = parse
-            .errors
-            .iter()
-            .map(|error| (error.column, error.found.as_str(), error.expected))
-            .collect();
-        assert_eq!(
-            found,
-            [
-                (7, "/", Expected::Header(HeaderExpected::ExerciseName)),
-                (17, "6.5", Expected::Number(NumberExpected::WholeNumber)),
-                (27, "(", Expected::Sets(SetsExpected::SetLabelEnd)),
-            ]
-        );
-        let line = parse.tree.lines()[0].exercise().unwrap();
-        assert_eq!(line.header(), None);
-        assert!(matches!(line.sections()[0].kind(), SectionKind::Sets(_)));
-        assert_eq!(line.sections()[1].kind(), &SectionKind::Invalid);
-    }
-
-    #[test]
-    fn errors_in_the_part_that_holds_an_unclosed_block_are_dropped() {
-        let unclosed = |column| Diagnostic {
-            line: 1,
-            column,
-            found: "{~".to_owned(),
-            expected: Expected::Line(LineExpected::ScriptBlockClose),
-            week: None,
-        };
-        assert_eq!(parse("Drag ( / 2x9 {~ x").errors, [unclosed(13)]);
-        assert_eq!(parse("Drag / 3x8 (top {~ x").errors, [unclosed(16)]);
-        assert_eq!(parse("Drag / 3x8 # {~ x").errors, [unclosed(13)]);
-    }
-
-    #[test]
-    fn errors_before_the_part_that_holds_an_unclosed_block_are_kept() {
-        let parse = parse("Drag | / 3x8 # / 2x2 {~ x");
-        let found: Vec<_> = parse
-            .errors
-            .iter()
-            .map(|error| (error.column, error.found.as_str(), error.expected))
-            .collect();
-        assert_eq!(
-            found,
-            [
-                (7, "/", Expected::Header(HeaderExpected::ExerciseName)),
-                (13, "#", Expected::Sets(SetsExpected::SetItem)),
-                (21, "{~", Expected::Line(LineExpected::ScriptBlockClose)),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_continuation_inside_brackets_is_an_error_at_the_backslash() {
-        let nested = Expected::Exercise(ExerciseExpected::ContinuationOutsideBrackets);
-        assert_eq!(
-            error("Drag / tag: (a \\\n/ 60s"),
-            (1, 15, "\\".to_owned(), nested)
-        );
-        assert_eq!(
-            error("Drag / 3x8 \\\n/ tag: {a \\\n/ 2x2"),
-            (2, 10, "\\".to_owned(), nested)
-        );
-        assert_eq!(error("Drag / tag: (a \\"), (1, 15, "\\".to_owned(), nested));
-    }
-
-    #[test]
-    fn errors_on_later_lines_count_lines_from_one_and_columns_from_zero() {
-        assert_eq!(
-            error("# Base\nSled Push / 2x9\n  Drag |"),
-            (
-                3,
-                8,
-                String::new(),
-                Expected::Header(HeaderExpected::ExerciseName)
-            )
-        );
-    }
-
-    #[test]
-    fn a_continuation_needs_section_text_before_it() {
-        let expected = (
-            1,
-            12,
-            "\\".to_owned(),
-            Expected::Exercise(ExerciseExpected::SectionBeforeContinuation),
-        );
-        assert_eq!(error("Drag / 2x9 /\\\n/ 40s"), expected);
-        assert_eq!(
-            error("Drag / 2x9 /  \\  x"),
-            (1, 14, "\\".to_owned(), expected.3)
+    fn a_backslash_in_the_header_or_immediately_after_a_slash_is_an_error() {
+        check(
+            parsed,
+            &[
+                (
+                    "\\",
+                    &[
+                        "invalid",
+                        "1:0 \"\\\\\" => Exercise(SectionBeforeContinuation)",
+                    ],
+                ),
+                (
+                    "Pendlay Row \\",
+                    &[
+                        "invalid",
+                        "1:12 \"\\\\\" => Exercise(SectionBeforeContinuation)",
+                    ],
+                ),
+                (
+                    "Pendlay Row \\\n/ 2x9",
+                    &[
+                        "invalid / sets 2x9",
+                        "1:12 \"\\\\\" => Exercise(SectionBeforeContinuation)",
+                    ],
+                ),
+                (
+                    "Drag / 2x9 /\\\n/ 40s",
+                    &[
+                        "Drag / sets 2x9 / invalid / wide 40s",
+                        "1:12 \"\\\\\" => Exercise(SectionBeforeContinuation)",
+                    ],
+                ),
+                (
+                    "Drag / 2x9 /  \\  x",
+                    &[
+                        "Drag / sets 2x9 / invalid",
+                        "1:14 \"\\\\\" => Exercise(SectionBeforeContinuation)",
+                    ],
+                ),
+            ],
         );
     }
 
     #[test]
     fn a_continuation_must_end_its_physical_line() {
-        let expected = (
-            1,
-            11,
-            "\\".to_owned(),
-            Expected::Exercise(ExerciseExpected::LineBreakAfterContinuation),
-        );
-        assert_eq!(error("Drag / 2x9 \\ @8"), expected);
-        assert_eq!(error("Drag / 2x9 \\@8 / 40s"), expected);
-        assert_eq!(
-            error("Drag / tag: (a\\b)"),
-            (
-                1,
-                14,
-                "\\".to_owned(),
-                Expected::Exercise(ExerciseExpected::LineBreakAfterContinuation)
-            )
+        check(
+            parsed,
+            &[
+                (
+                    "Drag / 2x9 \\ @8",
+                    &[
+                        "Drag / invalid",
+                        "1:12 \" \" => Exercise(LineBreakAfterContinuation)",
+                    ],
+                ),
+                (
+                    "Drag / 2x9 \\@8 / 40s",
+                    &[
+                        "Drag / invalid / wide 40s",
+                        "1:12 \"@\" => Exercise(LineBreakAfterContinuation)",
+                    ],
+                ),
+                (
+                    "Drag / 3x8 @\\8",
+                    &[
+                        "Drag / invalid",
+                        "1:12 \"\\\\\" => Exercise(LineBreakAfterContinuation)",
+                    ],
+                ),
+                (
+                    "Drag / 2x9 \\ / 40s",
+                    &[
+                        "Drag / invalid / wide 40s",
+                        "1:12 \" \" => Exercise(LineBreakAfterContinuation)",
+                    ],
+                ),
+                (
+                    "Drag / 2x9 \\/ 40s \\\n/ @8",
+                    &[
+                        "Drag / invalid / wide 40s / wide @8",
+                        "1:12 \"/\" => Exercise(LineBreakAfterContinuation)",
+                    ],
+                ),
+                (
+                    "Drag / 2x9 \\ \\",
+                    &[
+                        "Drag / invalid",
+                        "1:13 \"\\\\\" => Exercise(LineBreakAfterContinuation)",
+                    ],
+                ),
+                (
+                    "Drag / tag: a \\ / 2x9",
+                    &[
+                        "Drag / invalid / sets 2x9",
+                        "1:15 \" \" => Exercise(LineBreakAfterContinuation)",
+                    ],
+                ),
+                (
+                    "Drag / 40s 3\\x8",
+                    &[
+                        "Drag / invalid",
+                        "1:12 \"\\\\\" => Exercise(LineBreakAfterContinuation)",
+                    ],
+                ),
+            ],
         );
     }
 
     #[test]
-    fn a_continuation_before_a_slash_on_the_same_line_is_an_error() {
-        let expected = (
-            1,
-            11,
-            "\\".to_owned(),
-            Expected::Exercise(ExerciseExpected::LineBreakAfterContinuation),
-        );
-        assert_eq!(error("Drag / 2x9 \\ / 40s"), expected);
-        assert_eq!(error("Drag / 2x9 \\/ 40s \\\n/ @8"), expected);
-        assert_eq!(
-            error("Drag / tag: a \\ / 2x9"),
-            (
-                1,
-                14,
-                "\\".to_owned(),
-                Expected::Exercise(ExerciseExpected::LineBreakAfterContinuation)
-            )
+    fn a_continuation_inside_the_brackets_of_a_property_is_an_error_at_the_backslash() {
+        check(
+            parsed,
+            &[
+                (
+                    "Drag / tag: (a \\\n/ 60s",
+                    &["Drag / invalid", "1:12 \"(\" => Property(Value)"],
+                ),
+                (
+                    "Drag / 3x8 \\\n/ tag: {a \\\n/ 2x2",
+                    &["Drag / sets 3x8 / invalid", "2:7 \"{\" => Property(Value)"],
+                ),
+                (
+                    "Drag / tag: (a \\",
+                    &["Drag / invalid", "1:12 \"(\" => Property(Value)"],
+                ),
+                (
+                    "Drag / tag: (a\\b)",
+                    &["Drag / invalid", "1:12 \"(\" => Property(Value)"],
+                ),
+                (
+                    "Drag / progress: lp(5lb, \\\n 2)",
+                    &[
+                        "Drag / invalid",
+                        "1:25 \"\\\\\" => Exercise(ContinuationOutsideBrackets)",
+                    ],
+                ),
+            ],
         );
     }
 
     #[test]
     fn the_continued_line_must_start_with_a_slash() {
-        assert_eq!(
-            error("Drag / 2x9 \\\r\n  @8"),
-            (
-                2,
-                2,
-                "@".to_owned(),
-                Expected::Exercise(ExerciseExpected::SectionAfterContinuation)
-            )
-        );
-        assert_eq!(
-            error("Drag / 2 x 9 \\\n# Base"),
-            (
-                2,
-                0,
-                "#".to_owned(),
-                Expected::Exercise(ExerciseExpected::SectionAfterContinuation)
-            )
-        );
-    }
-
-    #[test]
-    fn a_continuation_error_wins_over_a_parse_error_at_the_same_place() {
-        assert_eq!(
-            error("Drag / 3x8 @ \\ / 60s"),
-            (
-                1,
-                13,
-                "\\".to_owned(),
-                Expected::Exercise(ExerciseExpected::LineBreakAfterContinuation)
-            )
-        );
-    }
-
-    #[test]
-    fn the_earlier_of_a_continuation_error_and_a_parse_error_is_reported() {
-        assert_eq!(
-            error("Drag / 3x8 # \\ x"),
-            (1, 11, "#".to_owned(), Expected::Sets(SetsExpected::SetItem))
-        );
-        assert_eq!(
-            error("Drag / 3x8 \\ #"),
-            (
-                1,
-                11,
-                "\\".to_owned(),
-                Expected::Exercise(ExerciseExpected::LineBreakAfterContinuation)
-            )
+        check(
+            parsed,
+            &[
+                (
+                    "Drag / 2x9 \\\r\n  @8",
+                    &[
+                        "Drag / invalid",
+                        "2:0 \" \" => Exercise(SectionAfterContinuation)",
+                    ],
+                ),
+                (
+                    "Drag / 2 x 9 \\\n# Base",
+                    &[
+                        "Drag / invalid",
+                        "2:0 \"#\" => Exercise(SectionAfterContinuation)",
+                    ],
+                ),
+                (
+                    "Drag / 3 \\\n x8",
+                    &["Drag / invalid", "1:8 \" \" => Sets(CountOrUnit)"],
+                ),
+                (
+                    "Drag / 2x9 \\\n  / 40s \\ \n/ @8 \\",
+                    &[
+                        "Drag / sets 2x9 / wide 40s / invalid",
+                        "3:6 \"\" => Exercise(LineBreakAfterContinuation)",
+                    ],
+                ),
+            ],
         );
     }
 
     #[test]
-    fn a_continuation_before_a_slash_or_the_end_is_valid() {
-        let source = "Drag / 2x9 \\\n  / 40s \\ \n/ @8 \\";
-        assert_eq!(exercise(source).sections().len(), 3);
+    fn each_segment_reports_its_first_error_and_parsing_goes_on() {
+        check(
+            parsed,
+            &[
+                (
+                    "Sled | / 2x9 / 4x6.5 / 3x1 (a",
+                    &[
+                        "invalid / sets 2x9 / invalid / invalid",
+                        "1:6 \" \" => Header(ExerciseName)",
+                        "1:17 \"6.5\" => Number(WholeNumber)",
+                        "1:29 \"\" => Sets(SetLabelEnd)",
+                    ],
+                ),
+                (
+                    "Drag / 3x8 @ \\ / 60s",
+                    &["Drag / invalid / wide 60s", "1:12 \" \" => Sets(RpeValue)"],
+                ),
+                (
+                    "Drag / 3x8 # \\ x",
+                    &["Drag / invalid", "1:11 \"#\" => Sets(SetItem)"],
+                ),
+                (
+                    "Drag / 3x8 \\ #",
+                    &[
+                        "Drag / invalid",
+                        "1:12 \" \" => Exercise(LineBreakAfterContinuation)",
+                    ],
+                ),
+                (
+                    "# Base\nSled Push / 2x9\n  Drag |",
+                    &[
+                        "Sled Push / sets 2x9",
+                        "invalid",
+                        "3:8 \"\" => Header(ExerciseName)",
+                    ],
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_segment_with_an_unclosed_script_block_is_not_parsed() {
+        check(
+            parsed,
+            &[
+                (
+                    "Drag / 2x9 / tempo: {~ x",
+                    &[
+                        "Drag / sets 2x9 / invalid",
+                        "1:20 \"{~\" => Line(ScriptBlockClose)",
+                    ],
+                ),
+                (
+                    "Drag / 2x9 / superset: {~ x \\",
+                    &[
+                        "Drag / sets 2x9 / invalid",
+                        "1:23 \"{~\" => Line(ScriptBlockClose)",
+                    ],
+                ),
+                (
+                    "Drag / 2x9 / 3x8 (top {~ x",
+                    &[
+                        "Drag / sets 2x9 / invalid",
+                        "1:22 \"{~\" => Line(ScriptBlockClose)",
+                    ],
+                ),
+                (
+                    "Drag {~ x / 2x9",
+                    &["invalid", "1:5 \"{~\" => Line(ScriptBlockClose)"],
+                ),
+                (
+                    "Drag ( / 2x9 {~ x",
+                    &[
+                        "invalid",
+                        "1:5 \"(\" => Header(NameText)",
+                        "1:13 \"{~\" => Line(ScriptBlockClose)",
+                    ],
+                ),
+                (
+                    "Drag | / 3x8 # / 2x2 {~ x",
+                    &[
+                        "invalid / invalid / invalid",
+                        "1:6 \" \" => Header(ExerciseName)",
+                        "1:13 \"#\" => Sets(SetItem)",
+                        "1:21 \"{~\" => Line(ScriptBlockClose)",
+                    ],
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn an_unclosed_script_block_after_a_call_is_reported_at_its_tilde() {
+        check(
+            parsed,
+            &[
+                (
+                    "Drag / progress: custom() {~ x",
+                    &["Drag / invalid", "1:27 \"~\" => Line(ScriptBlockClose)"],
+                ),
+                (
+                    "Drag / update: custom(a: 1) {~ x",
+                    &["Drag / invalid", "1:29 \"~\" => Line(ScriptBlockClose)"],
+                ),
+                (
+                    "Drag / progress: lp(5lb) {~ x",
+                    &["Drag / invalid", "1:26 \"~\" => Line(ScriptBlockClose)"],
+                ),
+                (
+                    "Drag / progress: lp(5lb) extra {~ x",
+                    &[
+                        "Drag / invalid",
+                        "1:25 \"extra\" => Exercise(SectionEnd)",
+                        "1:31 \"{~\" => Line(ScriptBlockClose)",
+                    ],
+                ),
+                (
+                    "Drag / progress: none {~ x",
+                    &["Drag / invalid", "1:22 \"{~\" => Line(ScriptBlockClose)"],
+                ),
+                (
+                    "Drag / progress: custom() {~ a ~} {~ x",
+                    &[
+                        "Drag / invalid",
+                        "1:26 \"{\" => Exercise(SectionEnd)",
+                        "1:34 \"{~\" => Line(ScriptBlockClose)",
+                    ],
+                ),
+                (
+                    "Drag / id: tags(1) {~ x",
+                    &["Drag / invalid", "1:20 \"~\" => Line(ScriptBlockClose)"],
+                ),
+                (
+                    "Drag / warmup: 1x5 {~ x",
+                    &["Drag / invalid", "1:19 \"{~\" => Line(ScriptBlockClose)"],
+                ),
+            ],
+        );
     }
 
     #[test]
     fn a_backslash_inside_a_script_block_is_not_checked() {
-        let line = exercise("Drag / update: custom() {~ a \\ b ~} / 2x9");
-        assert_eq!(line.sections().len(), 2);
+        check(
+            parsed,
+            &[(
+                "Drag / update: custom() {~ a \\ b ~} / 2x9",
+                &["Drag / property update: custom() {~ a \\ b ~} / sets 2x9"],
+            )],
+        );
     }
 
     #[test]
     fn error_columns_count_utf16_code_units() {
-        assert_eq!(
-            error("Dévissé / 2 x 9 ;"),
-            (1, 16, ";".to_owned(), Expected::Sets(SetsExpected::SetItem))
+        check(
+            parsed,
+            &[
+                (
+                    "Dévissé / 2 x 9 ;",
+                    &["Dévissé / invalid", "1:16 \";\" => Sets(SetItem)"],
+                ),
+                (
+                    "Drag 🛷 / 2 x 9 ;",
+                    &["Drag 🛷 / invalid", "1:16 \";\" => Sets(SetItem)"],
+                ),
+            ],
         );
-        assert_eq!(
-            error("Drag 🛷 / 2 x 9 ;"),
-            (1, 16, ";".to_owned(), Expected::Sets(SetsExpected::SetItem))
-        );
-    }
-
-    pub(crate) fn byte_at_column(physical: &str, column: usize) -> usize {
-        let mut units = 0;
-        for (at, c) in physical.char_indices() {
-            if units == column {
-                return at;
-            }
-            units += c.len_utf16();
-        }
-        assert_eq!(
-            units, column,
-            "no character starts at this column of {physical:?}"
-        );
-        physical.len()
     }
 
     fn check_all(prefix: &str, alphabet: &[char], max_len: u32) {
@@ -870,7 +1053,7 @@ pub(crate) mod tests {
             SectionKind::Overrides(overrides) => overrides.to_string(),
             SectionKind::Reuse(reuse) => reuse.to_string(),
             SectionKind::Property(property) => property.to_string(),
-            SectionKind::Invalid => return,
+            SectionKind::Empty | SectionKind::Invalid => return,
         };
         let parse = parse(&format!("R/{printed}"));
         assert_eq!(parse.errors, [], "{source:?} printed {printed:?}");
@@ -890,8 +1073,10 @@ pub(crate) mod tests {
                 continue;
             };
             assert_segments_join_back_into_the_line(source, line.text(), exercise);
-            if !source.contains('{') && parse.errors.is_empty() {
-                assert_each_backslash_ends_its_physical_line(source, line.text());
+            let brackets = source.contains(['{', '(']);
+            if !brackets && parse.errors.is_empty() {
+                let sections = &line.text()[exercise.header_span().end..];
+                assert_each_backslash_ends_its_physical_line(source, sections);
             }
             invalid += usize::from(exercise.header().is_none());
             for section in exercise.sections() {
@@ -899,7 +1084,17 @@ pub(crate) mod tests {
                 check_printed(source, section.kind());
             }
         }
-        assert_eq!(parse.errors.len(), invalid, "{source:?}");
+        let unclosed = Expected::Line(LineExpected::ScriptBlockClose);
+        let unclosed = parse
+            .errors
+            .iter()
+            .filter(|e| e.expected == unclosed)
+            .count();
+        let errors = parse.errors.len();
+        assert!(
+            (invalid..=invalid + unclosed).contains(&errors),
+            "{source:?}"
+        );
         assert_each_error_points_at_its_found_text(source, &parse.errors);
     }
 
@@ -919,17 +1114,601 @@ pub(crate) mod tests {
         }
     }
 
-    pub(crate) fn assert_errors_are_in_source_order(source: &str, errors: &[Diagnostic]) {
-        let positions: Vec<_> = errors.iter().map(|e| (e.line, e.column)).collect();
-        assert!(positions.is_sorted(), "{source:?}");
+    #[test]
+    fn only_spaces_and_tabs_separate_the_parts_of_a_section() {
+        check(
+            parsed,
+            &[
+                (
+                    "Drag /\u{a0}2x9",
+                    &["Drag / invalid", "1:6 \"\\u{a0}\" => Sets(SetItem)"],
+                ),
+                (
+                    "Drag / 2x9\u{a0}40s",
+                    &["Drag / invalid", "1:10 \"\\u{a0}\" => Sets(SetItem)"],
+                ),
+                (
+                    "Drag / 2x9 40s\u{b}",
+                    &["Drag / invalid", "1:14 \"\\u{b}\" => Sets(SetItem)"],
+                ),
+                (
+                    "Drag / 2x9 / progress:\u{a0}lp(5lb)",
+                    &[
+                        "Drag / sets 2x9 / invalid",
+                        "1:22 \"\\u{a0}\" => Property(Progression)",
+                    ],
+                ),
+                (
+                    "Drag / 2x9 \\\u{a0}\n/ 40s",
+                    &[
+                        "Drag / invalid",
+                        "invalid / wide 40s",
+                        "1:12 \"\\u{a0}\" => Exercise(LineBreakAfterContinuation)",
+                        "2:0 \"/\" => Header(ExerciseName)",
+                    ],
+                ),
+                (
+                    "Drag / 2x9 / used: none\u{feff}",
+                    &[
+                        "Drag / sets 2x9 / invalid",
+                        "1:23 \"\\u{feff}\" => Property(UsedNone)",
+                    ],
+                ),
+                (
+                    "Drag / 2x9 / superset: A\u{a0}",
+                    &["Drag / sets 2x9 / property superset: A\u{a0}"],
+                ),
+                (
+                    "Drag / 2x9 (\u{a0}top\u{a0}) (\u{a0})",
+                    &["Drag / sets 2x9 (\u{a0}top\u{a0}) (\u{a0})"],
+                ),
+                (
+                    "Drag / ...\u{a0}Sled Push\u{feff}",
+                    &["Drag / reuse ...Sled Push"],
+                ),
+            ],
+        );
     }
 
-    fn assert_each_error_points_at_its_found_text(source: &str, errors: &[Diagnostic]) {
-        assert_errors_are_in_source_order(source, errors);
-        for error in errors {
-            let physical = source.split('\n').nth(error.line - 1).unwrap();
-            let at = byte_at_column(physical, error.column);
-            assert!(physical[at..].starts_with(&error.found), "{source:?}");
-        }
+    #[test]
+    fn a_count_and_an_x_need_reps_right_after() {
+        check(
+            parsed,
+            &[
+                (
+                    "Drag / 3x",
+                    &["Drag / invalid", "1:9 \"\" => Number(WholeNumber)"],
+                ),
+                (
+                    "Drag / 3 x",
+                    &["Drag / invalid", "1:10 \"\" => Number(WholeNumber)"],
+                ),
+                (
+                    "Drag / 3x  ",
+                    &["Drag / invalid", "1:9 \" \" => Number(WholeNumber)"],
+                ),
+                (
+                    "Drag / 3x / 40s",
+                    &[
+                        "Drag / invalid / wide 40s",
+                        "1:9 \" \" => Number(WholeNumber)",
+                    ],
+                ),
+                (
+                    "Drag / 3xy",
+                    &["Drag / invalid", "1:9 \"y\" => Number(WholeNumber)"],
+                ),
+                (
+                    "Drag / 3x 40s",
+                    &["Drag / invalid", "1:12 \"s\" => Sets(SetItem)"],
+                ),
+                (
+                    "Drag / 2x9 / 3x",
+                    &[
+                        "Drag / sets 2x9 / invalid",
+                        "1:15 \"\" => Number(WholeNumber)",
+                    ],
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_continuation_that_ends_the_text_is_an_error_immediately_after_it() {
+        check(
+            parsed,
+            &[
+                (
+                    "Drag / 2x9 \\",
+                    &[
+                        "Drag / invalid",
+                        "1:12 \"\" => Exercise(LineBreakAfterContinuation)",
+                    ],
+                ),
+                (
+                    "Drag / 2x9\\",
+                    &[
+                        "Drag / invalid",
+                        "1:11 \"\" => Exercise(LineBreakAfterContinuation)",
+                    ],
+                ),
+                (
+                    "Drag / 2x9 \\ \t",
+                    &[
+                        "Drag / invalid",
+                        "1:12 \" \" => Exercise(LineBreakAfterContinuation)",
+                    ],
+                ),
+                (
+                    "Drag / 2x9 \\\n/ 40s \\",
+                    &[
+                        "Drag / sets 2x9 / invalid",
+                        "2:7 \"\" => Exercise(LineBreakAfterContinuation)",
+                    ],
+                ),
+                (
+                    "Drag / 2x9 (a\\",
+                    &["Drag / invalid", "1:14 \"\" => Sets(SetLabelEnd)"],
+                ),
+                (
+                    "Drag / 2x9 (a \\",
+                    &["Drag / invalid", "1:13 \" \" => Sets(SetLabelEnd)"],
+                ),
+                (
+                    "Drag / 2x9 (ab\\\n/ 40s",
+                    &["Drag / invalid", "1:15 \"\" => Sets(SetLabelEnd)"],
+                ),
+                (
+                    "Drag / 2x9 (\\\n/ 40s",
+                    &["Drag / invalid", "1:12 \"\\\\\" => Sets(SetLabelEnd)"],
+                ),
+                (
+                    "Drag / progress: lp(5lb \\",
+                    &[
+                        "Drag / invalid",
+                        "1:23 \" \" => Exercise(LineBreakAfterContinuation)",
+                    ],
+                ),
+                ("Drag / 2x9 \\\n", &["Drag / sets 2x9"]),
+                ("Drag / 2x9 \\\n\n", &["Drag / sets 2x9"]),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_backslash_that_no_line_break_follows_is_an_error_immediately_after_it() {
+        check(
+            parsed,
+            &[
+                (
+                    "Drag / 2x9 \\ @8",
+                    &[
+                        "Drag / invalid",
+                        "1:12 \" \" => Exercise(LineBreakAfterContinuation)",
+                    ],
+                ),
+                (
+                    "Drag / 2x9 \\ @8\n",
+                    &[
+                        "Drag / invalid",
+                        "1:13 \"@\" => Exercise(LineBreakAfterContinuation)",
+                    ],
+                ),
+                (
+                    "Drag / 2x9 \\ @8\nSled / 1x1",
+                    &[
+                        "Drag / invalid",
+                        "Sled / sets 1x1",
+                        "1:12 \" \" => Exercise(LineBreakAfterContinuation)",
+                    ],
+                ),
+                (
+                    "Drag / 2x9 \\ \\",
+                    &[
+                        "Drag / invalid",
+                        "1:13 \"\\\\\" => Exercise(LineBreakAfterContinuation)",
+                    ],
+                ),
+                (
+                    "Drag / 2x9 \\\\",
+                    &[
+                        "Drag / invalid",
+                        "1:12 \"\\\\\" => Exercise(LineBreakAfterContinuation)",
+                    ],
+                ),
+                (
+                    "Drag / 2x9 \\ #",
+                    &[
+                        "Drag / invalid",
+                        "1:12 \" \" => Exercise(LineBreakAfterContinuation)",
+                    ],
+                ),
+                (
+                    "Drag / 2x9 \\ #\n",
+                    &[
+                        "Drag / invalid",
+                        "1:12 \" \" => Exercise(LineBreakAfterContinuation)",
+                    ],
+                ),
+                (
+                    "Drag / 2x9\\ x",
+                    &[
+                        "Drag / invalid",
+                        "1:11 \" \" => Exercise(LineBreakAfterContinuation)",
+                    ],
+                ),
+                (
+                    "Drag / 2x9 @\\8",
+                    &[
+                        "Drag / invalid",
+                        "1:12 \"\\\\\" => Exercise(LineBreakAfterContinuation)",
+                    ],
+                ),
+                (
+                    "Drag / tempo: a \\ / 2x9",
+                    &[
+                        "Drag / invalid / sets 2x9",
+                        "1:17 \" \" => Exercise(LineBreakAfterContinuation)",
+                    ],
+                ),
+                (
+                    "Drag / progress: lp(5lb \\ , 2)",
+                    &[
+                        "Drag / invalid",
+                        "1:24 \"\\\\\" => Exercise(LineBreakAfterContinuation)",
+                    ],
+                ),
+                (
+                    "Drag / progress: lp(5lb \\",
+                    &[
+                        "Drag / invalid",
+                        "1:23 \" \" => Exercise(LineBreakAfterContinuation)",
+                    ],
+                ),
+                (
+                    "Drag / progress: lp(5lb \\\n",
+                    &[
+                        "Drag / invalid",
+                        "1:23 \" \" => Exercise(ContinuationOutsideBrackets)",
+                    ],
+                ),
+                (
+                    "Drag / progress: lp(5lb \\\nSled / 1x1",
+                    &[
+                        "Drag / invalid",
+                        "1:23 \" \" => Exercise(ContinuationOutsideBrackets)",
+                    ],
+                ),
+                (
+                    "Drag / progress: lp(5lb \\\n, 2)",
+                    &[
+                        "Drag / invalid",
+                        "1:24 \"\\\\\" => Exercise(ContinuationOutsideBrackets)",
+                    ],
+                ),
+                (
+                    "Drag / progress: lp(5lb, \\\n 2)",
+                    &[
+                        "Drag / invalid",
+                        "1:25 \"\\\\\" => Exercise(ContinuationOutsideBrackets)",
+                    ],
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn the_line_after_a_continuation_starts_with_a_slash() {
+        check(
+            parsed,
+            &[
+                (
+                    "Drag / 2x9 \\\n@8",
+                    &[
+                        "Drag / invalid",
+                        "2:0 \"@\" => Exercise(SectionAfterContinuation)",
+                    ],
+                ),
+                (
+                    "Drag / 2x9 \\\r\n  @8",
+                    &[
+                        "Drag / invalid",
+                        "2:0 \" \" => Exercise(SectionAfterContinuation)",
+                    ],
+                ),
+                (
+                    "Drag / 2x9 \\\n x",
+                    &[
+                        "Drag / invalid",
+                        "2:0 \" \" => Exercise(SectionAfterContinuation)",
+                    ],
+                ),
+                (
+                    "Drag / 3 \\\n x8",
+                    &["Drag / invalid", "1:8 \" \" => Sets(CountOrUnit)"],
+                ),
+                (
+                    "Drag / 3x \\\n8",
+                    &["Drag / invalid", "1:9 \" \" => Number(WholeNumber)"],
+                ),
+                (
+                    "Drag / 2x9 \\\n\\\n/ 40s",
+                    &[
+                        "Drag / invalid / wide 40s",
+                        "2:0 \"\\\\\" => Exercise(SectionAfterContinuation)",
+                    ],
+                ),
+                ("Drag / 2x9 \\\n  / @8", &["Drag / sets 2x9 / wide @8"]),
+            ],
+        );
+    }
+
+    #[test]
+    fn an_unclosed_script_block_leaves_the_errors_before_it() {
+        check(
+            parsed,
+            &[
+                (
+                    "Drag ( / 2x9 {~ x",
+                    &[
+                        "invalid",
+                        "1:5 \"(\" => Header(NameText)",
+                        "1:13 \"{~\" => Line(ScriptBlockClose)",
+                    ],
+                ),
+                (
+                    "Drag / 2x9 x / progress: custom() {~ x",
+                    &[
+                        "Drag / invalid / invalid",
+                        "1:11 \"x\" => Sets(SetItem)",
+                        "1:35 \"~\" => Line(ScriptBlockClose)",
+                    ],
+                ),
+                (
+                    "Drag / progress: lp(5lb) extra {~ x",
+                    &[
+                        "Drag / invalid",
+                        "1:25 \"extra\" => Exercise(SectionEnd)",
+                        "1:31 \"{~\" => Line(ScriptBlockClose)",
+                    ],
+                ),
+                (
+                    "Drag / id: tags(1) {~ x",
+                    &["Drag / invalid", "1:20 \"~\" => Line(ScriptBlockClose)"],
+                ),
+                (
+                    "Drag / tempo: a {~ x",
+                    &["Drag / invalid", "1:17 \"~\" => Line(ScriptBlockClose)"],
+                ),
+                (
+                    "Drag / used: none {~ x",
+                    &["Drag / invalid", "1:18 \"{~\" => Line(ScriptBlockClose)"],
+                ),
+                (
+                    "Drag / warmup: abc {~ x",
+                    &["Drag / invalid", "1:19 \"{~\" => Line(ScriptBlockClose)"],
+                ),
+                (
+                    "Drag / superset: a {~ x",
+                    &["Drag / invalid", "1:19 \"{~\" => Line(ScriptBlockClose)"],
+                ),
+                (
+                    "Drag / progress: lp(5lb, {~ x",
+                    &["Drag / invalid", "1:25 \"{~\" => Line(ScriptBlockClose)"],
+                ),
+                (
+                    "Drag {~ x",
+                    &["invalid", "1:5 \"{~\" => Line(ScriptBlockClose)"],
+                ),
+                (
+                    "Drag / 2x9 {~ x",
+                    &["Drag / invalid", "1:11 \"{~\" => Line(ScriptBlockClose)"],
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn an_unclosed_script_block_in_a_header_follows_the_rules_of_a_header() {
+        check(
+            parsed,
+            &[
+                (
+                    "Drag {~ x",
+                    &["invalid", "1:5 \"{~\" => Line(ScriptBlockClose)"],
+                ),
+                (
+                    "top: Drag {~ x",
+                    &["invalid", "1:10 \"{~\" => Line(ScriptBlockClose)"],
+                ),
+                (
+                    "top: lp() {~ x",
+                    &[
+                        "invalid",
+                        "1:7 \"(\" => Header(NameText)",
+                        "1:10 \"{~\" => Line(ScriptBlockClose)",
+                    ],
+                ),
+                (
+                    "top: Drag extra {~ x",
+                    &["invalid", "1:16 \"{~\" => Line(ScriptBlockClose)"],
+                ),
+                (
+                    "progress: custom() {~ x",
+                    &[
+                        "invalid",
+                        "1:16 \"(\" => Header(NameText)",
+                        "1:19 \"{~\" => Line(ScriptBlockClose)",
+                    ],
+                ),
+                (
+                    "top: Drag [2] {~ x",
+                    &["invalid", "1:14 \"{~\" => Line(ScriptBlockClose)"],
+                ),
+                (
+                    "top: Drag [2] extra {~ x",
+                    &[
+                        "invalid",
+                        "1:13 \" \" => Header(HeaderEnd)",
+                        "1:20 \"{~\" => Line(ScriptBlockClose)",
+                    ],
+                ),
+                (
+                    "top: Drag [x {~",
+                    &[
+                        "invalid",
+                        "1:11 \"x\" => Header(Position)",
+                        "1:13 \"{~\" => Line(ScriptBlockClose)",
+                    ],
+                ),
+                (
+                    "Drag | {~ x",
+                    &["invalid", "1:7 \"{~\" => Line(ScriptBlockClose)"],
+                ),
+                (
+                    "top: Drag(a {~ / 2x9",
+                    &[
+                        "invalid",
+                        "1:9 \"(\" => Header(NameText)",
+                        "1:12 \"{~\" => Line(ScriptBlockClose)",
+                    ],
+                ),
+                (
+                    "Drag {~ ~} {~ x",
+                    &[
+                        "invalid",
+                        "1:5 \"{\" => Header(NameText)",
+                        "1:11 \"{~\" => Line(ScriptBlockClose)",
+                    ],
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_backslash_before_an_unclosed_script_block_is_reported_first() {
+        check(
+            parsed,
+            &[
+                (
+                    "Drag \\ {~ x",
+                    &[
+                        "invalid",
+                        "1:5 \"\\\\\" => Exercise(SectionBeforeContinuation)",
+                        "1:7 \"{~\" => Line(ScriptBlockClose)",
+                    ],
+                ),
+                (
+                    "Drag\\ {~ x",
+                    &["invalid", "1:6 \"{~\" => Line(ScriptBlockClose)"],
+                ),
+                (
+                    "a: \\ Drag {~ x",
+                    &[
+                        "invalid",
+                        "1:3 \"\\\\\" => Exercise(SectionBeforeContinuation)",
+                        "1:10 \"{~\" => Line(ScriptBlockClose)",
+                    ],
+                ),
+                (
+                    "Drag / progress: lp(5lb) \\ {~ x",
+                    &["Drag / invalid", "1:27 \"{~\" => Line(ScriptBlockClose)"],
+                ),
+                (
+                    "Drag / 3x3 \\ {~ x",
+                    &["Drag / invalid", "1:13 \"{~\" => Line(ScriptBlockClose)"],
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_backslash_after_whitespace_in_a_header_is_reported_after_one_that_is_text() {
+        check(
+            parsed,
+            &[
+                (
+                    "Drag\\ \\\n/ 2x9",
+                    &[
+                        "invalid / sets 2x9",
+                        "1:6 \"\\\\\" => Exercise(SectionBeforeContinuation)",
+                    ],
+                ),
+                (
+                    "Drag\\ x \\ / 2x9",
+                    &[
+                        "invalid / sets 2x9",
+                        "1:8 \"\\\\\" => Exercise(SectionBeforeContinuation)",
+                    ],
+                ),
+                (
+                    "top: Drag\\ , sled \\\n/ 2x9",
+                    &[
+                        "invalid / sets 2x9",
+                        "1:18 \"\\\\\" => Exercise(SectionBeforeContinuation)",
+                    ],
+                ),
+                ("Drag\\\\ / 2x9", &["Drag\\\\ / sets 2x9"]),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_backslash_immediately_after_header_text_ends_its_line() {
+        check(
+            parsed,
+            &[
+                ("Drag\\\nRow / 2x9", &["Drag\\", "Row / sets 2x9"]),
+                (
+                    "Drag\\\n / 2x9",
+                    &[
+                        "Drag\\",
+                        "invalid / sets 2x9",
+                        "2:1 \"/\" => Header(ExerciseName)",
+                    ],
+                ),
+                (
+                    "Drag\\\n[1-2] / 2x2",
+                    &[
+                        "Drag\\",
+                        "invalid / sets 2x2",
+                        "2:0 \"[\" => Header(ExerciseName)",
+                    ],
+                ),
+                (
+                    "Drag\\\n, sled / 1x1",
+                    &[
+                        "Drag\\",
+                        "invalid / sets 1x1",
+                        "2:0 \",\" => Header(ExerciseName)",
+                    ],
+                ),
+                ("Drag\\ \nRow / 1x1", &["Drag\\", "Row / sets 1x1"]),
+                (
+                    "Drag \\\nRow / 1x1",
+                    &[
+                        "invalid / sets 1x1",
+                        "1:5 \"\\\\\" => Exercise(SectionBeforeContinuation)",
+                    ],
+                ),
+                ("Drag / 3x5\\\n/ 60s", &["Drag / sets 3x5 / wide 60s"]),
+                (
+                    "Drag, sled\\\n/ 1x1",
+                    &[
+                        "Drag, sled\\",
+                        "invalid / sets 1x1",
+                        "2:0 \"/\" => Header(ExerciseName)",
+                    ],
+                ),
+                (
+                    "Drag\\\r\n/ 1x1",
+                    &[
+                        "Drag\\",
+                        "invalid / sets 1x1",
+                        "2:0 \"/\" => Header(ExerciseName)",
+                    ],
+                ),
+            ],
+        );
     }
 }

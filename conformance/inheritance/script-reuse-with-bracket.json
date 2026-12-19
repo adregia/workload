@@ -1,0 +1,6 @@
+{
+  "rules": ["inheritance.script-reuse"],
+  "diagnostics": [
+    { "line": 5, "column": 43, "expected": "property.script-reuse-end" }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "rules": ["inheritance.progress-error-place"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Deadlift", "equipment": "barbell" },
+    { "name": "Pull Up", "equipment": "bodyweight" }
+  ],
+  "resolution": [
+    { "line": 6, "column": 16, "expected": "resolve.reuse-target", "week": 2 }
+  ]
+}

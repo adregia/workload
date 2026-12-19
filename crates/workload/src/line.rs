@@ -4,38 +4,50 @@
 //! # Rules
 //!
 //! - A physical line terminates at `\n` or `\r\n`; a bare `\r` is ordinary
-//!   text. (Our own choice.)
+//!   text. (Our own choice.) **(pending)** Probes suggest that upstream
+//!   treats a bare `\r` as a line break (open question 83).
 //! - **(doc)** The first physical line of a logical line determines its kind,
 //!   tested in this order: empty or whitespace-only is [`LineKind::Blank`],
 //!   `///` is [`LineKind::Note`], `//` is [`LineKind::Description`], `##` is
 //!   [`LineKind::Day`], `#` is [`LineKind::Week`], and anything else is
 //!   [`LineKind::Exercise`]. No space is required after a marker.
-//!   **(observed)** Whitespace may precede a marker, and `###` starts a day
-//!   (just like `##`). A line containing only tabs, spaces, non-breaking
-//!   spaces, or a lone carriage return is classified as blank.
-//!   Whitespace means Unicode `White_Space`. (Our own choice beyond the
-//!   characters observed.)
+//!   **(observed)** Spaces, tabs, and carriage returns may precede a marker,
+//!   and `###` starts a day (just like `##`). A line containing only those
+//!   characters is blank. Any other Unicode whitespace (a no-break space, a
+//!   vertical tab, an em space, and so on) is text, so a line that contains
+//!   or starts with one is an exercise line.
 //! - **(observed)** Week, day, description, and note lines each span a single
 //!   physical line: any `\` or `{~` within them is treated as ordinary text.
 //! - **(doc)** An exercise line whose final character before its line break is
 //!   `\` joins with the next physical line, regardless of how that line
 //!   starts. Both the `\` and the line break remain in the logical line's text.
-//!   **(observed)** Whitespace may follow the `\`, and a trailing `\` with no
-//!   following line isn't an error.
+//!   **(observed)** Spaces and tabs may follow the `\`. A `\` that ends the
+//!   text, with no line break after it, is an error immediately after the
+//!   `\`. A `\` followed by a line break and nothing else is accepted.
+//!   (Upstream accepts it too, and then fails to read back the day that it
+//!   stored: a recorded decision of the oracle comparison.)
 //!   **(observed)** A heading on the next line is joined like any other line,
 //!   and an empty next line is accepted.
+//!   **(observed)** In the header (before the line's first `/`), a `\`
+//!   directly after text is part of that text and doesn't join lines: the
+//!   logical line ends at that line break.
 //! - **(doc)** In an exercise line, `{~` opens a script block and the first
 //!   following `~}` closes it.
 //!   **(observed)** `{~}` isn't closed, whereas `{~~}` is. A `~}` inside a
 //!   script comment still closes the block, leaving any later `~}` as stray
-//!   text that produces an error at its `}`. Every line break inside the block
+//!   text that produces an error where the parser of its segment puts it (at
+//!   the `}` when the `~}` starts a line). Every line break inside the block
 //!   belongs to the same logical line, and a trailing `\` inside the block has
 //!   no special meaning. A single logical line may contain multiple blocks.
 //!   Once a block closes, the rest of the physical line follows the
 //!   continuation and script block rules again.
 //! - An unclosed script block extends to the end of the input and emits
-//!   exactly one [`Diagnostic`]. (Our own choice.) **(observed)** That
-//!   diagnostic points to the `{` of its `{~`.
+//!   exactly one [`Diagnostic`] of its own. (Our own choice.) **(observed)**
+//!   That diagnostic points to the `~` of its `{~` when a function call
+//!   comes directly before the block in a property value (for any key except
+//!   `warmup` and `superset`), with at most whitespace between them, and to
+//!   the `{` otherwise. A `\` between the call and the block puts it at the
+//!   `{`.
 //! - **(observed)** A diagnostic's line is the 1-based physical line number,
 //!   and its column is the 0-based offset from the start of that physical line.
 //!   **(observed)** Columns are measured in UTF-16 code units, so characters
@@ -43,7 +55,8 @@
 //! - Each exercise line is parsed into an [`ExerciseLine`]. An unclosed `{~`
 //!   consumes the remainder of its header or section; that header or section
 //!   isn't parsed, and the unclosed block is reported once. Any errors in
-//!   preceding segments are preserved. (Our own choice.)
+//!   preceding segments are preserved. (Our own choice.) The exercise module
+//!   lists the errors that are still reported from the unparsed segment.
 //! - **(doc)** Each exercise, week, and day line attaches the descriptions
 //!   written above it as [`Annotations`], along with any notes. (Our own
 //!   choice for the notes.) Other line kinds carry no annotations; see the
@@ -53,8 +66,9 @@ use std::fmt;
 
 use crate::annotation::{Annotations, Gap, Pending};
 use crate::diagnostic::{Diagnostic, Locator};
-use crate::exercise::{self, ExerciseLine};
-use crate::scan::script_block_end;
+use crate::exercise::{self, ExerciseExpected, ExerciseLine, LineEnd};
+use crate::property::BeforeScript;
+use crate::scan::{SyntaxError, Trimmed, is_space, script_block_end};
 
 /// Syntax elements expected by the line layer when an error occurs.
 #[non_exhaustive]
@@ -103,7 +117,7 @@ pub fn parse(source: &str) -> Parse {
                 None
             }
             LineKind::Description => {
-                pending.description(index, start, text);
+                pending.description(index, text);
                 None
             }
             LineKind::Week | LineKind::Day | LineKind::Exercise => {
@@ -111,15 +125,17 @@ pub fn parse(source: &str) -> Parse {
                     LineKind::Exercise => Gap::SeparatesDescriptions,
                     _ => Gap::JoinsDescriptions,
                 };
-                let (annotations, held) = pending.take(gap);
-                for error in held {
-                    errors.push(locator.diagnostic(error.start, error.end, error.expected));
-                }
-                Some(annotations)
+                Some(pending.take(gap))
             }
         };
         let exercise = (kind == LineKind::Exercise).then(|| {
-            let (exercise, line_errors) = exercise::parse(text, unclosed.is_some());
+            let line_end = match (unclosed, ending) {
+                (Some(open), _) => LineEnd::UnclosedBlock(open - start),
+                (None, LineEnding::Eof) => LineEnd::Text,
+                (None, _) if end == source.len() => LineEnd::LastBreak,
+                (None, _) => LineEnd::Break,
+            };
+            let (exercise, line_errors) = exercise::parse(text, line_end);
             for error in line_errors {
                 errors.push(locator.diagnostic(
                     start + error.start,
@@ -130,7 +146,14 @@ pub fn parse(source: &str) -> Parse {
             exercise
         });
         if let Some(open) = unclosed {
-            errors.push(locator.diagnostic(open, open + 2, LineExpected::ScriptBlockClose.into()));
+            let before = exercise::before_script(text, open - start);
+            if let BeforeScript::Text(extra) = before {
+                let error = SyntaxError::at(text, extra, ExerciseExpected::SectionEnd);
+                let (from, to) = (start + error.start, start + error.end);
+                errors.push(locator.diagnostic(from, to, error.expected));
+            }
+            let at = open + usize::from(matches!(before, BeforeScript::Call));
+            errors.push(locator.diagnostic(at, open + 2, LineExpected::ScriptBlockClose.into()));
         }
         lines.push(Line {
             kind,
@@ -165,7 +188,13 @@ fn exercise_line_end(source: &str, start: usize) -> Result<usize, UnclosedBlock>
             [b'\n', ..] => {
                 let joined = &source[start..i];
                 let physical = joined.rsplit_once('\n').map_or(joined, |(_, last)| last);
-                if !physical.trim_end().ends_with('\\') {
+                let Some(before) = physical.before_spaces().strip_suffix('\\') else {
+                    return Ok(i + 1);
+                };
+                // In a header, a `\` immediately after text is part of that
+                // text.
+                let in_header = !joined.contains('/');
+                if in_header && before.ends_with(|c: char| !is_space(c)) {
                     return Ok(i + 1);
                 }
             }
@@ -284,7 +313,7 @@ pub enum LineKind {
 }
 
 fn classify(physical: &str) -> LineKind {
-    let unindented = physical.trim_start();
+    let unindented = physical.after_spaces();
     if unindented.is_empty() {
         LineKind::Blank
     } else if unindented.starts_with("///") {
@@ -327,7 +356,7 @@ mod tests {
     use super::LineEnding::{CrLf, Eof, Lf};
     use super::LineKind::*;
     use super::*;
-    use crate::{DescriptionContent, ExerciseExpected, Expected, HeaderExpected};
+    use crate::{ExerciseExpected, Expected, HeaderExpected};
     use std::ops::Range;
 
     fn assert_lines(source: &str, expected: &[(LineKind, &str, LineEnding)]) {
@@ -439,10 +468,23 @@ mod tests {
     }
 
     #[test]
-    fn backslash_with_no_following_line_is_not_an_error() {
-        assert_lines("Plank / 1x1 \\", &[(Exercise, "Plank / 1x1 \\", Eof)]);
+    fn backslash_before_the_last_line_break_is_not_an_error() {
         assert_lines("Plank / 1x1 \\\n", &[(Exercise, "Plank / 1x1 \\", Lf)]);
         assert_lines("Plank / 1x1 \\\r\n", &[(Exercise, "Plank / 1x1 \\", CrLf)]);
+        assert_lines(
+            "Plank / 1x1 \\\n\n## Rest",
+            &[(Exercise, "Plank / 1x1 \\\n", Lf), (Day, "## Rest", Eof)],
+        );
+    }
+
+    #[test]
+    fn backslash_that_ends_the_text_is_an_error_immediately_after_it() {
+        for (source, column) in [("Plank / 1x1 \\", 13), ("Plank / 1x1\\ \t", 12)] {
+            let parse = parse(source);
+            let positions: Vec<_> = parse.errors.iter().map(|e| (e.line, e.column)).collect();
+            assert_eq!(positions, [(1, column)], "{source:?}");
+            assert_eq!(parse.tree.to_string(), source);
+        }
     }
 
     #[test]
@@ -581,17 +623,24 @@ mod tests {
     }
 
     #[test]
-    fn whitespace_only_lines_are_blank() {
+    fn lines_of_spaces_tabs_and_carriage_returns_are_blank() {
         assert_lines(
-            "\n  \n\t \r\n\u{a0}\n# Base",
+            "\n  \n\t \r\n\r\r\n# Base",
             &[
                 (Blank, "", Lf),
                 (Blank, "  ", Lf),
                 (Blank, "\t ", CrLf),
-                (Blank, "\u{a0}", Lf),
+                (Blank, "\r", CrLf),
                 (Week, "# Base", Eof),
             ],
         );
+    }
+
+    #[test]
+    fn other_unicode_whitespace_is_text() {
+        let parse = parse("\u{a0}\n\u{2003}# Base\n\u{b}// Slow\n\u{feff}");
+        let kinds: Vec<_> = parse.tree.lines().iter().map(Line::kind).collect();
+        assert_eq!(kinds, [Exercise; 4]);
     }
 
     #[test]
@@ -694,13 +743,7 @@ mod tests {
     }
 
     fn check_description_errors(source: &str) {
-        let parse = parse(source);
-        let annotations = parse.tree.lines().iter().filter_map(Line::annotations);
-        let invalid = annotations
-            .flat_map(Annotations::descriptions)
-            .filter(|description| description.content() == &DescriptionContent::Invalid)
-            .count();
-        assert_eq!(parse.errors.len(), invalid, "{source:?}");
+        assert_eq!(parse(source).errors, [], "{source:?}");
     }
 
     fn check_lossless(source: &str) {
@@ -728,11 +771,11 @@ mod tests {
         assert!(unclosed.len() <= 1, "{source:?}");
         for error in unclosed {
             let physical = source.split('\n').nth(error.line - 1).unwrap();
-            let at = crate::exercise::tests::byte_at_column(physical, error.column);
+            let at = crate::testing::byte_at_column(physical, error.column);
             assert!(physical[at..].starts_with("{~"), "{source:?}");
         }
         check_annotations(source, lines);
-        crate::exercise::tests::assert_errors_are_in_source_order(source, &parse.errors);
+        crate::testing::assert_errors_are_in_source_order(source, &parse.errors);
     }
 
     fn check_annotations(source: &str, lines: &[Line]) {

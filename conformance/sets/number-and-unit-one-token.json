@@ -1,9 +1,13 @@
 {
   "rules": ["sets.number-and-unit-one-token"],
   "diagnostics": [
-    { "line": 2, "column": 19, "found": "kg", "expected": "sets.count-or-unit" },
-    { "line": 3, "column": 25, "found": "%", "expected": "sets.count-or-unit" },
-    { "line": 4, "column": 21, "found": "s", "expected": "sets.count-or-unit" }
+    {
+      "line": 2,
+      "column": 19,
+      "found": "kg",
+      "expected": "sets.count-or-unit"
+    },
+    { "line": 3, "column": 25, "found": "%", "expected": "sets.count-or-unit" }
   ],
   "tree": {
     "lines": [
@@ -13,7 +17,11 @@
           {
             "kind": "sets",
             "groups": [
-              { "modifiers": [{ "kind": "load", "amount": "100", "unit": "lb" }] }
+              {
+                "modifiers": [
+                  { "kind": "load", "amount": "100", "unit": "lb" }
+                ]
+              }
             ]
           }
         ]

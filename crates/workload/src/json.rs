@@ -84,6 +84,14 @@ impl From<u32> for Value {
     }
 }
 
+impl From<i32> for Value {
+    fn from(value: i32) -> Self {
+        Self::Number(Number {
+            text: value.to_string(),
+        })
+    }
+}
+
 impl From<u64> for Value {
     fn from(value: u64) -> Self {
         Self::Number(value.into())
@@ -358,7 +366,7 @@ impl Parser<'_> {
             }
             _ => {
                 return Err(
-                    self.expected("an escape: `\"`, `\\`, `/`, `b`, `f`, `n`, `r`, `t` or `u`")
+                    self.expected("an escape: `\"`, `\\`, `/`, `b`, `f`, `n`, `r`, `t`, or `u`")
                 );
             }
         };
@@ -610,7 +618,7 @@ mod tests {
             ),
             (
                 r#""\x""#,
-                "line 1, column 3: expected an escape: `\"`, `\\`, `/`, `b`, `f`, `n`, `r`, `t` or `u`, found `x`",
+                "line 1, column 3: expected an escape: `\"`, `\\`, `/`, `b`, `f`, `n`, `r`, `t`, or `u`, found `x`",
             ),
             (
                 r#""\u12""#,

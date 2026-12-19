@@ -1,0 +1,16 @@
+{
+  "rules": ["exercises.identity"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Front Squat", "equipment": "barbell" },
+    { "name": "Squat", "equipment": "barbell" }
+  ],
+  "resolution": [
+    {
+      "line": 4,
+      "column": 0,
+      "expected": "resolve.exercise-once-per-day",
+      "week": 1
+    }
+  ]
+}

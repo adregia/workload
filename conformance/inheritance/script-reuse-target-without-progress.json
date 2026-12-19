@@ -1,0 +1,16 @@
+{
+  "rules": ["inheritance.progress"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Bench Press", "equipment": "barbell" },
+    { "name": "Squat", "equipment": "barbell" }
+  ],
+  "resolution": [
+    {
+      "line": 4,
+      "column": 20,
+      "expected": "resolve.target-with-script",
+      "week": 1
+    }
+  ]
+}

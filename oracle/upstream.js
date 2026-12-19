@@ -44,7 +44,31 @@ const NAMES_ONLY_THIS_FILE_MAY_USE = [
   "userPrompted",
   "notused",
   "vtype",
+  "defaultEquipment",
+  "exerciseType",
+  "leverageMachine",
+  "medicineball",
+  "trapbar",
+  "ezbar",
 ];
+
+// How a program writes each of upstream's equipment keys after an exercise
+// name. Each name was found by running one line with it through the
+// evaluator (session 15 in Liftosaur Findings): the keys themselves aren't
+// accepted there, apart from those written the same way.
+const EQUIPMENT_AS_WRITTEN = {
+  barbell: "barbell",
+  dumbbell: "dumbbell",
+  kettlebell: "kettlebell",
+  cable: "cable",
+  band: "band",
+  bodyweight: "bodyweight",
+  smith: "smith machine",
+  leverageMachine: "leverage machine",
+  medicineball: "medicine ball",
+  trapbar: "trap bar",
+  ezbar: "ez bar",
+};
 
 function main() {
   const args = parseArgs(process.argv.slice(2));
@@ -104,7 +128,12 @@ async function lead(args) {
     }
   }
   const named = cases.map((c, index) => ({ name: c.name, input: c.input, ...results[index] }));
-  const file = { upstream: upstreamCommit(args.upstream), exercises: exercises || [], cases: named };
+  const file = {
+    upstream: upstreamCommit(args.upstream),
+    equipment: Object.values(EQUIPMENT_AS_WRITTEN),
+    exercises: exercises || [],
+    cases: named,
+  };
   fs.mkdirSync(path.dirname(args.out), { recursive: true });
   fs.writeFileSync(args.out, `${JSON.stringify(file, null, 2)}\n`);
   const count = (test) => named.filter(test).length;
@@ -243,7 +272,10 @@ function loadUpstream(upstream) {
   const { Settings_build } = load("src/models/settings");
   const { Exercise_all } = load("src/models/exercise");
   return {
-    exercises: () => Exercise_all(Settings_build().exercises).map((exercise) => exercise.name),
+    exercises: () =>
+      Exercise_all(Settings_build().exercises).map((exercise) => {
+        return { name: exercise.name, equipment: writtenEquipment(exercise.defaultEquipment) };
+      }),
     evaluateFull: (text, settings) => evaluator.PlannerEvaluator_evaluateFull(text, settings),
     storedWeeks: (text) => program.PlannerProgram_evaluateText(text),
     evaluateStored: (weeks, settings) =>
@@ -316,10 +348,19 @@ function exercise(e) {
   }));
   const shown = descriptions.find((d) => d.current) || descriptions[0];
   const projected = {
-    exercise: { label: e.label ?? null, names: variations.map((v) => v.name.toLowerCase()) },
+    exercise: {
+      label: e.label != null ? e.label.toLowerCase() : null,
+      names: variations.map((v) => v.name.toLowerCase()),
+      equipment: variations.map((v) => writtenEquipment(v.exerciseType && v.exerciseType.equipment)),
+    },
   };
-  if (marked) projected.variants = variations.map((v) => ({ current: Boolean(v.isCurrent) }));
-  const setsMarked = e.evaluatedSetVariations.some((v) => v.isCurrent);
+  // Upstream flags every marked variant and set variation. Workload reports which
+  // one is current: the first marked. Which of several the app uses is a pending
+  // in-app test, so only the first mark is compared.
+  const firstMarked = variations.findIndex((v) => v.isCurrent);
+  if (marked) projected.variants = variations.map((v, index) => ({ current: index === firstMarked }));
+  const firstMarkedSets = e.evaluatedSetVariations.findIndex((v) => v.isCurrent);
+  const setsMarked = firstMarkedSets !== -1;
   return {
     ...projected,
     description: shown ? shown.text : null,
@@ -327,7 +368,7 @@ function exercise(e) {
     warmup: warmup(e),
     setVariations: e.evaluatedSetVariations.map((v, index) => ({
       variation: index + 1,
-      ...(setsMarked ? { current: Boolean(v.isCurrent) } : {}),
+      ...(setsMarked ? { current: index === firstMarkedSets } : {}),
       sets: v.sets.map((s, i) => workingSet(s, i)),
     })),
     progression: progression(e.progress),
@@ -336,6 +377,7 @@ function exercise(e) {
       tags: e.tags || [],
       descriptions,
       update: Boolean(e.update),
+      progressState: progressState(e.progress),
       current: {
         variants: variations.map((v) => Boolean(v.isCurrent)),
         setVariations: e.evaluatedSetVariations.map((v) => Boolean(v.isCurrent)),
@@ -344,13 +386,20 @@ function exercise(e) {
   };
 }
 
+function writtenEquipment(key) {
+  if (key === undefined || key === null) return null;
+  const written = EQUIPMENT_AS_WRITTEN[key];
+  if (written === undefined) throw new Error(`no written name is known for the equipment ${key}`);
+  return written;
+}
+
 function workingSet(s, index) {
   return {
     set: index + 1,
     reps: { min: s.minrep ?? s.maxrep, max: s.minrep != null ? s.maxrep : null, amrap: Boolean(s.isAmrap) },
     load: s.weight ? { amount: s.weight.value, unit: s.weight.unit } : null,
     asksLoad: Boolean(s.askWeight),
-    rpe: s.rpe != null ? { value: s.rpe, logs: Boolean(s.logRpe) } : null,
+    rpe: s.rpe != null || s.logRpe ? { value: s.rpe ?? null, logs: Boolean(s.logRpe) } : null,
     timer: s.setTimer != null ? { seconds: s.setTimer, countsUp: Boolean(s.isOverflowSetTimer) } : null,
     rest: s.timer ?? null,
     auto: Boolean(s.auto),
@@ -380,6 +429,17 @@ function warmup(e) {
     }
   }
   return { kind: "sets", sets };
+}
+
+function progressState(progress) {
+  if (!progress || !progress.state) return null;
+  const state = {};
+  for (const name of Object.keys(progress.state)) {
+    const value = progress.state[name];
+    const measured = value !== null && typeof value === "object";
+    state[name] = measured ? { amount: value.value, unit: value.unit } : { amount: value ?? null, unit: null };
+  }
+  return state;
 }
 
 function progression(progress) {

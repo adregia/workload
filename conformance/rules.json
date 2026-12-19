@@ -26,8 +26,8 @@
   },
   {
     "id": "lines.whitespace-only-blank",
-    "rule": "A line containing only whitespace (including tabs, lone carriage returns, or non-breaking spaces) is treated as blank.",
-    "source": "observed, session 8"
+    "rule": "A line containing only spaces, tabs, and carriage returns is treated as blank. A line holding any other whitespace character, such as a non-breaking space, is not blank.",
+    "source": "observed, sessions 8 and 16"
   },
   {
     "id": "lines.heading-one-physical-line",
@@ -41,8 +41,8 @@
   },
   {
     "id": "lines.continuation",
-    "rule": "A `\\` following section text at the end of a physical line joins the next physical line. Trailing whitespace after `\\` is allowed, the continued line may be empty, and a trailing `\\` on the final line isn't an error.",
-    "source": "observed, sessions 5 and 6"
+    "rule": "A `\\` following section text at the end of a physical line joins the next physical line. Trailing whitespace after `\\` is allowed, the continued line may be empty, and a `\\` before the final line break isn't an error. A `\\` that ends the text with no line break after it is an error immediately after it.",
+    "source": "observed, sessions 5, 6, and 16"
   },
   {
     "id": "lines.continuation-joins-heading",
@@ -51,8 +51,8 @@
   },
   {
     "id": "lines.continuation-misplaced",
-    "rule": "Outside script blocks, a `\\` is rejected as an error if it appears immediately after the exercise name, mid-line, immediately after `/`, or before a continued line that doesn't start with `/`.",
-    "source": "observed, sessions 6 and 8"
+    "rule": "Outside script blocks, a `\\` that doesn't end its physical line is an error: at the text after it when the break of its line ends the text, at a second `\\` that follows it, and immediately after it otherwise. Inside the parentheses of a function call, the error is at the `\\`. After a `\\` that ends its line, a next line that doesn't start with `/` is an error at the first column of that line, unless the section before the `\\` has an error of its own.",
+    "source": "observed, sessions 6, 8, 14, 16, and 17"
   },
   {
     "id": "lines.script-block-bounds",
@@ -61,8 +61,8 @@
   },
   {
     "id": "lines.script-block-unclosed",
-    "rule": "An unclosed `{~` produces a single error reported at its opening `{`.",
-    "source": "observed, session 8"
+    "rule": "An unclosed `{~` produces an error at its `~` when a function call comes immediately before it in a property value, and at its `{` otherwise, including when a `\\` separates the call from the block. An error in the text before the block is reported as well. A header takes no script, so a block in a header is reported at its `{`, after the first error that the header has before it.",
+    "source": "observed, sessions 8, 17, 19, and 21"
   },
   {
     "id": "lines.script-comment-close",
@@ -71,13 +71,13 @@
   },
   {
     "id": "program.day-needs-week",
-    "rule": "A day line without a preceding week line is reported as an error at column 0 (for an unindented day line). Exercise lines beneath that day line don't produce separate structural errors.",
-    "source": "observed, session 12"
+    "rule": "A day line without a preceding week line is reported as an error at the first character of the line that isn't whitespace. Exercise lines beneath that day line don't produce separate structural errors.",
+    "source": "observed, sessions 12 and 14"
   },
   {
     "id": "program.exercise-needs-day",
-    "rule": "An exercise line without a preceding day line in its week is reported as an error at column 0 (for an unindented exercise line). This covers exercises before the first heading, between a week heading and that week's first day heading, and in a program with no headings at all.",
-    "source": "observed, session 11"
+    "rule": "An exercise line without a preceding day line in its week is reported as an error at the first character of the line that isn't whitespace. This covers exercises before the first heading, between a week heading and that week's first day heading, and in a program with no headings at all.",
+    "source": "observed, sessions 11 and 14"
   },
   {
     "id": "program.empty-week-and-day",
@@ -101,13 +101,13 @@
   },
   {
     "id": "header.name-characters",
-    "rule": "An exercise name can't contain `/`, `{`, `}`, `(`, `)`, `#`, `[`, `]`, `|`, `!`, or `:`, aside from a leading `!` marking the current variant. Digits, `-`, `'`, and non-ASCII letters are allowed.",
-    "source": "observed, sessions 4 and 7"
+    "rule": "An exercise name can't contain `/`, `{`, `}`, `(`, `)`, `#`, `[`, `]`, `|`, or `!`, aside from a leading `!` marking the current variant. Digits, `-`, `'`, non-ASCII letters, and a `:` after the label are allowed.",
+    "source": "observed, sessions 4, 7, and 17"
   },
   {
     "id": "header.bar-in-label",
-    "rule": "A `|` appearing before the label's `:` is rejected as an error.",
-    "source": "observed, session 7"
+    "rule": "A `|` always separates exercise variations, so text with a `|` before a `:` is a first variation followed by a labeled one. A label on a second or later variation is accepted and dropped.",
+    "source": "observed, sessions 7, 14, and 17"
   },
   {
     "id": "header.week-range-both-ends",
@@ -116,8 +116,8 @@
   },
   {
     "id": "header.second-week-range-ignored",
-    "rule": "A second week range inside the position bracket is accepted and ignored, with or without a preceding order number.",
-    "source": "observed, sessions 3 and 7"
+    "rule": "A position bracket contains a list of order numbers and week ranges, with or without commas. The first order number and the first week range are used, and every later one is accepted and ignored.",
+    "source": "observed, sessions 3, 7, 14, and 15"
   },
   {
     "id": "header.bracket-whitespace",
@@ -131,8 +131,8 @@
   },
   {
     "id": "header.text-after-bracket",
-    "rule": "Only whitespace may follow the closing `]` of a position bracket.",
-    "source": "observed, session 7"
+    "rule": "Only whitespace may follow the closing `]` of a position bracket. The error is at the text when it starts with one of `!`, `(`, `)`, `[`, `]`, `{`, `|`, or `}` or with `\\`, and immediately after the `]` otherwise.",
+    "source": "observed, sessions 7 and 16"
   },
   {
     "id": "sets.modifiers-either-side",
@@ -141,13 +141,13 @@
   },
   {
     "id": "sets.optional-whitespace",
-    "rule": "Whitespace around `/`, `x`, `|`, `+`, and `-` (as well as after `@`) is ignored, and whitespace between modifiers is optional.",
-    "source": "observed, sessions 1 and 7"
+    "rule": "Whitespace around `/`, `x`, `+`, and `-` (as well as after `@`) is ignored, and whitespace between modifiers is optional.",
+    "source": "observed, sessions 1, 7, and 16"
   },
   {
     "id": "sets.number-and-unit-one-token",
-    "rule": "A number and its unit form a single token, so whitespace between them is rejected as an error.",
-    "source": "observed, session 7"
+    "rule": "A number and its weight or percentage unit form a single token, so whitespace between them is rejected as an error. Whitespace is accepted before the `s` of a rest written alone.",
+    "source": "observed, sessions 7 and 16"
   },
   {
     "id": "sets.decimals",
@@ -171,8 +171,8 @@
   },
   {
     "id": "sets.second-count-and-reps",
-    "rule": "A second count-`x`-reps item within a set group (without an intervening `,`) is accepted and preserved as written.",
-    "source": "observed, session 7"
+    "rule": "A second count-`x`-reps item within a set group (without an intervening `,`) is accepted. The digits of its count join the end of the first item's reps, and the rest of the item is dropped, as is every later item. A `+` on the first item's reps is dropped, and a `+` immediately before the `x` of the second item makes the sets AMRAP.",
+    "source": "observed, sessions 7, 14, and 20"
   },
   {
     "id": "reuse.label",
@@ -191,13 +191,13 @@
   },
   {
     "id": "descriptions.reuse-is-whole-description",
-    "rule": "Trailing text following a description reuse prevents it from being treated as a reuse.",
-    "source": "observed, session 9"
+    "rule": "Trailing text following a description reuse prevents it from being treated as a reuse. The text stays as written, and it isn't an error.",
+    "source": "observed, sessions 9 and 14"
   },
   {
     "id": "exercises.unknown-name",
-    "rule": "An exercise name absent from the caller's exercise list is reported as an error. Because the list includes both built-in and custom exercises, custom exercises are accepted.",
-    "source": "observed, session 1"
+    "rule": "An exercise name absent from the caller's exercise list is reported as an error at the first character of its line that isn't whitespace, whichever name on the line is unknown. Because the list includes both built-in and custom exercises, custom exercises are accepted.",
+    "source": "observed, sessions 1 and 14"
   },
   {
     "id": "exercises.name-case",
@@ -261,8 +261,8 @@
   },
   {
     "id": "sets.section-wide-values",
-    "rule": "A section-wide override replaces the corresponding modifier across every set group, and later overrides supersede earlier ones.",
-    "source": "observed, session 1"
+    "rule": "A section-wide value replaces the matching value of every set group, in every set variation. When two values of one kind are written, in one section or across sections, the first is used.",
+    "source": "observed, sessions 1 and 14"
   },
   {
     "id": "sets.section-wide-after-reuse",
@@ -281,12 +281,412 @@
   },
   {
     "id": "descriptions.nearest-earlier-week",
-    "rule": "An exercise line written without a description inherits the description of the same exercise on that day from the nearest earlier week.",
-    "source": "observed, session 3"
+    "rule": "An exercise line written without a description inherits the description of the same exercise on that day from the nearest earlier week. The search stops at a week that doesn't have that day.",
+    "source": "observed, sessions 3 and 20"
   },
   {
     "id": "descriptions.first-without-mark",
     "rule": "When multiple descriptions precede an exercise line and none is marked with `!`, the first description is used.",
     "source": "observed, session 8"
+  },
+  {
+    "id": "sets.first-of-a-kind",
+    "rule": "When a set group has two values of one kind, the first is used. That applies to weights, percentages, RPEs, labels, set timers, and rests.",
+    "source": "observed, session 14"
+  },
+  {
+    "id": "sets.timer-rest-over-rest",
+    "rule": "With a rest and a set timer in one set group, the rest of the set timer is used, in either order.",
+    "source": "observed, session 14"
+  },
+  {
+    "id": "sets.ask-weight-and-point",
+    "rule": "`? +` and an empty label `()` are syntax errors. A number may start with a decimal point (`.5kg`), and may not end with one.",
+    "source": "observed, session 14"
+  },
+  {
+    "id": "sets.amrap-on-group",
+    "rule": "A `+` after the reps marks every set of its group as AMRAP (as many reps as possible).",
+    "source": "observed, session 14"
+  },
+  {
+    "id": "sets.section-wide-forms",
+    "rule": "A section-wide section accepts `?+` and a label, which change nothing, skips a leading `!`, and may separate its values with commas.",
+    "source": "observed, session 14"
+  },
+  {
+    "id": "sets.timer-no-whitespace",
+    "rule": "A set timer contains no whitespace: nothing separates its seconds, its `+`, its `|`, and its rest.",
+    "source": "observed, session 16"
+  },
+  {
+    "id": "sets.count-needs-reps",
+    "rule": "A count and an `x` with no reps after them are an error immediately after the `x`.",
+    "source": "observed, session 16"
+  },
+  {
+    "id": "sets.modifier-only-group",
+    "rule": "A group with no count-`x`-reps item is accepted. Its values apply to every set of the line like section-wide values, in the order in which they are written, and a label in it is dropped.",
+    "source": "observed, session 17"
+  },
+  {
+    "id": "sets.empty-group",
+    "rule": "Nothing between two commas, or after the last comma, is an error immediately after the comma before it. A comma that starts a set list is an error at the comma.",
+    "source": "observed, session 17"
+  },
+  {
+    "id": "sets.rpe-needs-number",
+    "rule": "An `@` with no number and no `+` after it is an error immediately after the `@`, or at one of `!`, `)`, `[`, `]`, `{`, `|`, or `}` that follows it.",
+    "source": "observed, sessions 17 and 20"
+  },
+  {
+    "id": "sets.auto-whole-word",
+    "rule": "`auto` is a whole word, so `auto1` is an error at the word.",
+    "source": "observed, session 17"
+  },
+  {
+    "id": "sets.bare-number",
+    "rule": "A number with no unit and no `x` is an error at the text after it. The error is immediately after the number when a `,`, nothing, or another kind of number follows it (such as `60s`, `2x5`, or `1.5`). With a `+` after the number, the error is immediately after the `+`, unless a whole number alone or one of `!`, `)`, `[`, `]`, `{`, `|`, or `}` follows it.",
+    "source": "observed, sessions 17 and 20"
+  },
+  {
+    "id": "sets.label-text",
+    "rule": "A set label is trimmed of the spaces and tabs just inside its parentheses. It can't contain `(`, `)`, `/`, `{`, `}`, `[`, `]`, `!`, `|`, or `#`.",
+    "source": "observed, session 14"
+  },
+  {
+    "id": "sets.label-backslash",
+    "rule": "A `\\` immediately after another character in a set label is part of the label, unless it ends its line. A `\\` at the start of a label or after a space is an error.",
+    "source": "observed, session 17"
+  },
+  {
+    "id": "sets.signed-weight",
+    "rule": "A weight or percentage may have a `-` or `+` directly before its number. A `-` makes it negative, and a `+` asks for the weight, like a `+` after the unit. A sign with anything else after it is the `-` of a rep range or the `+` of an AMRAP set, and a rep range's `-` with a weight after it is an error immediately after the `-`.",
+    "source": "observed, session 18"
+  },
+  {
+    "id": "sets.unreadable-after-comma",
+    "rule": "After a comma, text that can't start a group is an error at that text when the rest of the list parses without the first token of the text, and immediately after the comma otherwise. One of `!`, `(`, `)`, `[`, `]`, `{`, `|`, or `}` is always an error at the character.",
+    "source": "observed, session 18"
+  },
+  {
+    "id": "header.variation-equipment",
+    "rule": "Each exercise variation may have its own equipment after a comma.",
+    "source": "observed, session 14"
+  },
+  {
+    "id": "header.empty-label-and-name",
+    "rule": "An empty label (`: Squat`) is no label, and neither is a label of only padding, such as a no-break space. The same applies to the label of a reuse. A label with nothing after its colon has an empty name, which is an unknown exercise and no syntax error. A missing name after a `|` is an error immediately after the `|`, and a missing name after a `!` is an error immediately after the `!`.",
+    "source": "observed, sessions 17 and 21"
+  },
+  {
+    "id": "header.name-taken-whole",
+    "rule": "A header name that ends with a comma, or that has two commas, is no syntax error. The text after the first comma is equipment that no equipment list holds, so the line names an unknown exercise.",
+    "source": "observed, session 17"
+  },
+  {
+    "id": "header.backslash-in-name",
+    "rule": "A `\\` directly after text in a label, a name, or equipment is part of that text, and it never joins lines: when it ends its physical line, the next line is parsed on its own. A `\\` at the start of a header or after whitespace in it is an error at that `\\`, also when an earlier `\\` in the header is text.",
+    "source": "observed, sessions 17 and 21"
+  },
+  {
+    "id": "lines.empty-section",
+    "rule": "An empty section is accepted and skipped.",
+    "source": "observed, session 14"
+  },
+  {
+    "id": "lines.section-word",
+    "rule": "A section that starts with a word and has no `:` after it is an error immediately after the word, or at a character after it that is one of `!`, `(`, `)`, `[`, `]`, `{`, `|`, or `}`. `none` as a whole section is an error at its start.",
+    "source": "observed, session 16"
+  },
+  {
+    "id": "lines.only-space-and-tab",
+    "rule": "Only a space and a tab separate the parts of a line. A non-breaking space, a vertical tab, a form feed, a next-line character, a byte-order mark, and every other Unicode space are text.",
+    "source": "observed, session 16"
+  },
+  {
+    "id": "lines.names-trimmed",
+    "rule": "Labels, exercise names, equipment, reuse names, heading names, and description text are trimmed of the whitespace that JavaScript's `trim` removes, except U+0085, and of U+FEFF. Set labels and superset names are trimmed of spaces and tabs only.",
+    "source": "observed, session 16"
+  },
+  {
+    "id": "properties.unknown-key",
+    "rule": "A property key that isn't one of the known keys is an error at the key. The value is parsed first, so a syntax error in the value is reported instead. Keys are case-sensitive, and may start with `_`.",
+    "source": "observed, session 16"
+  },
+  {
+    "id": "properties.value-grammar",
+    "rule": "Every property value is `none`, a number, or a name with optional arguments in parentheses and an optional script block. Its syntax is checked before its function is looked up. A value that is only a number is an error at the key, and an empty value is an error immediately after the colon.",
+    "source": "observed, session 16"
+  },
+  {
+    "id": "properties.unreadable-value",
+    "rule": "Text that can't start a value is an error at that text when the rest of the value parses without the first token of the text, or when the text is, or is followed by, one of `!`, `(`, `)`, `[`, `]`, `{`, `|`, or `}`. Otherwise the error is immediately after the colon.",
+    "source": "observed, session 18"
+  },
+  {
+    "id": "properties.number-list",
+    "rule": "A value that starts with a number may contain several: weights, and whole numbers with an optional `s` or with an `x` and a second whole number, separated by whitespace or commas. A comma needs a number after it, and a number with a decimal point needs a weight unit.",
+    "source": "observed, session 18"
+  },
+  {
+    "id": "properties.argument-errors",
+    "rule": "An argument of the wrong kind or count in a built-in progression is an error at the function name. Text that can't start an argument is an error at that text. For the first argument, the error is immediately after the `(` instead, unless the first token of the text is followed by at most one word and then a `)` or `,`.",
+    "source": "observed, session 16"
+  },
+  {
+    "id": "properties.named-arguments",
+    "rule": "A named argument (`name: value`) counts as an argument of a built-in progression. Where a weight goes, it's accepted when its value has a unit, and supplies `0lb`; where a count goes, it's an error at the name. `tags` drops named arguments. A count needs a digit before its decimal point, and only its whole part is used.",
+    "source": "observed, session 17"
+  },
+  {
+    "id": "properties.lp-defaults",
+    "rule": "`lp()` is accepted with an increase of `0lb`, and `lp(5lb, 0)` is accepted.",
+    "source": "observed, session 14"
+  },
+  {
+    "id": "properties.custom-needs-script",
+    "rule": "`custom(...)` with no script block and no script reuse is an error at `custom`. State variables on `update:` are an error at `custom`.",
+    "source": "observed, session 14"
+  },
+  {
+    "id": "properties.warmup-items",
+    "rule": "A warmup item contains reps (with an optional count and `x` before them), one weight or percentage, and one rest, in any order. A number alone is the reps of one set, and a weight alone is one set of one rep. A rep range, a `+`, `?+`, a set timer, `auto`, a label, an RPE, and a second reps item are errors.",
+    "source": "observed, session 18"
+  },
+  {
+    "id": "properties.repeated-key",
+    "rule": "Two sections of one key on a line are accepted. When a line has two `progress:` or two `superset:` sections, the last is used, and two `warmup:` sections supply the sets of both in order.",
+    "source": "observed, session 14"
+  },
+  {
+    "id": "properties.used-value",
+    "rule": "`used:` takes any value that parses as a property value, and each one leaves the exercise out.",
+    "source": "observed, session 17"
+  },
+  {
+    "id": "properties.superset-name",
+    "rule": "A superset name is the rest of its section, trimmed of spaces and tabs. It can't contain `!`, `(`, `)`, `[`, `]`, `{`, `|`, or `}`.",
+    "source": "observed, session 17"
+  },
+  {
+    "id": "properties.tags",
+    "rule": "`id: tags(...)` takes whole numbers, and an empty `tags()` is an error at `tags`.",
+    "source": "observed, session 14"
+  },
+  {
+    "id": "exercises.equipment-with-name",
+    "rule": "Equipment is checked together with the name: a name with equipment that isn't in the equipment list is an unknown exercise. Any known equipment is accepted with any known exercise.",
+    "source": "observed, session 14"
+  },
+  {
+    "id": "exercises.unused-template",
+    "rule": "`used: none` applies to its exercise in the whole program: every line of that exercise, in any week, is left out of the workout, and a name that isn't in the exercise list is accepted on those lines. A copy repeated into a week before its own line's week takes nothing from the other lines of its exercise, so it's left out only when its own line has `used: none`.",
+    "source": "observed, sessions 14 and 20"
+  },
+  {
+    "id": "exercises.identity",
+    "rule": "An exercise is identified by its label and by the name and equipment of each of its variations. Labels, names, and equipment compare without case, and a name with no equipment has the default equipment of its exercise.",
+    "source": "observed, session 14"
+  },
+  {
+    "id": "reuse.equipment",
+    "rule": "A reuse name may have equipment after a comma, and then finds only a line of that exercise with that equipment.",
+    "source": "observed, session 14"
+  },
+  {
+    "id": "reuse.own-line",
+    "rule": "A line counts as a match for its own reuse. A reuse of its own exercise with no week and day therefore finds several lines, which is an error.",
+    "source": "observed, session 14"
+  },
+  {
+    "id": "reuse.last-of-two",
+    "rule": "When a line has two reuses, the last is used.",
+    "source": "observed, session 14"
+  },
+  {
+    "id": "reuse.name-forms",
+    "rule": "In a reuse, an empty label is no label, and a name may contain further `:` characters. An empty name, and a name with more than one comma, are no syntax errors and find no exercise. Nothing after the `...` is an error immediately after the dots, and a decimal point in the bracket is an error at the point.",
+    "source": "observed, session 17"
+  },
+  {
+    "id": "reuse.section-wide-values",
+    "rule": "The section-wide values of the target line fill in the values that the reused sets don't have, and the section-wide values of the reusing line replace them.",
+    "source": "observed, session 15"
+  },
+  {
+    "id": "reuse.progress-none-target",
+    "rule": "A reuse of a line with `progress: none` copies no progression, and its exercise then takes none from a later reuse either. A reuse that comes before it still copies one.",
+    "source": "observed, sessions 17 and 19"
+  },
+  {
+    "id": "repeats.two-sources",
+    "rule": "When two lines from other weeks repeat the same exercise onto one day, the line written first is used, and it isn't an error.",
+    "source": "observed, session 14"
+  },
+  {
+    "id": "repeats.day-order",
+    "rule": "A line keeps the position that it has among the exercise lines of the day where it's written. When two lines have the same position, a repeated line comes before a written one, and two repeated lines are in source order. A line with `used: none` doesn't count as a position. Another line of its exercise, which is left out as well, does.",
+    "source": "observed, sessions 15 and 20"
+  },
+  {
+    "id": "inheritance.progress",
+    "rule": "The first `progress:` that an exercise writes, other than `none`, applies to every line of that exercise, earlier ones included. A reuse copies the progression of its target only for an exercise that writes none, and a copied progression never conflicts with a written one. A copy repeated into a week before its own line's week doesn't count as the first to write a progression. It takes the exercise's progression only when its own line has a `progress:` section or copies a progression through a set reuse, and a reuse of such a copy copies nothing.",
+    "source": "observed, sessions 14, 20, and 21"
+  },
+  {
+    "id": "inheritance.warmup",
+    "rule": "A warmup carries to the later lines of its exercise, and a reuse also copies a warmup that its target line inherits.",
+    "source": "observed, session 14"
+  },
+  {
+    "id": "inheritance.update",
+    "rule": "An `update:` script applies to the same exercise on other days and in other weeks.",
+    "source": "observed, session 14"
+  },
+  {
+    "id": "inheritance.script-reuse",
+    "rule": "The exercise named in `custom() { ...Name }` is found in any week. A script reuse that doesn't resolve is an error at the start of its `progress:` or `update:` section, and the reusing line keeps only its own state variables.",
+    "source": "observed, session 14"
+  },
+  {
+    "id": "inheritance.superset",
+    "rule": "A reuse doesn't copy the superset of its target line. Superset names are kept as written, so names that differ only in case stay different text, and a group of one exercise is accepted.",
+    "source": "observed, session 14"
+  },
+  {
+    "id": "descriptions.unresolved-reuse-is-text",
+    "rule": "A description reuse that doesn't resolve is plain text, with no error. That covers a malformed bracket, text or a `\\` after the reuse, a further `//` line, an exercise that isn't in the program, and an inherited reuse whose exercise is missing in the later week. A reuse marked `!` resolves only when it's the only description of its exercise.",
+    "source": "observed, session 14"
+  },
+  {
+    "id": "descriptions.reuse-of-reuse",
+    "rule": "A reuse of a description that is itself a reuse is an error at the start of the reusing exercise's line.",
+    "source": "observed, session 14"
+  },
+  {
+    "id": "descriptions.line-text",
+    "rule": "Whitespace at the end of a description line is dropped, and the lines of a description above an exercise lose the indentation common to all of them. Two whitespace-only `//` lines are a description of one line break, and a `// !` with nothing after it adds no description.",
+    "source": "observed, session 17"
+  },
+  {
+    "id": "descriptions.heading-text",
+    "rule": "Above a week or day line, description blocks are joined with a line break, whitespace at the end of a line is dropped, and `// ...Name` stays text as written.",
+    "source": "observed, session 14"
+  },
+  {
+    "id": "program.heading-name-trimmed",
+    "rule": "Whitespace at the end of a week or day name is dropped.",
+    "source": "observed, session 14"
+  },
+  {
+    "id": "validation.rpe",
+    "rule": "The range of an RPE isn't checked. A negative RPE is a syntax error.",
+    "source": "observed, session 14"
+  },
+  {
+    "id": "validation.label-length",
+    "rule": "A set label, trimmed of the whitespace just inside its parentheses, may contain at most 8 UTF-16 code units. Only the first label of each comma-separated part is checked, in set lists, section-wide sections, and warmups; a later label in the same part is ignored.",
+    "source": "observed, sessions 14 and 21"
+  },
+  {
+    "id": "sets.count-plus",
+    "rule": "A `+` may follow a set count, with whitespace on either side, before the `x`. After the first count of a group it has no effect. A count with a `+` and no `x` after it is an error, as a number with no unit is.",
+    "source": "observed, session 20"
+  },
+  {
+    "id": "sets.rpe-plus-alone",
+    "rule": "`@+` logs the RPE reached without setting a target. It's the RPE of its group like any other, so a later `@` in the group is dropped. As a section-wide value it supplies no RPE of its own, and its `+` logs the RPE that a later section or comma part supplies.",
+    "source": "observed, session 20"
+  },
+  {
+    "id": "sets.section-wide-comma-parts",
+    "rule": "Each part between the commas of a section-wide section, and each set group with no count and reps, supplies its values as if written in a section of its own. So with a rest in one part and a set timer in the next, the rest is the first part's, and `?+` asks for a weight only from the first part.",
+    "source": "observed, session 20"
+  },
+  {
+    "id": "sets.one-token-measures",
+    "rule": "A weight, a percentage, and a set timer are each one token with their number. One of them immediately after `@`, after the `x` of a count, or after the `-` of a rep range is an error immediately after that character, as is a number with a decimal point after `x` or `-`. One of `!`, `)`, `[`, `]`, `{`, `|`, or `}` there is an error at that character.",
+    "source": "observed, session 20"
+  },
+  {
+    "id": "sets.mark-then-no-value",
+    "rule": "After the `!` of a section-wide section, or a `,` between its parts, a part with no value is an error immediately after the `!` or the `,`, before any whitespace. Text there that can't start a value is reported at the same place. The error moves to that text when the text is one of `!`, `)`, `[`, `]`, `{`, `|`, or `}`, or when the rest of the section parses without it. A `!` in the rest doesn't parse.",
+    "source": "observed, sessions 20 and 21"
+  },
+  {
+    "id": "properties.word-then-ask-weight",
+    "rule": "A section that starts with a word and has `?+` after it is an error at the `?+`.",
+    "source": "observed, session 20"
+  },
+  {
+    "id": "reuse.underscore",
+    "rule": "In the bracket of a set reuse, `_` means the current week or any day: `[_:2]` is `[2]`, `[1:_]` is week 1 on whichever day has the exercise, and `[_]` and `[_:_]` are no bracket. Text immediately after a `_` other than `:` or `]` is an error at that text. A description reuse with a `_` is text, and a script reuse takes no bracket.",
+    "source": "observed, session 20"
+  },
+  {
+    "id": "inheritance.progress-error-place",
+    "rule": "A second `progress:` or `update:` of an exercise that differs from the first is an error at the later line's first section of that kind. An error in a script reuse is reported on the line of the first instance that takes the exercise's progression: at its first section of that kind, or at the first character of the line when it has none. An instance with `progress: none` doesn't take it, and neither does a copy repeated into a week before its own line's week from a line with no section of that kind. Such a copy from a line that has the section does, so the error is then on that later line.",
+    "source": "observed, sessions 20 and 21"
+  },
+  {
+    "id": "inheritance.copied-script-reuse",
+    "rule": "An exercise that writes no progression can't copy, through a set reuse, a progression whose script is itself reused from another exercise. That is an error at the reuse, or at the first character of the reusing line when the reused exercise is a template. The one exception: when the reused exercise is a template and its script comes from a template that writes it as a block, the progression is copied with that script. The same applies to an update script.",
+    "source": "observed, session 20"
+  },
+  {
+    "id": "descriptions.reuse-counts-appearances",
+    "rule": "The day number in the bracket of a description reuse counts the days of the week that have the exercise, in day order, and not the days of the week. So `[2]` is the second day that has the exercise, whichever day that is.",
+    "source": "observed, session 20"
+  },
+  {
+    "id": "descriptions.reuse-of-copy-without-day",
+    "rule": "A description reuse also finds a line repeated into a week that has no day of that number. Such a copy has the description that its own line writes, and it counts after the days that the week has. The same applies to a week past the program's last that the line's week range names. A set reuse doesn't find it.",
+    "source": "observed, session 20"
+  },
+  {
+    "id": "descriptions.copy-in-earlier-week",
+    "rule": "A copy repeated into a week before its own line's week is excluded from description inheritance: later weeks inherit nothing from it, and it has the description that its line has in the line's own week, inherited or not.",
+    "source": "observed, session 20"
+  },
+  {
+    "id": "inheritance.script-through-template",
+    "rule": "A script reuse may name an exercise whose own script is reused from a template exercise, when the line that writes that reuse has no set reuse. It then takes the template's script. A reuse of a script that is reused from any other exercise is an error.",
+    "source": "observed, session 20"
+  },
+  {
+    "id": "properties.argument-forms",
+    "rule": "One `,` may come before the first argument of a call, so `lp(, 5lb)` is `lp(5lb)`; a second `,` there is an error. A state variable name may start with `_`. A function name may too, and such a name is an unknown function. In a state variable, whitespace may come on either side of the `+` that prompts for its value. A `-` followed by whitespace and a number is an error at that number.",
+    "source": "observed, session 21"
+  },
+  {
+    "id": "properties.warmup-word",
+    "rule": "`warmup:` accepts any single word in place of `none`, with the same effect. Text after the word is an error where it starts.",
+    "source": "observed, session 21"
+  },
+  {
+    "id": "properties.repeated-state-variable",
+    "rule": "A state variable named more than once in one `custom` call is accepted, and its last value is used.",
+    "source": "observed, session 21"
+  },
+  {
+    "id": "properties.count-needs-leading-digit",
+    "rule": "A count (attempts, reps, or a rep threshold) keeps the whole part of its number, and a negative count is accepted. A count with no digit before its decimal point (`.5`) is an error at the function's name. A tag written that way is accepted.",
+    "source": "observed, session 21"
+  },
+  {
+    "id": "sets.mark-before-label",
+    "rule": "A `!` may come directly before a set label, in a set list and in a section-wide section.",
+    "source": "observed, session 21"
+  },
+  {
+    "id": "sets.ask-weight-source",
+    "rule": "With both a weight and a percentage in a set group, the weight is the load, and the set prompts for the weight used when either the first weight or the first percentage has a `+`.",
+    "source": "observed, session 21"
+  },
+  {
+    "id": "reuse.target-count-up-timer",
+    "rule": "When a line with its own set lists reuses another, a group's own set timer keeps its seconds and its rest, and counts up when either it or the reuse target's section-wide set timer has a `+`. A group with only a rest takes the target's section-wide set timer with the group's rest.",
+    "source": "observed, session 21"
   }
 ]

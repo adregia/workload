@@ -1,0 +1,4 @@
+{
+  "rules": ["properties.tags"],
+  "diagnostics": [{ "line": 3, "column": 14, "expected": "property.tags" }]
+}

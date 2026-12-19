@@ -1,8 +1,6 @@
 {
   "rules": ["reuse.label"],
-  "diagnostics": [
-    { "line": 5, "column": 20, "found": "", "expected": "reuse.exercise-name" }
-  ],
+  "diagnostics": [],
   "tree": {
     "lines": [
       { "kind": "exercise", "header": { "label": "main" } },

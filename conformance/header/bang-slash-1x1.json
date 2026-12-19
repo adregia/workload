@@ -1,0 +1,6 @@
+{
+  "rules": ["header.empty-label-and-name"],
+  "diagnostics": [
+    { "line": 3, "column": 1, "expected": "header.exercise-name" }
+  ]
+}

@@ -1,0 +1,4 @@
+{
+  "rules": ["validation.rpe"],
+  "diagnostics": [{ "line": 3, "column": 13, "expected": "sets.rpe-value" }]
+}

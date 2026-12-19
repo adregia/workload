@@ -34,7 +34,7 @@ test:
 conformance:
     cargo test -p workload --test conformance --locked
 
-# Check the model's and the resolved program's JSON for each conformance input and schema fixture against `schemas/`.
+# Check the model's and the resolved program's JSON for each conformance input and schema fixture, and a completed workout, against `schemas/`.
 schema:
     cargo test -p workload --test schema --locked
 
@@ -92,14 +92,14 @@ upstream-names:
 deny:
     cargo deny check
 
-# Run each fuzz target for the given number of seconds, seeded with the conformance inputs.
+# Run each fuzz target for the given number of seconds, seeded with the conformance inputs and the schema fixtures.
 fuzz seconds="60":
     #!/bin/sh
     set -eu
     host=$(rustc +nightly -vV | sed -n 's/^host: //p')
     for target in $(cargo +nightly fuzz list); do
         mkdir -p "fuzz/corpus/$target"
-        cargo +nightly fuzz run --target "$host" "$target" "fuzz/corpus/$target" conformance \
+        cargo +nightly fuzz run --target "$host" "$target" "fuzz/corpus/$target" conformance crates/workload/tests/schema \
             -- -max_total_time={{seconds}}
     done
 
@@ -107,10 +107,22 @@ fuzz seconds="60":
 review:
     cargo insta review
 
-# Run the `.wkl` inputs under a folder through a local Liftosaur checkout, then compare Workload with the results (see "Oracle runs" in the README).
-oracle upstream inputs="oracle/questions": (_oracle-upstream upstream "questions" absolute_path(inputs))
-    WORKLOAD_ORACLE_RESULTS="{{justfile_directory()}}/target/oracle/questions.json" \
-        cargo test -p workload --test oracle --locked -- --exact workload_matches_the_oracle_results
+# Run the conformance cases and the recorded decisions (or the `.wkl` inputs under one other folder) through a local Liftosaur checkout, then compare Workload with the results (see "Oracle runs" in the README).
+oracle upstream inputs="":
+    #!/bin/sh
+    set -eu
+    cd "{{justfile_directory()}}"
+    compare() {
+        "{{just_executable()}}" _oracle-upstream {{quote(upstream)}} "$1" "$(realpath "$2")"
+        WORKLOAD_ORACLE_RESULTS="{{justfile_directory()}}/target/oracle/$1.json" \
+            cargo test -p workload --test oracle --locked -- --exact workload_matches_the_oracle_results
+    }
+    if [ -n {{quote(inputs)}} ]; then
+        compare inputs {{quote(inputs)}}
+    else
+        compare conformance conformance
+        compare decisions oracle/decisions
+    fi
 
 # Run Liftosaur's built-in programs through a local Liftosaur checkout, then compare Workload with the results. Prints only the summary, since the report quotes the programs.
 oracle-builtin upstream: (_oracle-upstream upstream "builtin")

@@ -23,10 +23,11 @@ fn results_file(name: &str, text: &str) -> PathBuf {
 
 fn compare(name: &str, cases: &[String]) -> Comparison {
     let text = format!(
-        r#"{{"upstream": {{"commit": "c0ffee", "dirty": false}}, "exercises": ["Squat", "Bench Press"], "cases": [{}]}}"#,
+        r#"{{"upstream": {{"commit": "c0ffee", "dirty": false}}, "equipment": ["barbell", "dumbbell"], "exercises": [{{"name": "Squat", "equipment": "barbell"}}, {{"name": "Bench Press", "equipment": "barbell"}}], "cases": [{}]}}"#,
         cases.join(", ")
     );
-    compare_and_write_report(&results_file(name, &text)).expect("the results file is well formed")
+    compare_and_write_report(&results_file(name, &text), &[])
+        .expect("the results file is well formed")
 }
 
 fn cases_report(comparison: &Comparison) -> Vec<&str> {
@@ -215,7 +216,7 @@ fn a_program_only_workload_rejects_lists_workloads_errors_by_position_and_id() {
         cases_report(&comparison),
         [
             "typos: different",
-            "  upstream accepts; Workload rejects at 3:15 sets.unit, 4:0 resolve.known-exercise",
+            "  upstream accepts; Workload rejects at 3:16 number.whole-number, 4:0 resolve.known-exercise",
         ]
     );
 }
@@ -238,7 +239,7 @@ fn a_program_both_reject_matches_when_a_workload_error_sits_where_upstream_rejec
     let comparison = compare(
         "both-reject",
         &[
-            rejected("same-place", input, 5, 15),
+            rejected("same-place", input, 5, 16),
             rejected("elsewhere", input, 3, 0),
         ],
     );
@@ -247,9 +248,60 @@ fn a_program_both_reject_matches_when_a_workload_error_sits_where_upstream_rejec
         [
             "same-place: identical",
             "elsewhere: different",
-            "  upstream rejects at 3:0 (No such thing); Workload rejects at 4:0 resolve.known-exercise, 5:15 sets.unit",
+            "  upstream rejects at 3:0 (No such thing); Workload rejects at 4:0 resolve.known-exercise, 5:16 number.whole-number",
         ]
     );
+}
+
+#[test]
+fn a_recorded_decision_is_counted_apart_until_its_case_no_longer_differs() {
+    let cases = [
+        accepted("decided", SQUAT, &one_day("")),
+        accepted("settled", SQUAT, &one_day(&squat("100", "8"))),
+        accepted("open", SQUAT, &one_day("")),
+    ];
+    let text = format!(
+        r#"{{"upstream": {{"commit": "c0ffee", "dirty": false}}, "equipment": [], "exercises": [{{"name": "Squat", "equipment": null}}], "cases": [{}]}}"#,
+        cases.join(", ")
+    );
+    let decisions = [
+        ("decided", "Workload keeps its own rule here"),
+        ("settled", "Workload kept its own rule here"),
+    ];
+    let comparison = compare_and_write_report(&results_file("decisions", &text), &decisions)
+        .expect("the results file is well formed");
+    let report: Vec<_> = cases_report(&comparison);
+    assert_eq!(report[0], "decided: recorded decision");
+    assert_eq!(report[1], "  decision: Workload keeps its own rule here");
+    let settled = report.iter().position(|line| *line == "settled: different");
+    let settled = settled.expect("a decision that no longer differs is a difference");
+    assert_eq!(
+        report[settled + 1],
+        "  recorded as a decision, but no longer differs"
+    );
+    assert!(report.contains(&"open: different"));
+    assert_eq!(comparison.different, 2);
+    let summary = "3 cases (3 accepted, 0 rejected, and 0 crashed upstream): 0 identical, 1 recorded decisions, 2 different; upstream commit c0ffee, dirty: false";
+    assert_eq!(comparison.summary, summary);
+}
+
+#[test]
+fn upstreams_lines_are_placed_by_their_order_numbers_before_they_are_compared() {
+    let line = |name: &str, order: u32| {
+        format!(
+            r#"{{"exercise": {{"label": null, "names": ["{name}"]}}, "setVariations": [{{"variation": 1, "sets": [{{"set": 1}}]}}], "extra": {{"order": {order}}}}}"#
+        )
+    };
+    let input = "# Week 1\n## Day 1\nSquat[2] / 1x5\nBench Press / 1x5\n";
+    let as_written = format!("{}, {}", line("squat", 2), line("bench press", 0));
+    let comparison = compare("order", &[accepted("placed", input, &one_day(&as_written))]);
+    assert_eq!(cases_report(&comparison), ["placed: identical"]);
+    let unnumbered = format!("{}, {}", line("squat", 0), line("bench press", 0));
+    let comparison = compare(
+        "no-order",
+        &[accepted("kept", input, &one_day(&unnumbered))],
+    );
+    assert_eq!(cases_report(&comparison)[0], "kept: different");
 }
 
 #[test]
@@ -262,12 +314,12 @@ fn the_report_is_written_beside_the_results_and_ends_with_the_summary() {
         crash,
     ];
     let text = format!(
-        r#"{{"upstream": {{"commit": "0123abc", "dirty": true}}, "exercises": ["Squat"], "cases": [{}]}}"#,
+        r#"{{"upstream": {{"commit": "0123abc", "dirty": true}}, "equipment": [], "exercises": [{{"name": "Squat", "equipment": null}}], "cases": [{}]}}"#,
         cases.join(", ")
     );
     let path = results_file("report", &text);
-    let comparison = compare_and_write_report(&path).expect("the results file is well formed");
-    let summary = "4 cases (2 accepted, 1 rejected, and 1 crashed upstream): 1 identical, 3 different; upstream commit 0123abc, dirty: true";
+    let comparison = compare_and_write_report(&path, &[]).expect("the results file is well formed");
+    let summary = "4 cases (2 accepted, 1 rejected, and 1 crashed upstream): 1 identical, 0 recorded decisions, 3 different; upstream commit 0123abc, dirty: true";
     assert_eq!(comparison.summary, summary);
     assert_eq!(comparison.different, 3);
     assert!(comparison.report.ends_with(&format!("\n\n{summary}\n")));
@@ -280,7 +332,7 @@ fn the_report_is_written_beside_the_results_and_ends_with_the_summary() {
 fn a_malformed_results_file_is_reported() {
     let file = |cases: &str| {
         format!(
-            r#"{{"upstream": {{"commit": "c0ffee", "dirty": false}}, "exercises": [], "cases": [{cases}]}}"#
+            r#"{{"upstream": {{"commit": "c0ffee", "dirty": false}}, "equipment": [], "exercises": [], "cases": [{cases}]}}"#
         )
     };
     let crash = case("broken", SQUAT, "null", r#""stopped""#, "null");
@@ -303,12 +355,17 @@ fn a_malformed_results_file_is_reported() {
         (
             "exercise-not-a-name",
             r#"{"upstream": {"commit": "c0ffee", "dirty": false}, "exercises": [3]}"#.to_owned(),
-            "exercises: expected an array of exercise names",
+            "exercises: expected an array of exercises, each with `name` and `equipment`",
         ),
         (
             "no-cases",
-            r#"{"upstream": {"commit": "c0ffee", "dirty": false}, "exercises": []}"#.to_owned(),
+            r#"{"upstream": {"commit": "c0ffee", "dirty": false}, "equipment": [], "exercises": []}"#.to_owned(),
             "cases: expected an array",
+        ),
+        (
+            "no-equipment",
+            r#"{"upstream": {"commit": "c0ffee", "dirty": false}, "exercises": []}"#.to_owned(),
+            "equipment: expected an array of equipment names",
         ),
         (
             "no-name",
@@ -336,12 +393,14 @@ fn a_malformed_results_file_is_reported() {
     ];
     for (name, text, expected) in cases {
         let path = results_file(&format!("malformed-{name}"), &text);
-        let error = compare_and_write_report(&path).err();
+        let error = compare_and_write_report(&path, &[]).err();
         let expected = format!("{}: {expected}", path.display());
         assert_eq!(error.as_deref(), Some(expected.as_str()), "{name}");
     }
     let missing = Path::new(env!("CARGO_TARGET_TMPDIR")).join("oracle-selftest/absent.json");
-    let error = compare_and_write_report(&missing).err().unwrap_or_default();
+    let error = compare_and_write_report(&missing, &[])
+        .err()
+        .unwrap_or_default();
     assert!(
         error.starts_with(&format!("cannot read {}: ", missing.display())),
         "{error}"

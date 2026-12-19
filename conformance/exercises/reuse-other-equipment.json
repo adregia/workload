@@ -1,0 +1,12 @@
+{
+  "rules": ["exercises.identity"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Bench Press", "equipment": "barbell" },
+    { "name": "Squat", "equipment": "barbell" }
+  ],
+  "equipment": ["dumbbell"],
+  "resolution": [
+    { "line": 4, "column": 8, "expected": "resolve.reuse-target", "week": 1 }
+  ]
+}

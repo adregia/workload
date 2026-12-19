@@ -1,0 +1,6 @@
+{
+  "rules": ["properties.warmup-items"],
+  "diagnostics": [
+    { "line": 3, "column": 26, "expected": "exercise.section-end" }
+  ]
+}

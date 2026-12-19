@@ -1,0 +1,4 @@
+{
+  "rules": ["properties.unknown-key"],
+  "diagnostics": [{ "line": 3, "column": 25, "expected": "property.value" }]
+}

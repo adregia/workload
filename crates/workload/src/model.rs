@@ -26,24 +26,21 @@
 //!   have `None` as their heading. Consequently, a program with no headings
 //!   consists of a single implicit week containing a single implicit day. (Our
 //!   own choice.)
-//! - An implicit day (whose heading is `None`) produces one error at column 0
-//!   of the line where its first entry begins. Its `found` text is the first
-//!   physical line of that entry as written, including indentation.
-//! - An implicit week (whose heading is `None`) produces one error at column 0
-//!   of its first explicit day line, if present. Its `found` text is `##`, a
+//! - **(observed, sessions 11 and 14)** An implicit day (whose heading is
+//!   `None`) produces one error on the line where its first entry begins, at
+//!   the first character after the line's indentation. Its `found` text is
+//!   the first physical line of that entry without the indentation. Later
+//!   exercise lines of the same implicit day produce no error.
+//! - **(observed, sessions 12 and 14)** An implicit week (whose heading is
+//!   `None`) produces one error at its first explicit day line, if present,
+//!   at the first character after the line's indentation. Later day lines of
+//!   the same implicit week produce no error. Its `found` text is `##`, a
 //!   space, and that day's name, matching how [`Program::from_json`]
 //!   reconstructs a day line. (Our own choice for `found`.)
 //! - Structural errors are emitted in source order. Because
 //!   [`Program::structure_errors`] inspects only the program model, it produces
 //!   identical diagnostics for programs built via [`Program::from_tree`] and
 //!   those decoded via [`Program::from_json`].
-//! - Two details haven't been tested against upstream yet, though the rules
-//!   above apply regardless of their outcomes:
-//!   - **(pending)** Whether upstream reports every line in such a run or only
-//!     the first. Workload reports only the first exercise line of an implicit
-//!     day and the first day line of an implicit week.
-//!   - **(pending)** Which column upstream reports for an indented exercise or
-//!     day line. Workload reports column 0.
 //! - **(observed, session 11)** A week with no day or exercise lines and a day
 //!   with no exercise lines are both valid; such a week has no days, and such a
 //!   day has no entries. A program without any week, day, or exercise lines has
@@ -57,9 +54,7 @@
 //!   marker is trimmed from the start of the name (so `#   Base` is named
 //!   `Base`). Any `#` following that whitespace is part of the name rather than
 //!   the marker (so `## #Day B` is named `#Day B`).
-//! - Trailing whitespace in a name is preserved. (Our own choice.)
-//!   **(pending)** Whether upstream trims trailing whitespace from heading
-//!   names.
+//! - **(observed)** Trailing whitespace isn't part of a name.
 //! - **(doc)** A description attaches to the heading or entry of the week, day,
 //!   or exercise line below it, and notes follow the same rule. (Our own choice
 //!   for notes.) See the annotation module for attachment rules. Unattached
@@ -78,6 +73,7 @@ use std::ops::Range;
 
 use crate::annotation::Annotations;
 use crate::diagnostic::Locator;
+use crate::scan::{Trimmed, utf16_len};
 use crate::{
     DescriptionContent, Diagnostic, ExerciseLine, Header, Line, LineEnding, LineKind, SectionKind,
     Tree,
@@ -183,10 +179,12 @@ impl Program {
             let notes = notes(line, &line_spans);
             match line.kind() {
                 LineKind::Week => {
+                    let span = heading_span(text, span);
                     let heading = Heading::new(heading_name(text), span, descriptions, notes);
                     weeks.push(Week::new(Some(heading), Vec::new()));
                 }
                 LineKind::Day => {
+                    let span = heading_span(text, span);
                     let heading = Heading::new(heading_name(text), span, descriptions, notes);
                     let week = last_or_push(&mut weeks, Week::new(None, Vec::new()));
                     week.days.push(Day::new(Some(heading), Vec::new()));
@@ -221,10 +219,10 @@ impl Program {
     }
 }
 
-fn structure_error(span: Span, found: String, expected: ProgramExpected) -> Diagnostic {
+fn structure_error(start: Location, found: String, expected: ProgramExpected) -> Diagnostic {
     Diagnostic {
-        line: usize::try_from(span.start.line).unwrap_or(usize::MAX),
-        column: 0,
+        line: usize::try_from(start.line).unwrap_or(usize::MAX),
+        column: usize::try_from(start.column).unwrap_or(usize::MAX),
         found,
         expected: expected.into(),
         week: None,
@@ -242,14 +240,22 @@ impl Week {
     fn structure_errors(&self) -> impl Iterator<Item = Diagnostic> + '_ {
         let unwritten_days = self.days.iter().filter(|day| day.heading.is_none());
         let first_entries = unwritten_days.filter_map(|day| day.entries.first());
-        let no_day_line = first_entries
-            .map(|entry| structure_error(entry.span, first_line(entry), ProgramExpected::DayLine));
+        let no_day_line = first_entries.map(|entry| {
+            let line = first_line(entry);
+            let found = line.after_spaces();
+            let indent = utf16_len(&line[..line.len() - found.len()]);
+            let mut start = entry.span.start;
+            start.column = start
+                .column
+                .saturating_add(u32::try_from(indent).unwrap_or(u32::MAX));
+            structure_error(start, found.to_owned(), ProgramExpected::DayLine)
+        });
         let first_day_line = self.days.iter().find_map(Day::heading);
         let no_week_line = first_day_line
             .filter(|_| self.heading.is_none())
             .map(|day| {
                 let found = heading_line("##", &day.name);
-                structure_error(day.span, found, ProgramExpected::WeekLine)
+                structure_error(day.span.start, found, ProgramExpected::WeekLine)
             });
         no_day_line.chain(no_week_line)
     }
@@ -318,13 +324,14 @@ impl Heading {
         }
     }
 
-    /// The heading name: the remainder of the line after its `#` marker and
-    /// immediately following whitespace, with trailing whitespace preserved.
+    /// The heading name: the remainder of the line after its `#` marker,
+    /// without the whitespace around it.
     pub fn name(&self) -> &str {
         &self.name
     }
 
-    /// The span covering the entire line, from leading indentation to line end.
+    /// The span of the line from its `#` marker to its end, which leaves out
+    /// leading indentation.
     pub fn span(&self) -> Span {
         self.span
     }
@@ -580,8 +587,17 @@ pub(crate) fn heading_line(marker: &str, name: &str) -> String {
 }
 
 pub(crate) fn heading_name(text: &str) -> String {
-    let marked = text.trim_start();
-    marked.trim_start_matches('#').trim_start().to_owned()
+    let marked = text.after_spaces();
+    marked.trim_start_matches('#').unpadded().to_owned()
+}
+
+fn heading_span(text: &str, line: Span) -> Span {
+    let indent = utf16_len(&text[..text.len() - text.after_spaces().len()]);
+    let mut start = line.start;
+    start.column = start
+        .column
+        .saturating_add(u32::try_from(indent).unwrap_or(u32::MAX));
+    Span::new(start, line.end)
 }
 
 fn last_or_push<T>(items: &mut Vec<T>, implicit: T) -> &mut T {
@@ -740,21 +756,21 @@ mod tests {
     }
 
     #[test]
-    fn a_heading_name_is_the_rest_of_its_line_after_the_marker_and_the_whitespace_after_it() {
+    fn a_heading_name_is_the_rest_of_its_line_after_the_marker_without_the_whitespace_around_it() {
         let source = "  #Base 1: (deload?) | v2! \\ {~ \n\t##  Day A, push/pull \r\n###Day B\n####\t Day C # \n## #Day D\n#   \tPeak \n# \n#";
         assert_eq!(
             outline(&program(source)),
             [
                 (
-                    Some("Base 1: (deload?) | v2! \\ {~ "),
+                    Some("Base 1: (deload?) | v2! \\ {~"),
                     vec![
-                        (Some("Day A, push/pull "), vec![]),
+                        (Some("Day A, push/pull"), vec![]),
                         (Some("Day B"), vec![]),
-                        (Some("Day C # "), vec![]),
+                        (Some("Day C #"), vec![]),
                         (Some("#Day D"), vec![]),
                     ]
                 ),
-                (Some("Peak "), vec![]),
+                (Some("Peak"), vec![]),
                 (Some(""), vec![]),
                 (Some(""), vec![]),
             ]
@@ -789,8 +805,8 @@ mod tests {
         assert_eq!(place(day.span()), ((5, 0), (5, 7)));
         let description = &day.descriptions()[0];
         assert_eq!(
-            (place(description.span()), description.is_current()),
-            (((4, 0), (4, 10)), true)
+            (place(description.span()), description.content()),
+            (((4, 0), (4, 10)), &text("! Heavy."))
         );
         assert_eq!(day.notes(), []);
     }
@@ -803,7 +819,7 @@ mod tests {
         let heading = week.heading().unwrap();
         let description = &heading.descriptions()[0];
         assert_eq!(place(description.span()), ((1, 0), (4, 11)));
-        assert_eq!(description.content(), &text("Deload. Go easy."));
+        assert_eq!(description.content(), &text("Deload.\nGo easy."));
         assert_eq!(place(heading.notes()[0].span()), ((2, 0), (2, 14)));
         let entry = &week.days()[0].entries()[0];
         let description = &entry.descriptions()[0];
@@ -821,7 +837,10 @@ mod tests {
         assert_eq!(place(entry.span()), ((3, 0), (3, 43)));
         let header = entry.header().unwrap();
         assert_eq!(
-            (header.variants()[0].name(), header.equipment()),
+            (
+                header.variants()[0].name(),
+                header.variants()[0].equipment()
+            ),
             ("Sled Push", Some("harness"))
         );
         assert_eq!(entry.header_text(), "Sled Push, harness ");
@@ -855,7 +874,7 @@ mod tests {
         let source = "Sled | / 3x8 / 3X8";
         let parse = parse(source);
         let found: Vec<_> = parse.errors.iter().map(|e| e.found.as_str()).collect();
-        assert_eq!(found, ["/", "X8"]);
+        assert_eq!(found, [" ", "X8"]);
         let program = Program::from_tree(&parse.tree);
         let entry = only_entry(&program);
         assert_eq!(entry.header(), None);
@@ -1047,7 +1066,7 @@ mod tests {
         let start: usize = source.split_inclusive('\n').take(line).map(str::len).sum();
         let physical = source[start..].split('\n').next().unwrap();
         let column = usize::try_from(location.column()).unwrap();
-        start + crate::exercise::tests::byte_at_column(physical, column)
+        start + crate::testing::byte_at_column(physical, column)
     }
 
     fn structure_errors(source: &str) -> Vec<Diagnostic> {
@@ -1056,10 +1075,10 @@ mod tests {
         Program::from_tree(&parse.tree).structure_errors()
     }
 
-    fn no_day_line(line: usize, found: &str) -> Diagnostic {
+    fn no_day_line(line: usize, column: usize, found: &str) -> Diagnostic {
         Diagnostic {
             line,
-            column: 0,
+            column,
             found: found.to_owned(),
             expected: ProgramExpected::DayLine.into(),
             week: None,
@@ -1073,7 +1092,7 @@ mod tests {
                 "Sled Push / 3x8
 "
             ),
-            [no_day_line(1, "Sled Push / 3x8")]
+            [no_day_line(1, 0, "Sled Push / 3x8")]
         );
         assert_eq!(
             structure_errors(
@@ -1084,7 +1103,7 @@ Bear Crawl / 2x20
 Sled Pull
 "
             ),
-            [no_day_line(3, "Bear Crawl / 2x20")]
+            [no_day_line(3, 0, "Bear Crawl / 2x20")]
         );
     }
 
@@ -1097,14 +1116,17 @@ Broad Jump
 # Block A
 ## Mon
 Box Jump";
-        assert_eq!(structure_errors(source), [no_day_line(2, "Jump Squat")]);
+        assert_eq!(structure_errors(source), [no_day_line(2, 0, "Jump Squat")]);
         assert_eq!(
             structure_errors(
                 "Jump Squat
 ## Mon
 Box Jump"
             ),
-            [no_day_line(1, "Jump Squat"), no_week_line(2, "## Mon")]
+            [
+                no_day_line(1, 0, "Jump Squat"),
+                no_week_line(2, 0, "## Mon")
+            ]
         );
     }
 
@@ -1127,17 +1149,17 @@ Walk";
         assert_eq!(
             structure_errors(source),
             [
-                no_day_line(1, "Skip"),
-                no_day_line(3, "Hop"),
-                no_day_line(12, "Crawl")
+                no_day_line(1, 0, "Skip"),
+                no_day_line(3, 0, "Hop"),
+                no_day_line(12, 0, "Crawl")
             ]
         );
     }
 
-    fn no_week_line(line: usize, found: &str) -> Diagnostic {
+    fn no_week_line(line: usize, column: usize, found: &str) -> Diagnostic {
         Diagnostic {
             line,
-            column: 0,
+            column,
             found: found.to_owned(),
             expected: ProgramExpected::WeekLine.into(),
             week: None,
@@ -1146,9 +1168,12 @@ Walk";
 
     #[test]
     fn a_day_line_needs_a_week_line_above_it() {
-        assert_eq!(structure_errors("## Mon\nRow"), [no_week_line(1, "## Mon")]);
+        assert_eq!(
+            structure_errors("## Mon\nRow"),
+            [no_week_line(1, 0, "## Mon")]
+        );
         let source = "\n## Mon\nRow\n## Tue\n# Block A\n## Tue\nDip";
-        assert_eq!(structure_errors(source), [no_week_line(2, "## Mon")]);
+        assert_eq!(structure_errors(source), [no_week_line(2, 0, "## Mon")]);
     }
 
     #[test]
@@ -1159,9 +1184,9 @@ Walk";
         assert_eq!(
             errors,
             [
-                no_day_line(1, "Plank"),
-                no_week_line(2, "## Mon "),
-                no_day_line(5, "Curl")
+                no_day_line(1, 0, "Plank"),
+                no_week_line(2, 2, "## Mon"),
+                no_day_line(5, 0, "Curl")
             ]
         );
         let read = Program::from_json(&program.to_json()).unwrap();
@@ -1187,11 +1212,11 @@ Row
     }
 
     #[test]
-    fn the_missing_day_line_is_at_column_0_with_the_first_physical_line_of_the_entry() {
+    fn the_missing_day_line_is_at_the_first_character_of_the_first_physical_line_of_the_entry() {
         let source = "# Block A\r\n  Curl / 3x8 \\\r\n  / 60s\r\n## Mon\r\nRow";
         assert_eq!(
             structure_errors(source),
-            [no_day_line(2, "  Curl / 3x8 \\")]
+            [no_day_line(2, 2, "Curl / 3x8 \\")]
         );
     }
 
@@ -1202,7 +1227,10 @@ Row
         let errors = program.structure_errors();
         assert_eq!(
             errors,
-            [no_day_line(1, "Plank"), no_day_line(3, "\t Curl / 3x8 \\")]
+            [
+                no_day_line(1, 0, "Plank"),
+                no_day_line(3, 2, "Curl / 3x8 \\")
+            ]
         );
         let read = Program::from_json(&program.to_json()).unwrap();
         assert_eq!(read.structure_errors(), errors);

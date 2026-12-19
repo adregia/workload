@@ -103,9 +103,9 @@
       }
     },
     "Header": {
-      "description": "The portion of an exercise line preceding its first `/`: an optional label, one or more exercise variants, optional equipment, and an optional position bracket.",
+      "description": "The portion of an exercise line preceding its first `/`: an optional label, one or more exercise variants (each with optional equipment), and an optional position bracket.",
       "type": "object",
-      "required": ["label", "variants", "equipment", "order", "weeks"],
+      "required": ["label", "variants", "order", "weeks"],
       "additionalProperties": false,
       "properties": {
         "label": { "type": ["string", "null"] },
@@ -113,15 +113,15 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["name", "current"],
+            "required": ["name", "equipment", "current"],
             "additionalProperties": false,
             "properties": {
               "name": { "type": "string" },
+              "equipment": { "type": ["string", "null"] },
               "current": { "type": "boolean" }
             }
           }
         },
-        "equipment": { "type": ["string", "null"] },
         "order": {
           "anyOf": [{ "$ref": "#/$defs/WholeNumber" }, { "type": "null" }]
         },
@@ -145,9 +145,9 @@
       "description": "A slash-separated section following an exercise line's header, along with its source span and raw text.",
       "oneOf": [
         {
-          "description": "A list of set groups forming a set variation.",
+          "description": "A list of set groups forming a set variation. `wide` holds the modifiers of the groups that have no count and reps, which act as section-wide values.",
           "type": "object",
-          "required": ["kind", "span", "text", "current", "groups"],
+          "required": ["kind", "span", "text", "current", "groups", "wide"],
           "additionalProperties": false,
           "properties": {
             "kind": { "const": "sets" },
@@ -157,28 +157,44 @@
             "groups": {
               "type": "array",
               "items": { "$ref": "#/$defs/SetGroup" }
+            },
+            "wide": {
+              "description": "The modifiers of each group that holds no count and reps. Each group gives section-wide values as if a section of its own held it.",
+              "type": "array",
+              "items": { "$ref": "#/$defs/ModifierGroup" }
             }
           }
         },
         {
           "description": "Section-wide modifiers that override the corresponding values across every set group on the line.",
           "type": "object",
-          "required": ["kind", "span", "text", "modifiers"],
+          "required": ["kind", "span", "text", "groups"],
           "additionalProperties": false,
           "properties": {
             "kind": { "const": "overrides" },
             "span": { "$ref": "#/$defs/Span" },
             "text": { "type": "string" },
-            "modifiers": {
+            "groups": {
+              "description": "One group for each part between commas. Each group gives its values as if a section of its own held it.",
               "type": "array",
-              "items": { "$ref": "#/$defs/Modifier" }
+              "minItems": 1,
+              "items": { "$ref": "#/$defs/ModifierGroup" }
             }
           }
         },
         {
           "description": "A reference reusing another exercise's sets and properties.",
           "type": "object",
-          "required": ["kind", "span", "text", "label", "name", "week", "day"],
+          "required": [
+            "kind",
+            "span",
+            "text",
+            "label",
+            "name",
+            "equipment",
+            "week",
+            "day"
+          ],
           "additionalProperties": false,
           "properties": {
             "kind": { "const": "reuse" },
@@ -186,6 +202,7 @@
             "text": { "type": "string" },
             "label": { "type": ["string", "null"] },
             "name": { "type": "string" },
+            "equipment": { "type": ["string", "null"] },
             "week": {
               "anyOf": [{ "$ref": "#/$defs/WholeNumber" }, { "type": "null" }]
             },
@@ -205,6 +222,17 @@
             "text": { "type": "string" },
             "key": { "type": "string" },
             "value": { "$ref": "#/$defs/Value" }
+          }
+        },
+        {
+          "description": "A section holding only whitespace, which is accepted and changes nothing.",
+          "type": "object",
+          "required": ["kind", "span", "text"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "empty" },
+            "span": { "$ref": "#/$defs/Span" },
+            "text": { "type": "string" }
           }
         },
         {
@@ -232,10 +260,14 @@
           "anyOf": [
             {
               "type": "object",
-              "required": ["count", "reps"],
+              "required": ["count", "marked", "reps"],
               "additionalProperties": false,
               "properties": {
                 "count": { "$ref": "#/$defs/WholeNumber" },
+                "marked": {
+                  "description": "Whether a `+` is written right before the `x`.",
+                  "type": "boolean"
+                },
                 "reps": { "$ref": "#/$defs/Reps" }
               }
             },
@@ -248,8 +280,14 @@
         }
       }
     },
+    "ModifierGroup": {
+      "description": "The modifiers written together with no comma between them.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/Modifier" }
+    },
     "Reps": {
-      "description": "Repetitions per set: a minimum count, an optional maximum for a rep range, and whether the final set is AMRAP (as many reps as possible).",
+      "description": "Repetitions per set: a minimum count, an optional maximum for a rep range, and whether the group's sets are AMRAP (as many reps as possible).",
       "type": "object",
       "required": ["min", "max", "amrap"],
       "additionalProperties": false,
@@ -292,7 +330,10 @@
           "additionalProperties": false,
           "properties": {
             "kind": { "const": "rpe" },
-            "value": { "$ref": "#/$defs/Decimal" },
+            "value": {
+              "description": "The RPE to aim for, or null for `@+`, which logs the RPE reached and gives none to aim for.",
+              "anyOf": [{ "$ref": "#/$defs/Decimal" }, { "type": "null" }]
+            },
             "logs": { "type": "boolean" }
           }
         },
@@ -355,7 +396,7 @@
           }
         },
         {
-          "description": "A custom script call (variables and optional script) evaluated when a workout is updated.",
+          "description": "A custom script call (variables and a script) evaluated when a workout is updated.",
           "type": "object",
           "required": ["kind", "variables", "script"],
           "additionalProperties": false,
@@ -365,9 +406,7 @@
               "type": "array",
               "items": { "$ref": "#/$defs/Variable" }
             },
-            "script": {
-              "anyOf": [{ "$ref": "#/$defs/Script" }, { "type": "null" }]
-            }
+            "script": { "$ref": "#/$defs/Script" }
           }
         },
         {
@@ -381,13 +420,17 @@
               "anyOf": [
                 {
                   "type": "object",
-                  "required": ["current", "groups"],
+                  "required": ["current", "groups", "wide"],
                   "additionalProperties": false,
                   "properties": {
                     "current": { "type": "boolean" },
                     "groups": {
                       "type": "array",
                       "items": { "$ref": "#/$defs/SetGroup" }
+                    },
+                    "wide": {
+                      "type": "array",
+                      "items": { "$ref": "#/$defs/ModifierGroup" }
                     }
                   }
                 },
@@ -424,18 +467,8 @@
             "kind": { "const": "tags" },
             "numbers": {
               "type": "array",
-              "items": { "$ref": "#/$defs/WholeNumber" }
+              "items": { "$ref": "#/$defs/Integer" }
             }
-          }
-        },
-        {
-          "description": "The raw value of an unrecognized property key, preserved as written.",
-          "type": "object",
-          "required": ["kind", "text"],
-          "additionalProperties": false,
-          "properties": {
-            "kind": { "const": "unknown" },
-            "text": { "type": "string" }
           }
         }
       ]
@@ -469,19 +502,19 @@
             "kind": { "const": "lp" },
             "increase": { "$ref": "#/$defs/Amount" },
             "attemptsNeeded": {
-              "anyOf": [{ "$ref": "#/$defs/WholeNumber" }, { "type": "null" }]
+              "anyOf": [{ "$ref": "#/$defs/Integer" }, { "type": "null" }]
             },
             "currentAttempt": {
-              "anyOf": [{ "$ref": "#/$defs/WholeNumber" }, { "type": "null" }]
+              "anyOf": [{ "$ref": "#/$defs/Integer" }, { "type": "null" }]
             },
             "decrease": {
               "anyOf": [{ "$ref": "#/$defs/Amount" }, { "type": "null" }]
             },
             "failedAttemptsNeeded": {
-              "anyOf": [{ "$ref": "#/$defs/WholeNumber" }, { "type": "null" }]
+              "anyOf": [{ "$ref": "#/$defs/Integer" }, { "type": "null" }]
             },
             "currentFailedAttempt": {
-              "anyOf": [{ "$ref": "#/$defs/WholeNumber" }, { "type": "null" }]
+              "anyOf": [{ "$ref": "#/$defs/Integer" }, { "type": "null" }]
             }
           }
         },
@@ -493,8 +526,8 @@
           "properties": {
             "kind": { "const": "dp" },
             "increase": { "$ref": "#/$defs/Amount" },
-            "minReps": { "$ref": "#/$defs/WholeNumber" },
-            "maxReps": { "$ref": "#/$defs/WholeNumber" }
+            "minReps": { "$ref": "#/$defs/Integer" },
+            "maxReps": { "$ref": "#/$defs/Integer" }
           }
         },
         {
@@ -504,12 +537,12 @@
           "additionalProperties": false,
           "properties": {
             "kind": { "const": "sum" },
-            "repsThreshold": { "$ref": "#/$defs/WholeNumber" },
+            "repsThreshold": { "$ref": "#/$defs/Integer" },
             "increase": { "$ref": "#/$defs/Amount" }
           }
         },
         {
-          "description": "Custom progression defined by state variables and an optional script.",
+          "description": "Custom progression defined by state variables and a script.",
           "type": "object",
           "required": ["kind", "variables", "script"],
           "additionalProperties": false,
@@ -519,9 +552,7 @@
               "type": "array",
               "items": { "$ref": "#/$defs/Variable" }
             },
-            "script": {
-              "anyOf": [{ "$ref": "#/$defs/Script" }, { "type": "null" }]
-            }
+            "script": { "$ref": "#/$defs/Script" }
           }
         }
       ]
@@ -573,12 +604,13 @@
         {
           "description": "A reference reusing another exercise's script.",
           "type": "object",
-          "required": ["kind", "label", "name", "week", "day"],
+          "required": ["kind", "label", "name", "equipment", "week", "day"],
           "additionalProperties": false,
           "properties": {
             "kind": { "const": "reuse" },
             "label": { "type": ["string", "null"] },
             "name": { "type": "string" },
+            "equipment": { "type": ["string", "null"] },
             "week": {
               "anyOf": [{ "$ref": "#/$defs/WholeNumber" }, { "type": "null" }]
             },
@@ -616,7 +648,16 @@
         {
           "description": "A reference reusing another exercise's description, including the raw reuse text and its starting column on the description's first line.",
           "type": "object",
-          "required": ["kind", "column", "text", "label", "name", "week", "day"],
+          "required": [
+            "kind",
+            "column",
+            "text",
+            "label",
+            "name",
+            "equipment",
+            "week",
+            "day"
+          ],
           "additionalProperties": false,
           "properties": {
             "kind": { "const": "reuse" },
@@ -624,6 +665,7 @@
             "text": { "type": "string" },
             "label": { "type": ["string", "null"] },
             "name": { "type": "string" },
+            "equipment": { "type": ["string", "null"] },
             "week": {
               "anyOf": [{ "$ref": "#/$defs/WholeNumber" }, { "type": "null" }]
             },
@@ -640,15 +682,6 @@
           "properties": {
             "kind": { "const": "empty" }
           }
-        },
-        {
-          "description": "A malformed description reuse.",
-          "type": "object",
-          "required": ["kind"],
-          "additionalProperties": false,
-          "properties": {
-            "kind": { "const": "invalid" }
-          }
         }
       ]
     },
@@ -663,9 +696,9 @@
       }
     },
     "Decimal": {
-      "description": "A decimal number preserved as written: an optional leading minus sign, ASCII integer digits, and an optional fractional part with digits on both sides of the decimal point. Negative values are only valid in property amounts.",
+      "description": "A decimal number preserved as written: an optional leading minus sign, ASCII integer digits, and an optional fractional part. A number may start with its decimal point.",
       "type": "string",
-      "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+      "pattern": "^-?[0-9]*\\.?[0-9]+$"
     },
     "Unit": {
       "description": "The unit for a load or amount: pounds, kilograms, or a percentage.",
@@ -676,6 +709,12 @@
       "type": "integer",
       "minimum": 0,
       "maximum": 4294967295
+    },
+    "Integer": {
+      "description": "A whole number representable as a signed 32-bit integer. A count or a tag written as a property argument may be negative.",
+      "type": "integer",
+      "minimum": -2147483648,
+      "maximum": 2147483647
     }
   }
 }

@@ -20,6 +20,67 @@ use workload::{Diagnostic, Exercise, ExerciseList, ExerciseOrigin};
 
 const RESULTS: &str = "WORKLOAD_ORACLE_RESULTS";
 
+/// The cases where Workload differs from upstream on purpose, each with the
+/// decision behind it. Such a case is still compared and shown in the report,
+/// and it fails the comparison only once it stops differing, so that a
+/// decision that no longer applies gets removed from here.
+const RECORDED_DECISIONS: [Decision; 13] = [
+    (
+        "inheritance/follow-on-script-error-at-section",
+        "Workload reports the reuse that fails; upstream reports another line's script reuse as not found, which follows from that failure",
+    ),
+    (
+        "inheritance/follow-on-script-error-copied-update",
+        "Workload reports the reuse that fails; upstream reports another line's script reuse as not found, which follows from that failure",
+    ),
+    (
+        "inheritance/follow-on-script-error-other-exercise",
+        "Workload reports the reuse that fails; upstream reports another line's script reuse as not found, which follows from that failure",
+    ),
+    (
+        "inheritance/follow-on-script-error-own-line",
+        "Workload reports the reuse that fails; upstream reports another line's script reuse as not found, which follows from that failure",
+    ),
+    (
+        "inheritance/follow-on-script-error-owner-line",
+        "Workload reports the reuse that fails; upstream reports another line's script reuse as not found, which follows from that failure",
+    ),
+    (
+        "inheritance/follow-on-script-error-range-to-same-week",
+        "Workload reports the reuse that fails; upstream reports another line's script reuse as not found, which follows from that failure",
+    ),
+    (
+        "lines/backslash-then-blank-then-day",
+        "Workload accepts a `\\` that only blank lines follow in its day, as upstream does when it reads the program; upstream then fails to read back the day that it stored",
+    ),
+    (
+        "lines/backslash-then-blank-then-week",
+        "Workload accepts a `\\` that only blank lines follow in its week, as upstream does when it reads the program; upstream then fails to read back the day that it stored",
+    ),
+    (
+        "lines/backslash-then-end",
+        "Workload accepts a `\\` that a line break ends the text after, as upstream does when it reads the program; upstream then fails to read back the day that it stored",
+    ),
+    (
+        "reuse/day-beyond-32-bits",
+        "Workload keeps week and day numbers within 32 bits, where upstream reads any number and then finds no such day",
+    ),
+    (
+        "sets/count-1001",
+        "Workload keeps its limit of 1000 sets in one set list, which upstream doesn't have",
+    ),
+    (
+        "sets/huge-count",
+        "Workload keeps its limit of 1000 sets, where upstream runs out of memory",
+    ),
+    (
+        "sets/rest-beyond-32-bits",
+        "Workload keeps seconds within 32 bits, where upstream reads any number",
+    ),
+];
+
+type Decision = (&'static str, &'static str);
+
 #[test]
 fn workload_matches_the_oracle_results() {
     let Some(results) = env::var_os(RESULTS) else {
@@ -28,8 +89,8 @@ fn workload_matches_the_oracle_results() {
         io::stderr().write_all(note.as_bytes()).ok();
         return;
     };
-    let comparison =
-        compare_and_write_report(Path::new(&results)).unwrap_or_else(|error| panic!("{error}"));
+    let comparison = compare_and_write_report(Path::new(&results), &RECORDED_DECISIONS)
+        .unwrap_or_else(|error| panic!("{error}"));
     io::stderr()
         .write_all(format!("{}\n", comparison.summary).as_bytes())
         .ok();
@@ -65,29 +126,40 @@ enum Upstream {
     Crashed(String),
 }
 
-fn compare_and_write_report(path: &Path) -> Result<Comparison, String> {
+fn compare_and_write_report(path: &Path, decisions: &[Decision]) -> Result<Comparison, String> {
     let shown = path.display();
     let text = fs::read_to_string(path).map_err(|e| format!("cannot read {shown}: {e}"))?;
     let value = json::parse(&text).map_err(|e| format!("{shown}: invalid JSON at {e}"))?;
     let results = Results::from_json(&value).map_err(|e| format!("{shown}: {e}"))?;
-    let comparison = compare(&results);
+    let comparison = compare(&results, decisions);
     let report = path.with_extension("report.txt");
     fs::write(&report, &comparison.report)
         .map_err(|e| format!("cannot write {}: {e}", report.display()))?;
     Ok(comparison)
 }
 
-fn compare(results: &Results) -> Comparison {
+fn compare(results: &Results, decisions: &[Decision]) -> Comparison {
     let mut report = String::new();
     let mut different = 0;
+    let mut decided = 0;
     for case in &results.cases {
-        let differences = differences(case, &results.exercises);
-        if differences.is_empty() {
-            writeln!(report, "{}: identical", case.name).expect("a String accepts writes");
-            continue;
-        }
-        different += 1;
-        writeln!(report, "{}: different", case.name).expect("a String accepts writes");
+        let mut differences = differences(case, &results.exercises);
+        let decision = decisions.iter().find(|(name, _)| *name == case.name);
+        let outcome = match (differences.is_empty(), decision) {
+            (true, None) => "identical",
+            (false, None) => "different",
+            (false, Some((_, decision))) => {
+                decided += 1;
+                differences.insert(0, format!("decision: {decision}"));
+                "recorded decision"
+            }
+            (true, Some(_)) => {
+                differences.push("recorded as a decision, but no longer differs".to_owned());
+                "different"
+            }
+        };
+        different += usize::from(outcome == "different");
+        writeln!(report, "{}: {outcome}", case.name).expect("a String accepts writes");
         for line in differences.iter().flat_map(|difference| difference.lines()) {
             writeln!(report, "  {line}").expect("a String accepts writes");
         }
@@ -97,12 +169,12 @@ fn compare(results: &Results) -> Comparison {
         cases.filter(|case| kind(&case.upstream)).count()
     };
     let summary = format!(
-        "{} cases ({} accepted, {} rejected, and {} crashed upstream): {} identical, {different} different; upstream commit {}, dirty: {}",
+        "{} cases ({} accepted, {} rejected, and {} crashed upstream): {} identical, {decided} recorded decisions, {different} different; upstream commit {}, dirty: {}",
         results.cases.len(),
         count(|upstream| matches!(upstream, Upstream::Accepted(_))),
         count(|upstream| matches!(upstream, Upstream::Rejected { .. })),
         count(|upstream| matches!(upstream, Upstream::Crashed(_))),
-        results.cases.len() - different,
+        results.cases.len() - different - decided,
         results.commit,
         results.dirty,
     );
@@ -171,12 +243,52 @@ fn positions(errors: &[&Diagnostic]) -> String {
 
 fn upstream_side(resolved: &Value) -> Value {
     let mut resolved = resolved.clone();
+    for week in items_mut(&mut resolved, "weeks") {
+        for day in items_mut(week, "days") {
+            place_by_order_number(items_mut(day, "exercises"));
+        }
+    }
     for_each_exercise(&mut resolved, |exercise| {
         let fields = exercise.fields().iter().filter(|(key, _)| key != "extra");
         *exercise = Object::new(fields.cloned().collect()).expect("the keys were unique");
     });
     canonical_numbers(&mut resolved);
     resolved
+}
+
+/// Upstream's evaluator keeps each line's order number without placing the
+/// line by it, so this places a day's lines the way Workload's resolver does
+/// (see `resolve/repeats.rs`): each numbered line goes to the 1-based place
+/// its number names, among the others in the order upstream returns them.
+fn place_by_order_number(day: &mut [Value]) {
+    let order_of = |exercise: &Value| {
+        let order = exercise.get("extra").and_then(|extra| extra.get("order"));
+        let order = match order {
+            Some(Value::Number(order)) => order.as_u64(),
+            _ => None,
+        };
+        order.and_then(|order| usize::try_from(order).ok())
+    };
+    let mut numbered = Vec::new();
+    let mut unnumbered = Vec::new();
+    for (index, exercise) in day.iter().enumerate() {
+        match order_of(exercise) {
+            Some(order) if order > 0 => numbered.push((order, index)),
+            _ => unnumbered.push(index),
+        }
+    }
+    numbered.sort_unstable();
+    let mut unnumbered = unnumbered.into_iter();
+    let mut placed = Vec::with_capacity(day.len());
+    for (order, index) in numbered {
+        let next = placed.len();
+        let at = (order - 1).clamp(next, next + unnumbered.len());
+        placed.extend(unnumbered.by_ref().take(at - next));
+        placed.push(index);
+    }
+    placed.extend(unnumbered);
+    let lines: Vec<_> = placed.iter().map(|&index| day[index].clone()).collect();
+    day.clone_from_slice(&lines);
 }
 
 fn workload_side(mut resolved: Value) -> Value {
@@ -269,15 +381,34 @@ impl Results {
             Some(Value::Bool(dirty)) => *dirty,
             _ => return Err("upstream.dirty: expected a boolean".to_owned()),
         };
-        let exercise = |item: &Value| match item {
-            Value::String(name) => Some(Exercise::new(name.as_str(), ExerciseOrigin::BuiltIn)),
-            _ => None,
+        let exercise = |item: &Value| {
+            let Some(Value::String(name)) = item.get("name") else {
+                return None;
+            };
+            let exercise = Exercise::new(name.as_str(), ExerciseOrigin::BuiltIn);
+            match item.get("equipment") {
+                Some(Value::String(equipment)) => {
+                    Some(exercise.with_default_equipment(equipment.as_str()))
+                }
+                Some(Value::Null) => Some(exercise),
+                _ => None,
+            }
         };
         let exercises = match value.get("exercises") {
             Some(Value::Array(items)) => items.iter().map(exercise).collect::<Option<Vec<_>>>(),
             _ => None,
         };
-        let exercises = exercises.ok_or("exercises: expected an array of exercise names")?;
+        let exercises = exercises
+            .ok_or("exercises: expected an array of exercises, each with `name` and `equipment`")?;
+        let name = |item: &Value| match item {
+            Value::String(name) => Some(name.clone()),
+            _ => None,
+        };
+        let equipment = match value.get("equipment") {
+            Some(Value::Array(items)) => items.iter().map(name).collect::<Option<Vec<_>>>(),
+            _ => None,
+        };
+        let equipment = equipment.ok_or("equipment: expected an array of equipment names")?;
         let Some(Value::Array(cases)) = value.get("cases") else {
             return Err("cases: expected an array".to_owned());
         };
@@ -287,7 +418,7 @@ impl Results {
         Ok(Self {
             commit,
             dirty,
-            exercises: ExerciseList::new(exercises),
+            exercises: ExerciseList::new(exercises).with_equipment(equipment),
             cases: cases.collect::<Result<_, _>>()?,
         })
     }

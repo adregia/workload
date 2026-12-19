@@ -1,0 +1,43 @@
+{
+  "rules": ["sets.one-token-measures"],
+  "diagnostics": [],
+  "exercises": [{ "name": "Squat", "equipment": "barbell" }],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "name": "Week 1",
+        "description": null,
+        "days": [
+          {
+            "day": 1,
+            "name": "Day 1",
+            "description": null,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["squat"],
+                  "equipment": ["barbell"]
+                },
+                "variants": [
+                  { "name": "Squat", "equipment": null, "current": true }
+                ],
+                "description": null,
+                "superset": null,
+                "warmup": { "kind": "default" },
+                "setVariations": [
+                  { "variation": 1, "current": true, "sets": [] }
+                ],
+                "progression": null,
+                "update": null
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "progressions": []
+  }
+}

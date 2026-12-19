@@ -1,0 +1,6 @@
+{
+  "rules": ["reuse.name-forms"],
+  "diagnostics": [
+    { "line": 5, "column": 23, "expected": "reuse.day-after-week" }
+  ]
+}

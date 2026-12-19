@@ -1,0 +1,6 @@
+{
+  "rules": ["properties.superset-name"],
+  "diagnostics": [
+    { "line": 3, "column": 23, "expected": "property.superset-name" }
+  ]
+}

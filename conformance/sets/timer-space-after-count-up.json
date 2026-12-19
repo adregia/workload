@@ -1,0 +1,6 @@
+{
+  "rules": ["sets.timer-no-whitespace"],
+  "diagnostics": [
+    { "line": 3, "column": 15, "expected": "sets.rest-after-count-up" }
+  ]
+}

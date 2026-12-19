@@ -3,7 +3,6 @@
 
 use std::fmt;
 
-use crate::annotation::DescriptionExpected;
 use crate::exercise::ExerciseExpected;
 use crate::header::HeaderExpected;
 use crate::line::LineExpected;
@@ -118,8 +117,6 @@ pub enum Expected {
     Reuse(ReuseExpected),
     /// Emitted by the property parser.
     Property(PropertyExpected),
-    /// Emitted by the description parser.
-    Description(DescriptionExpected),
     /// Emitted by any parser for a numeric token.
     Number(NumberExpected),
     /// Emitted by
@@ -139,7 +136,6 @@ impl fmt::Display for Expected {
             Self::Sets(expected) => expected.fmt(f),
             Self::Reuse(expected) => expected.fmt(f),
             Self::Property(expected) => expected.fmt(f),
-            Self::Description(expected) => expected.fmt(f),
             Self::Number(expected) => expected.fmt(f),
             Self::Program(expected) => expected.fmt(f),
             Self::Resolve(expected) => expected.fmt(f),
@@ -180,12 +176,6 @@ impl From<ReuseExpected> for Expected {
 impl From<PropertyExpected> for Expected {
     fn from(expected: PropertyExpected) -> Self {
         Self::Property(expected)
-    }
-}
-
-impl From<DescriptionExpected> for Expected {
-    fn from(expected: DescriptionExpected) -> Self {
-        Self::Description(expected)
     }
 }
 
@@ -286,34 +276,28 @@ mod tests {
             Expected::Exercise(ExerciseExpected::LineBreakAfterContinuation),
             Expected::Exercise(ExerciseExpected::ContinuationOutsideBrackets),
             Expected::Exercise(ExerciseExpected::SectionAfterContinuation),
-            Expected::Exercise(ExerciseExpected::Section),
             Expected::Exercise(ExerciseExpected::SectionEnd),
-            Expected::Header(HeaderExpected::Label),
             Expected::Header(HeaderExpected::ExerciseName),
-            Expected::Header(HeaderExpected::Equipment),
             Expected::Header(HeaderExpected::NameText),
             Expected::Header(HeaderExpected::Position),
-            Expected::Header(HeaderExpected::LastWeek),
             Expected::Header(HeaderExpected::PositionEnd),
             Expected::Header(HeaderExpected::HeaderEnd),
             Expected::Sets(SetsExpected::SetItem),
             Expected::Sets(SetsExpected::CountOrUnit),
             Expected::Sets(SetsExpected::CountAndReps),
-            Expected::Sets(SetsExpected::NextSetGroup),
             Expected::Sets(SetsExpected::RpeValue),
             Expected::Sets(SetsExpected::AskLoad),
+            Expected::Sets(SetsExpected::SetLabelText),
             Expected::Sets(SetsExpected::SetLabelEnd),
             Expected::Sets(SetsExpected::RestAfterCountUp),
             Expected::Sets(SetsExpected::TimerRest),
-            Expected::Sets(SetsExpected::Seconds),
             Expected::Sets(SetsExpected::WarmupItem),
+            Expected::Sets(SetsExpected::WarmupOnce),
             Expected::Sets(SetsExpected::SectionWideValue),
             Expected::Sets(SetsExpected::Unit),
             Expected::Reuse(ReuseExpected::Start),
-            Expected::Reuse(ReuseExpected::Label),
             Expected::Reuse(ReuseExpected::ExerciseName),
             Expected::Reuse(ReuseExpected::NameText),
-            Expected::Reuse(ReuseExpected::NameWithoutEquipment),
             Expected::Reuse(ReuseExpected::Day),
             Expected::Reuse(ReuseExpected::DayAfterWeek),
             Expected::Reuse(ReuseExpected::DayEnd),
@@ -321,18 +305,20 @@ mod tests {
             Expected::Property(PropertyExpected::CustomCall),
             Expected::Property(PropertyExpected::UsedNone),
             Expected::Property(PropertyExpected::Tags),
-            Expected::Property(PropertyExpected::ArgumentsStart),
-            Expected::Property(PropertyExpected::NextArgument),
+            Expected::Property(PropertyExpected::ArgumentValue),
             Expected::Property(PropertyExpected::ArgumentEnd),
-            Expected::Property(PropertyExpected::ArgumentsEnd),
+            Expected::Property(PropertyExpected::ArgumentCount),
             Expected::Property(PropertyExpected::Increment),
-            Expected::Property(PropertyExpected::IncrementUnit),
             Expected::Property(PropertyExpected::VariableName),
             Expected::Property(PropertyExpected::VariableSeparator),
             Expected::Property(PropertyExpected::VariableValue),
+            Expected::Property(PropertyExpected::Script),
+            Expected::Property(PropertyExpected::NoStateVariables),
             Expected::Property(PropertyExpected::ScriptReuseEnd),
             Expected::Property(PropertyExpected::SupersetName),
-            Expected::Description(DescriptionExpected::ReuseEnd),
+            Expected::Property(PropertyExpected::KeyColon),
+            Expected::Property(PropertyExpected::KnownKey),
+            Expected::Property(PropertyExpected::Value),
             Expected::Number(NumberExpected::WholeNumber),
             Expected::Number(NumberExpected::SmallerNumber),
             Expected::Program(ProgramExpected::DayLine),
@@ -340,19 +326,18 @@ mod tests {
             Expected::Resolve(ResolveExpected::KnownExercise),
             Expected::Resolve(ResolveExpected::ExerciseOncePerDay),
             Expected::Resolve(ResolveExpected::ReuseTarget),
-            Expected::Resolve(ResolveExpected::TargetOnOneDay),
-            Expected::Resolve(ResolveExpected::TargetWithoutReuse),
-            Expected::Resolve(ResolveExpected::TargetWithoutVariants),
-            Expected::Resolve(ResolveExpected::OneReusePerLine),
-            Expected::Resolve(ResolveExpected::OnePropertyPerLine),
-            Expected::Resolve(ResolveExpected::OneProgressionPerExercise),
-            Expected::Resolve(ResolveExpected::TargetWithScript),
-            Expected::Resolve(ResolveExpected::DescriptionWithoutReuse),
             Expected::Resolve(ResolveExpected::WeekInProgram),
             Expected::Resolve(ResolveExpected::DayInWeek),
-            Expected::Resolve(ResolveExpected::RpeInRange),
+            Expected::Resolve(ResolveExpected::TargetOnOneDay),
+            Expected::Resolve(ResolveExpected::TargetOtherThanSelf),
+            Expected::Resolve(ResolveExpected::TargetWithoutReuse),
+            Expected::Resolve(ResolveExpected::TargetWithOwnProgression),
+            Expected::Resolve(ResolveExpected::OneProgressionPerExercise),
+            Expected::Resolve(ResolveExpected::OneUpdatePerExercise),
+            Expected::Resolve(ResolveExpected::TargetWithScript),
+            Expected::Resolve(ResolveExpected::TargetWithOwnScript),
+            Expected::Resolve(ResolveExpected::DescriptionWithoutReuse),
             Expected::Resolve(ResolveExpected::ShorterSetLabel),
-            Expected::Resolve(ResolveExpected::AttemptsNeeded),
             Expected::Resolve(ResolveExpected::FewerSets),
         ];
         let mut messages: Vec<_> = all.iter().map(Expected::to_string).collect();

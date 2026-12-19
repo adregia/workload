@@ -1,0 +1,6 @@
+{
+  "rules": ["sets.section-wide-forms"],
+  "diagnostics": [
+    { "line": 3, "column": 18, "expected": "sets.section-wide-value" }
+  ]
+}

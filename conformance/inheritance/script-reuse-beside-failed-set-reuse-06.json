@@ -1,0 +1,13 @@
+{
+  "rules": ["inheritance.script-reuse"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Bench Press", "equipment": "barbell" },
+    { "name": "Bent Over Row", "equipment": "barbell" },
+    { "name": "Deadlift", "equipment": "barbell" },
+    { "name": "Squat", "equipment": "barbell" }
+  ],
+  "resolution": [
+    { "line": 6, "column": 8, "expected": "resolve.reuse-target", "week": 2 }
+  ]
+}

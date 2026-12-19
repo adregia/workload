@@ -170,6 +170,7 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
     let mut expected_model = None;
     let mut expected_structure = None;
     let mut exercises = None;
+    let mut equipment = None;
     let mut resolution = Vec::new();
     for (key, value) in object.fields() {
         match key.as_str() {
@@ -178,11 +179,12 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
             "structure" => expected_structure = Some(value),
             "model" => expected_model = Some(value),
             "exercises" => exercises = Some(exercise_list(value, &mut messages)),
+            "equipment" => equipment = Some(equipment_names(value, &mut messages)),
             "resolution" | "resolved" => resolution.push((key.clone(), value.clone())),
             "note" if matches!(value, Value::String(_)) => {}
             "note" => messages.push(format!("note: expected a string, found {value}")),
             _ => messages.push(format!(
-                "unknown key `{key}`; a case has `rules` and `diagnostics`, and may have `tree`, `structure`, `model`, `exercises`, `resolution`, `resolved`, and `note`"
+                "unknown key `{key}`; a case has `rules` and `diagnostics`, and may have `tree`, `structure`, `model`, `exercises`, `equipment`, `resolution`, `resolved`, and `note`"
             )),
         }
     }
@@ -196,7 +198,8 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
             .push("missing the key `resolution`, which a case with `exercises` needs".to_owned());
     }
     if exercises.is_none() {
-        for (key, _) in &resolution {
+        let needing = resolution.iter().map(|(key, _)| key.as_str());
+        for key in needing.chain(equipment.as_ref().map(|_| "equipment")) {
             messages.push(format!(
                 "`{key}` needs `exercises`, the exercise list that the resolver gets"
             ));
@@ -224,6 +227,11 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
         match_expectation(expected_model, &program.to_json(), "model", &mut messages);
     }
     if let Some(exercises) = exercises {
+        let defaults = exercises.iter().filter_map(Exercise::default_equipment);
+        let equipment: Vec<_> = (defaults.map(str::to_owned))
+            .chain(equipment.unwrap_or_default())
+            .collect();
+        let exercises = ExerciseList::new(exercises).with_equipment(equipment);
         let resolved = workload::resolve(&program, &exercises);
         let actual = Object::new(vec![
             (
@@ -242,24 +250,63 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
     messages
 }
 
-fn exercise_list(value: &Value, messages: &mut Vec<String>) -> ExerciseList {
-    let name = |item: &Value| match item {
+/// The exercises of a case: each is a name, or an object with exactly a
+/// `name` and the `equipment` that the exercise has by default, which may be
+/// `null`. The two keys may come in either order.
+fn exercise_list(value: &Value, messages: &mut Vec<String>) -> Vec<Exercise> {
+    let exercise = |item: &Value| match item {
         Value::String(name) => Some(Exercise::new(name.as_str(), ExerciseOrigin::BuiltIn)),
+        Value::Object(object) => {
+            let field = |key: &str| {
+                let fields = object.fields().iter();
+                let mut values = fields
+                    .filter(|(name, _)| name == key)
+                    .map(|(_, value)| value);
+                values.next().filter(|_| object.fields().len() == 2)
+            };
+            let Some(Value::String(name)) = field("name") else {
+                return None;
+            };
+            let exercise = Exercise::new(name.as_str(), ExerciseOrigin::BuiltIn);
+            match field("equipment")? {
+                Value::String(equipment) => {
+                    Some(exercise.with_default_equipment(equipment.as_str()))
+                }
+                Value::Null => Some(exercise),
+                _ => None,
+            }
+        }
         _ => None,
     };
     let exercises: Option<Vec<_>> = match value {
+        Value::Array(items) => items.iter().map(exercise).collect(),
+        _ => None,
+    };
+    exercises.unwrap_or_else(|| {
+        messages.push(format!(
+            "exercises: expected an array whose items are each an exercise name or an object with `name` and `equipment`, found {value}"
+        ));
+        Vec::new()
+    })
+}
+
+/// The equipment names of a case, besides the default equipment of its
+/// exercises.
+fn equipment_names(value: &Value, messages: &mut Vec<String>) -> Vec<String> {
+    let name = |item: &Value| match item {
+        Value::String(name) => Some(name.clone()),
+        _ => None,
+    };
+    let names: Option<Vec<_>> = match value {
         Value::Array(items) => items.iter().map(name).collect(),
         _ => None,
     };
-    exercises.map_or_else(
-        || {
-            messages.push(format!(
-                "exercises: expected an array of exercise names, found {value}"
-            ));
-            ExerciseList::default()
-        },
-        ExerciseList::new,
-    )
+    names.unwrap_or_else(|| {
+        messages.push(format!(
+            "equipment: expected an array of equipment names, found {value}"
+        ));
+        Vec::new()
+    })
 }
 
 fn check_rules(

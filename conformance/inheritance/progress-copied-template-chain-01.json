@@ -1,0 +1,18 @@
+{
+  "rules": ["inheritance.copied-script-reuse"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Deadlift", "equipment": "barbell" },
+    { "name": "Overhead Press", "equipment": "barbell" },
+    { "name": "Pull Up", "equipment": "bodyweight" }
+  ],
+  "resolution": [
+    {
+      "line": 3,
+      "column": 0,
+      "expected": "resolve.target-with-own-script",
+      "week": 1
+    },
+    { "line": 4, "column": 36, "expected": "resolve.reuse-target", "week": 1 }
+  ]
+}

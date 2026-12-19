@@ -1,0 +1,4 @@
+{
+  "rules": ["header.text-after-bracket"],
+  "diagnostics": [{ "line": 3, "column": 10, "expected": "header.header-end" }]
+}

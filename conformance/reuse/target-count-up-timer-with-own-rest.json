@@ -1,0 +1,104 @@
+{
+  "rules": ["reuse.target-count-up-timer"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Squat", "equipment": "barbell" },
+    { "name": "Bench Press", "equipment": "barbell" }
+  ],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "name": "Week 1",
+        "description": null,
+        "days": [
+          {
+            "day": 1,
+            "name": "Day 1",
+            "description": null,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["squat"],
+                  "equipment": ["barbell"]
+                },
+                "span": {
+                  "start": { "line": 3, "column": 0 },
+                  "end": { "line": 3, "column": 22 }
+                },
+                "variants": [
+                  { "name": "Squat", "equipment": null, "current": true }
+                ],
+                "description": null,
+                "superset": null,
+                "warmup": { "kind": "default" },
+                "setVariations": [
+                  {
+                    "variation": 1,
+                    "current": true,
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 5, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": { "seconds": 30, "countsUp": true },
+                        "rest": 60,
+                        "auto": false,
+                        "label": null
+                      }
+                    ]
+                  }
+                ],
+                "progression": null,
+                "update": null
+              },
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["bench press"],
+                  "equipment": ["barbell"]
+                },
+                "span": {
+                  "start": { "line": 4, "column": 0 },
+                  "end": { "line": 4, "column": 32 }
+                },
+                "variants": [
+                  { "name": "Bench Press", "equipment": null, "current": true }
+                ],
+                "description": null,
+                "superset": null,
+                "warmup": { "kind": "default" },
+                "setVariations": [
+                  {
+                    "variation": 1,
+                    "current": true,
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 3, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": { "seconds": 30, "countsUp": true },
+                        "rest": 40,
+                        "auto": false,
+                        "label": null
+                      }
+                    ]
+                  }
+                ],
+                "progression": null,
+                "update": null
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "progressions": []
+  }
+}

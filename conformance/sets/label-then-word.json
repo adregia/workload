@@ -1,0 +1,4 @@
+{
+  "rules": ["sets.label-text"],
+  "diagnostics": [{ "line": 3, "column": 16, "expected": "sets.set-item" }]
+}

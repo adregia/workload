@@ -1,0 +1,11 @@
+{
+  "rules": ["inheritance.script-reuse"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Bench Press", "equipment": "barbell" },
+    { "name": "Squat", "equipment": "barbell" }
+  ],
+  "resolution": [
+    { "line": 3, "column": 20, "expected": "resolve.reuse-target", "week": 1 }
+  ]
+}

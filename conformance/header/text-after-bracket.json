@@ -1,8 +1,6 @@
 {
   "rules": ["header.text-after-bracket"],
-  "diagnostics": [
-    { "line": 3, "column": 19, "expected": "header.header-end" }
-  ],
+  "diagnostics": [{ "line": 3, "column": 18, "expected": "header.header-end" }],
   "tree": {
     "lines": [
       {

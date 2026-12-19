@@ -1,0 +1,4 @@
+{
+  "rules": ["sets.one-token-measures"],
+  "diagnostics": [{ "line": 3, "column": 9, "expected": "sets.rpe-value" }]
+}

@@ -23,17 +23,13 @@
             "day": 3,
             "exercises": [
               {
-                "exercise": {
-                  "label": null,
-                  "names": ["kroc pull"]
-                },
-                "setVariations": []
+                "exercise": { "label": null, "names": ["kroc pull"] },
+                "setVariations": [
+                  { "variation": 1, "current": true, "sets": [] }
+                ]
               },
               {
-                "exercise": {
-                  "label": null,
-                  "names": ["seal pull"]
-                },
+                "exercise": { "label": null, "names": ["seal pull"] },
                 "setVariations": [
                   {
                     "sets": [

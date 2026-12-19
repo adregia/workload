@@ -1,0 +1,189 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Workload completed workout",
+  "description": "The JSON representation read by `workload::CompletedWorkout::from_json` and produced by `workload::CompletedWorkout::to_json`: what an athlete did in one session, set by set. It's the input to `workload::evaluate`, and workout logs can hold the same record. It names its session, exercises, and sets by the addresses of the resolved program (see `Address` in `resolved.schema.json`): read along the path from the root, the `week`, `day`, `exercise`, `variation`, and `set` keys are a set's address. Every object always holds all of its keys, using null for absent values. A completed workout doesn't say which program text it was done against, and an edit can move addresses, so store it with a hash of that text.",
+  "$ref": "#/$defs/CompletedWorkout",
+  "$defs": {
+    "CompletedWorkout": {
+      "description": "What an athlete did in one session. `week` and `day` are the ordinals of the session's day in the resolved program. Each exercise may be listed once; `workload::CompletedWorkout::from_json` rejects a second listing, which this schema can't express.",
+      "type": "object",
+      "required": [
+        "week",
+        "day",
+        "exercises"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "week": {
+          "$ref": "#/$defs/Ordinal"
+        },
+        "day": {
+          "$ref": "#/$defs/Ordinal"
+        },
+        "exercises": {
+          "description": "The exercises done, in the order they were recorded. An exercise that was skipped is left out.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CompletedExercise"
+          }
+        }
+      }
+    },
+    "CompletedExercise": {
+      "description": "The sets an athlete did of one exercise. Each set may be listed once; `workload::CompletedWorkout::from_json` rejects a second listing of the same `variation` and `set`, which this schema can't express.",
+      "type": "object",
+      "required": [
+        "exercise",
+        "sets"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "exercise": {
+          "$ref": "#/$defs/Identity"
+        },
+        "sets": {
+          "description": "The sets done, in the order they were recorded. A set that was left out isn't listed.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CompletedSet"
+          }
+        }
+      }
+    },
+    "CompletedSet": {
+      "description": "One set as the athlete did it. With the `week`, `day`, and `exercise` above it, its `variation` and `set` form the set's `SetAddress` in the resolved program.",
+      "type": "object",
+      "required": [
+        "variation",
+        "set",
+        "reps",
+        "weight",
+        "rpe"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "variation": {
+          "description": "The ordinal of the set variation the set belongs to, or null for a warmup set.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Ordinal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "set": {
+          "$ref": "#/$defs/Ordinal"
+        },
+        "reps": {
+          "description": "The reps done. 0 records a set that was attempted with no rep finished.",
+          "$ref": "#/$defs/WholeNumber"
+        },
+        "weight": {
+          "description": "The weight used, or null when the set had no load.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Weight"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rpe": {
+          "description": "The RPE reached, or null when none was recorded.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CompletedRpe"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "Weight": {
+      "description": "A weight the athlete used: an amount with no sign, in pounds or kilograms. A completed weight is never a percentage.",
+      "type": "object",
+      "required": [
+        "amount",
+        "unit"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/UnsignedDecimal"
+        },
+        "unit": {
+          "description": "Pounds or kilograms.",
+          "enum": [
+            "lb",
+            "kg"
+          ]
+        }
+      }
+    },
+    "UnsignedDecimal": {
+      "description": "A decimal number with no sign, preserved as recorded: ASCII integer digits and an optional fractional part with digits on both sides of the decimal point.",
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]+)?$"
+    },
+    "CompletedRpe": {
+      "description": "An RPE (rate of perceived exertion) from 0 to 10 inclusive, as an unsigned decimal preserved as recorded.",
+      "type": "string",
+      "pattern": "^(0*[0-9](\\.[0-9]+)?|0*10(\\.0+)?)$"
+    },
+    "Identity": {
+      "description": "The unique key distinguishing an exercise within its day: its optional label, its normalized variant names, and the equipment of each variant. Identities are compared byte-for-byte.",
+      "type": "object",
+      "required": [
+        "label",
+        "names",
+        "equipment"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "description": "The label lowercased for case-insensitive matching, or null if unlabeled.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "names": {
+          "description": "All variant names in written order, lowercased for case-insensitive matching.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "equipment": {
+          "description": "The equipment of each variant, in the order of `names` and lowercased: the equipment written, or else the default equipment of the exercise, or null when it has none.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "Ordinal": {
+      "description": "A 1-based ordinal index: a week among explicit weeks, a day among explicit days in its week, a set variation within an exercise, or a set within its list.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "WholeNumber": {
+      "description": "A whole number representable as an unsigned 32-bit integer.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    }
+  }
+}

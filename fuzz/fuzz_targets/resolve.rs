@@ -15,9 +15,10 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     let program = Program::from_tree(&workload::parse(text).tree);
-    let exercises = ExerciseList::new([Exercise::new("Row", ExerciseOrigin::BuiltIn)]);
+    let row = Exercise::new("Row", ExerciseOrigin::BuiltIn).with_default_equipment("barbell");
+    let exercises = ExerciseList::new([row]).with_equipment(["barbell", "band"]);
     let resolved = workload::resolve(&program, &exercises);
-    check_places(text, &program, &resolved);
+    check_places(text, &program, &exercises, &resolved);
     check_errors(text, &resolved);
     check_sets(text, &resolved);
 });
@@ -49,14 +50,20 @@ fn properties(entry: &Entry) -> impl Iterator<Item = &PropertyValue> {
     })
 }
 
-fn first_progress(entry: &Entry) -> Option<&Progress> {
-    properties(entry).find_map(|value| match value {
+fn last_progress(entry: &Entry) -> Option<&Progress> {
+    let progressions = properties(entry).filter_map(|value| match value {
         PropertyValue::Progress(progress) => Some(progress),
         _ => None,
-    })
+    });
+    progressions.last()
 }
 
-fn check_places(text: &str, program: &Program, resolved: &Resolved<'_>) {
+fn check_places(
+    text: &str,
+    program: &Program,
+    exercises: &ExerciseList,
+    resolved: &Resolved<'_>,
+) {
     let written = written_places(program);
     let mut progressions = HashMap::new();
     for (w, week) in resolved.weeks().iter().enumerate() {
@@ -68,12 +75,19 @@ fn check_places(text: &str, program: &Program, resolved: &Resolved<'_>) {
                 let template = properties(entry).any(|value| *value == PropertyValue::Unused);
                 assert!(!template, "{text:?}");
                 let header = entry.header().expect("a placed line has a header");
-                let names = header.variants().iter().map(|v| v.name().to_lowercase());
-                let identity = (header.label(), names.collect::<Vec<_>>());
+                let variants = header.variants().iter();
+                let names = variants.clone().map(|v| v.name().to_lowercase());
+                let equipment = variants.map(|v| {
+                    let default = || exercises.lookup(v.name())?.default_equipment();
+                    v.equipment().or_else(default).map(str::to_lowercase)
+                });
+                let identity = (
+                    header.label().map(str::to_lowercase),
+                    names.collect::<Vec<_>>(),
+                    equipment.collect::<Vec<_>>(),
+                );
                 assert!(identities.insert(identity.clone()), "{text:?}");
-                let own_or_copied =
-                    first_progress(entry).or_else(|| exercise.reused().and_then(first_progress));
-                if own_or_copied == Some(&Progress::None) {
+                if last_progress(entry) == Some(&Progress::None) {
                     assert_eq!(exercise.progress(), None, "{text:?}");
                 }
                 if let Some(progress) = exercise.progress() {
@@ -127,18 +141,24 @@ fn check_sets(text: &str, resolved: &Resolved<'_>) {
     for exercise in exercises(resolved) {
         let variations = exercise.set_variations();
         let current = variations.iter().filter(|v| v.is_current()).count();
-        assert_eq!(current, usize::from(!variations.is_empty()), "{text:?}");
-        assert_eq!(variations.len(), exercise.set_lists().len(), "{text:?}");
+        assert_eq!(current, 1, "{text:?}");
+        let lists = exercise.set_lists().len();
+        assert_eq!(variations.len(), lists.max(1), "{text:?}");
+        if lists == 0 {
+            assert_eq!(variations[0].sets().count(), 0, "{text:?}");
+        }
         for (variation, list) in variations.iter().zip(exercise.set_lists()) {
             let sets: Vec<_> = variation.sets().collect();
             let mut end = 0;
             for group in list.groups() {
                 let start = end;
                 end += usize::try_from(group.count()).expect("a count fits");
-                for number in start..end.min(1000) {
-                    let last_of_group = number + 1 == end;
-                    let amrap = group.reps().is_amrap() && last_of_group;
-                    assert_eq!(sets[number].is_amrap(), amrap, "{text:?}");
+                let amrap = match group.second_count_and_reps() {
+                    Some(_) => group.second_count_is_marked(),
+                    None => group.reps().is_amrap(),
+                };
+                for set in &sets[start.min(1000)..end.min(1000)] {
+                    assert_eq!(set.is_amrap(), amrap, "{text:?}");
                 }
             }
             assert_eq!(sets.len(), end.min(1000), "{text:?}");
@@ -167,9 +187,7 @@ fn check_errors(text: &str, resolved: &Resolved<'_>) {
     assert!(positions.is_sorted(), "{text:?}");
     let as_written = [
         ResolveExpected::KnownExercise,
-        ResolveExpected::RpeInRange,
         ResolveExpected::ShorterSetLabel,
-        ResolveExpected::AttemptsNeeded,
         ResolveExpected::FewerSets,
     ]
     .map(Into::into);

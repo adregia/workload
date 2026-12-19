@@ -1,0 +1,6 @@
+{
+  "rules": ["properties.unreadable-value"],
+  "diagnostics": [
+    { "line": 3, "column": 17, "expected": "property.progression" }
+  ]
+}

@@ -1,0 +1,4 @@
+{
+  "rules": ["lines.names-trimmed"],
+  "diagnostics": [{ "line": 3, "column": 8, "expected": "property.key-colon" }]
+}

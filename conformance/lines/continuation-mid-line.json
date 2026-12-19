@@ -4,12 +4,10 @@
   "diagnostics": [
     {
       "line": 2,
-      "column": 21,
-      "found": "\\",
+      "column": 23,
+      "found": "60s",
       "expected": "exercise.line-break-after-continuation"
     }
   ],
-  "tree": {
-    "lines": [{ "kind": "day" }, { "kind": "exercise" }]
-  }
+  "tree": { "lines": [{ "kind": "day" }, { "kind": "exercise" }] }
 }

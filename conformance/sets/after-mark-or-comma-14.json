@@ -1,0 +1,4 @@
+{
+  "rules": ["sets.mark-then-no-value"],
+  "diagnostics": [{ "line": 3, "column": 14, "expected": "sets.unit" }]
+}

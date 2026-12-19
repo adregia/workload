@@ -7,6 +7,7 @@
 
 mod annotation;
 mod diagnostic;
+mod evaluate;
 mod exercise;
 mod header;
 pub mod json;
@@ -17,11 +18,13 @@ mod resolve;
 mod reuse;
 mod scan;
 mod sets;
+#[cfg(test)]
+mod testing;
+mod workout;
 
-pub use annotation::{
-    Annotations, Description, DescriptionContent, DescriptionExpected, DescriptionReuse, Note,
-};
+pub use annotation::{Annotations, Description, DescriptionContent, DescriptionReuse, Note};
 pub use diagnostic::{Diagnostic, Expected};
+pub use evaluate::{Change, Edit, EvaluateError, EvaluateExpected, Evaluation, evaluate};
 pub use exercise::{ExerciseExpected, ExerciseLine, Section, SectionKind};
 pub use header::{Header, HeaderExpected, Position, Variant, WeekRange};
 pub use line::{Line, LineEnding, LineExpected, LineKind, Parse, Tree, parse};
@@ -33,13 +36,15 @@ pub use property::{
 };
 pub use resolve::{
     Exercise, ExerciseList, ExerciseOrigin, ResolveExpected, Resolved, ResolvedDay,
-    ResolvedExercise, ResolvedSet, ResolvedWeek, SetTimer, SetVariation, Superset, Warmup, resolve,
+    ResolvedExercise, ResolvedSet, ResolvedWeek, SetTimer, SetVariation, Superset, Warmup,
+    WarmupLists, resolve,
 };
 pub use reuse::{Reuse, ReuseExpected};
 pub use scan::NumberExpected;
 pub use sets::{
     Decimal, Load, LoadUnit, Modifier, Overrides, Reps, Rpe, SetGroup, SetList, SetsExpected, Timer,
 };
+pub use workout::{CompletedExercise, CompletedSet, CompletedWorkout, Weight, WeightUnit};
 
 /// The current version of the `workload` crate.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

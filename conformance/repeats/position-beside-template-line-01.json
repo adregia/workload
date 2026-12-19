@@ -1,0 +1,343 @@
+{
+  "rules": ["repeats.day-order"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Bench Press", "equipment": "barbell" },
+    { "name": "Bent Over Row", "equipment": "barbell" },
+    { "name": "Deadlift", "equipment": "barbell" }
+  ],
+  "equipment": ["barbell"],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "name": "Week 1",
+        "description": null,
+        "days": [
+          {
+            "day": 1,
+            "name": "Day 1",
+            "description": null,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["bent over row"],
+                  "equipment": ["barbell"]
+                },
+                "variants": [
+                  {
+                    "name": "Bent Over Row",
+                    "equipment": null,
+                    "current": true
+                  }
+                ],
+                "description": null,
+                "superset": null,
+                "warmup": { "kind": "default" },
+                "setVariations": [
+                  { "variation": 1, "current": true, "sets": [] }
+                ],
+                "progression": null,
+                "update": null
+              },
+              {
+                "exercise": {
+                  "label": "back",
+                  "names": ["deadlift"],
+                  "equipment": ["barbell"]
+                },
+                "variants": [
+                  {
+                    "name": "Deadlift",
+                    "equipment": "barbell",
+                    "current": true
+                  }
+                ],
+                "description": "note 2",
+                "superset": null,
+                "warmup": { "kind": "default" },
+                "setVariations": [
+                  {
+                    "variation": 1,
+                    "current": true,
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 7, "max": null, "amrap": false },
+                        "load": { "amount": "50", "unit": "kg" },
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      },
+                      {
+                        "set": 2,
+                        "reps": { "min": 7, "max": null, "amrap": false },
+                        "load": { "amount": "50", "unit": "kg" },
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      },
+                      {
+                        "set": 3,
+                        "reps": { "min": 7, "max": null, "amrap": false },
+                        "load": { "amount": "50", "unit": "kg" },
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      }
+                    ]
+                  }
+                ],
+                "progression": null,
+                "update": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "week": 2,
+        "name": "Week 2",
+        "description": null,
+        "days": [
+          {
+            "day": 1,
+            "name": "Day 1",
+            "description": null,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": "back",
+                  "names": ["deadlift"],
+                  "equipment": ["barbell"]
+                },
+                "variants": [
+                  {
+                    "name": "Deadlift",
+                    "equipment": "barbell",
+                    "current": true
+                  }
+                ],
+                "description": "note 2",
+                "superset": null,
+                "warmup": { "kind": "default" },
+                "setVariations": [
+                  {
+                    "variation": 1,
+                    "current": true,
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 7, "max": null, "amrap": false },
+                        "load": { "amount": "50", "unit": "kg" },
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      },
+                      {
+                        "set": 2,
+                        "reps": { "min": 7, "max": null, "amrap": false },
+                        "load": { "amount": "50", "unit": "kg" },
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      },
+                      {
+                        "set": 3,
+                        "reps": { "min": 7, "max": null, "amrap": false },
+                        "load": { "amount": "50", "unit": "kg" },
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      }
+                    ]
+                  }
+                ],
+                "progression": null,
+                "update": null
+              },
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["bench press"],
+                  "equipment": ["barbell"]
+                },
+                "variants": [
+                  {
+                    "name": "Bench Press",
+                    "equipment": "barbell",
+                    "current": true
+                  }
+                ],
+                "description": null,
+                "superset": null,
+                "warmup": { "kind": "default" },
+                "setVariations": [
+                  {
+                    "variation": 1,
+                    "current": true,
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 6, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": { "value": "8", "logs": false },
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      },
+                      {
+                        "set": 2,
+                        "reps": { "min": 6, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": { "value": "8", "logs": false },
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      }
+                    ]
+                  }
+                ],
+                "progression": null,
+                "update": null
+              },
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["deadlift"],
+                  "equipment": ["barbell"]
+                },
+                "variants": [
+                  { "name": "Deadlift", "equipment": null, "current": true }
+                ],
+                "description": null,
+                "superset": null,
+                "warmup": { "kind": "default" },
+                "setVariations": [
+                  {
+                    "variation": 1,
+                    "current": true,
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 3, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": { "value": "8", "logs": false },
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      },
+                      {
+                        "set": 2,
+                        "reps": { "min": 3, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": { "value": "8", "logs": false },
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      }
+                    ]
+                  }
+                ],
+                "progression": null,
+                "update": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "week": 3,
+        "name": "Week 3",
+        "description": null,
+        "days": [
+          {
+            "day": 1,
+            "name": "Day 1",
+            "description": null,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": "back",
+                  "names": ["deadlift"],
+                  "equipment": ["barbell"]
+                },
+                "variants": [
+                  {
+                    "name": "Deadlift",
+                    "equipment": "barbell",
+                    "current": true
+                  }
+                ],
+                "description": "note 2",
+                "superset": null,
+                "warmup": { "kind": "default" },
+                "setVariations": [
+                  {
+                    "variation": 1,
+                    "current": true,
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 2, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": 60,
+                        "auto": false,
+                        "label": null
+                      },
+                      {
+                        "set": 2,
+                        "reps": { "min": 2, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": 60,
+                        "auto": false,
+                        "label": null
+                      }
+                    ]
+                  }
+                ],
+                "progression": null,
+                "update": null
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "progressions": []
+  }
+}

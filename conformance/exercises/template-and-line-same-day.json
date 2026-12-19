@@ -1,0 +1,13 @@
+{
+  "rules": ["exercises.unused-template"],
+  "diagnostics": [],
+  "exercises": [{ "name": "Squat", "equipment": "barbell" }],
+  "resolution": [
+    {
+      "line": 4,
+      "column": 0,
+      "expected": "resolve.exercise-once-per-day",
+      "week": 1
+    }
+  ]
+}

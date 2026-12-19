@@ -1,9 +1,7 @@
 {
   "rules": ["header.bar-in-label"],
-  "note": "Upstream reports an error here, but its exact position wasn't recorded, so the diagnostic position is Workload's own choice.",
-  "diagnostics": [
-    { "line": 3, "column": 4, "found": "|", "expected": "header.name-text" }
-  ],
+  "note": "The error that upstream reports for the third line is the unknown exercise `back`, which the resolver reports.",
+  "diagnostics": [],
   "tree": {
     "lines": [
       {

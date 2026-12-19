@@ -1,0 +1,11 @@
+{
+  "rules": ["descriptions.reuse-of-reuse"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Deadlift", "equipment": "barbell" },
+    { "name": "Lunge", "equipment": "barbell" },
+    { "name": "Squat", "equipment": "barbell" }
+  ],
+  "resolution": [],
+  "resolved": { "weeks": [], "progressions": [] }
+}

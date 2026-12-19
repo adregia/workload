@@ -34,11 +34,10 @@
                 ]
               },
               {
-                "exercise": {
-                  "label": null,
-                  "names": ["seal pull"]
-                },
-                "setVariations": []
+                "exercise": { "label": null, "names": ["seal pull"] },
+                "setVariations": [
+                  { "variation": 1, "current": true, "sets": [] }
+                ]
               }
             ]
           }

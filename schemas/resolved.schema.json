@@ -22,7 +22,7 @@
       }
     },
     "ResolvedWeek": {
-      "description": "A resolved week originating from an explicit week heading. Its `description` is plain text, or null if absent, empty, malformed, or a reuse.",
+      "description": "A resolved week originating from an explicit week heading. Its `description` is the text of its description as written (an empty string for an empty `//`), or null if it has none.",
       "type": "object",
       "required": ["week", "name", "description", "days"],
       "additionalProperties": false,
@@ -58,7 +58,6 @@
         "exercise",
         "span",
         "variants",
-        "equipment",
         "description",
         "superset",
         "warmup",
@@ -74,7 +73,7 @@
           "$ref": "#/$defs/Span"
         },
         "variants": {
-          "description": "Exercise variants with their names preserved as written. Exactly one variant is marked `current`: the first marked with `!`, or the first variant if none is marked.",
+          "description": "Exercise variants with their names and equipment preserved as written. Exactly one variant is marked `current`: the first marked with `!`, or the first variant if none is marked.",
           "type": "array",
           "minItems": 1,
           "contains": {
@@ -87,34 +86,29 @@
           "maxContains": 1,
           "items": {
             "type": "object",
-            "required": ["name", "current"],
+            "required": ["name", "equipment", "current"],
             "additionalProperties": false,
             "properties": {
               "name": { "type": "string" },
+              "equipment": { "type": ["string", "null"] },
               "current": { "type": "boolean" }
             }
           }
         },
-        "equipment": { "type": ["string", "null"] },
         "description": { "type": ["string", "null"] },
         "superset": { "type": ["string", "null"] },
         "warmup": { "$ref": "#/$defs/Warmup" },
         "setVariations": {
-          "description": "Set variations in written order. When non-empty, exactly one variation is marked `current`.",
+          "description": "Set variations in written order. Exactly one variation is marked `current`. An exercise with no set lists has a single variation with no sets.",
           "type": "array",
-          "anyOf": [
-            { "maxItems": 0 },
-            {
-              "contains": {
-                "type": "object",
-                "properties": {
-                  "current": { "const": true }
-                }
-              },
-              "minContains": 1,
-              "maxContains": 1
+          "contains": {
+            "type": "object",
+            "properties": {
+              "current": { "const": true }
             }
-          ],
+          },
+          "minContains": 1,
+          "maxContains": 1,
           "items": { "$ref": "#/$defs/SetVariation" }
         },
         "progression": {
@@ -130,13 +124,13 @@
       }
     },
     "Identity": {
-      "description": "The unique key distinguishing an exercise within its day: its optional label and normalized variant names. Identities are compared byte-for-byte.",
+      "description": "The unique key distinguishing an exercise within its day: its optional label, its normalized variant names, and the equipment of each variant. Identities are compared byte-for-byte.",
       "type": "object",
-      "required": ["label", "names"],
+      "required": ["label", "names", "equipment"],
       "additionalProperties": false,
       "properties": {
         "label": {
-          "description": "The label preserved as written, or null if unlabeled.",
+          "description": "The label lowercased for case-insensitive matching, or null if unlabeled.",
           "type": ["string", "null"]
         },
         "names": {
@@ -144,6 +138,12 @@
           "type": "array",
           "minItems": 1,
           "items": { "type": "string" }
+        },
+        "equipment": {
+          "description": "The equipment of each variant, in the order of `names` and lowercased: the equipment written, or else the default equipment of the exercise, or null when it has none.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": ["string", "null"] }
         }
       }
     },
@@ -247,7 +247,10 @@
       "required": ["value", "logs"],
       "additionalProperties": false,
       "properties": {
-        "value": { "$ref": "#/$defs/Decimal" },
+        "value": {
+          "description": "The RPE to aim for, or null for `@+`, which logs the RPE reached and gives none to aim for.",
+          "anyOf": [{ "$ref": "#/$defs/Decimal" }, { "type": "null" }]
+        },
         "logs": { "type": "boolean" }
       }
     },
@@ -262,7 +265,7 @@
       }
     },
     "Update": {
-      "description": "A custom script call (variables and optional script) evaluated when a workout is updated.",
+      "description": "A custom script call (variables and a script) evaluated when a workout is updated.",
       "type": "object",
       "required": ["variables", "script"],
       "additionalProperties": false,
@@ -271,9 +274,7 @@
           "type": "array",
           "items": { "$ref": "#/$defs/Variable" }
         },
-        "script": {
-          "anyOf": [{ "$ref": "#/$defs/Script" }, { "type": "null" }]
-        }
+        "script": { "$ref": "#/$defs/Script" }
       }
     },
     "ProgressionEntry": {
@@ -307,13 +308,13 @@
             "increase": { "$ref": "#/$defs/Amount" },
             "attemptsNeeded": {
               "anyOf": [
-                { "$ref": "#/$defs/WholeNumber" },
+                { "$ref": "#/$defs/Integer" },
                 { "type": "null" }
               ]
             },
             "currentAttempt": {
               "anyOf": [
-                { "$ref": "#/$defs/WholeNumber" },
+                { "$ref": "#/$defs/Integer" },
                 { "type": "null" }
               ]
             },
@@ -325,13 +326,13 @@
             },
             "failedAttemptsNeeded": {
               "anyOf": [
-                { "$ref": "#/$defs/WholeNumber" },
+                { "$ref": "#/$defs/Integer" },
                 { "type": "null" }
               ]
             },
             "currentFailedAttempt": {
               "anyOf": [
-                { "$ref": "#/$defs/WholeNumber" },
+                { "$ref": "#/$defs/Integer" },
                 { "type": "null" }
               ]
             }
@@ -345,8 +346,8 @@
           "properties": {
             "kind": { "const": "dp" },
             "increase": { "$ref": "#/$defs/Amount" },
-            "minReps": { "$ref": "#/$defs/WholeNumber" },
-            "maxReps": { "$ref": "#/$defs/WholeNumber" }
+            "minReps": { "$ref": "#/$defs/Integer" },
+            "maxReps": { "$ref": "#/$defs/Integer" }
           }
         },
         {
@@ -356,12 +357,12 @@
           "additionalProperties": false,
           "properties": {
             "kind": { "const": "sum" },
-            "repsThreshold": { "$ref": "#/$defs/WholeNumber" },
+            "repsThreshold": { "$ref": "#/$defs/Integer" },
             "increase": { "$ref": "#/$defs/Amount" }
           }
         },
         {
-          "description": "Custom progression defined by state variables and an optional script.",
+          "description": "Custom progression defined by state variables and a script.",
           "type": "object",
           "required": ["kind", "variables", "script"],
           "additionalProperties": false,
@@ -371,18 +372,13 @@
               "type": "array",
               "items": { "$ref": "#/$defs/Variable" }
             },
-            "script": {
-              "anyOf": [
-                { "$ref": "#/$defs/Script" },
-                { "type": "null" }
-              ]
-            }
+            "script": { "$ref": "#/$defs/Script" }
           }
         }
       ]
     },
     "Address": {
-      "description": "An address uniquely identifies a week, day, exercise, or set within a resolved program so external state can reference it. Each address collects the identifying keys along the path to its target: `week`, `day`, `exercise`, `variation`, and `set`. Addresses are unique within a program and deterministic for identical source text. Because edits can shift them (for example, inserting a week renumbers subsequent weeks, and the same applies to days, set variations, and sets), external state keyed by addresses should pair them with a hash of the source text. Equipment, order numbers, relative position within a day, and `!` markers are excluded from addresses.",
+      "description": "An address uniquely identifies a week, day, exercise, or set within a resolved program so external state can reference it. Each address collects the identifying keys along the path to its target: `week`, `day`, `exercise`, `variation`, and `set`. Addresses are unique within a program and deterministic for identical source text. Because edits can shift them (for example, inserting a week renumbers subsequent weeks, and the same applies to days, set variations, and sets), external state keyed by addresses should pair them with a hash of the source text. Order numbers, relative position within a day, and `!` markers are excluded from addresses.",
       "oneOf": [
         { "$ref": "#/$defs/WeekAddress" },
         { "$ref": "#/$defs/DayAddress" },
@@ -528,12 +524,13 @@
         {
           "description": "A reference reusing another exercise's script.",
           "type": "object",
-          "required": ["kind", "label", "name", "week", "day"],
+          "required": ["kind", "label", "name", "equipment", "week", "day"],
           "additionalProperties": false,
           "properties": {
             "kind": { "const": "reuse" },
             "label": { "type": ["string", "null"] },
             "name": { "type": "string" },
+            "equipment": { "type": ["string", "null"] },
             "week": {
               "anyOf": [
                 { "$ref": "#/$defs/WholeNumber" },
@@ -551,9 +548,9 @@
       ]
     },
     "Decimal": {
-      "description": "A decimal number preserved as written: an optional leading minus sign, ASCII integer digits, and an optional fractional part with digits on both sides of the decimal point. Negative values are only valid in property amounts.",
+      "description": "A decimal number preserved as written: an optional leading minus sign, ASCII integer digits, and an optional fractional part. A number may start with its decimal point.",
       "type": "string",
-      "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+      "pattern": "^-?[0-9]*\\.?[0-9]+$"
     },
     "Unit": {
       "description": "The unit for a load or amount: pounds, kilograms, or a percentage.",
@@ -564,6 +561,12 @@
       "type": "integer",
       "minimum": 0,
       "maximum": 4294967295
+    },
+    "Integer": {
+      "description": "A whole number representable as a signed 32-bit integer. A count or a tag written as a property argument may be negative.",
+      "type": "integer",
+      "minimum": -2147483648,
+      "maximum": 2147483647
     },
     "Ordinal": {
       "description": "A 1-based ordinal index: a week among explicit weeks, a day among explicit days in its week, a set variation within an exercise, or a set within its list.",

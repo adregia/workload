@@ -1,0 +1,6 @@
+{
+  "rules": ["sets.one-token-measures"],
+  "diagnostics": [
+    { "line": 3, "column": 14, "expected": "number.whole-number" }
+  ]
+}

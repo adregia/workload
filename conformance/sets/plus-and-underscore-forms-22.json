@@ -1,0 +1,4 @@
+{
+  "rules": ["sets.count-plus"],
+  "diagnostics": [{ "line": 3, "column": 18, "expected": "sets.unit" }]
+}

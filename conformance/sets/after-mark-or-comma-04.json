@@ -1,0 +1,6 @@
+{
+  "rules": ["sets.mark-then-no-value"],
+  "diagnostics": [
+    { "line": 3, "column": 10, "expected": "number.whole-number" }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "rules": ["lines.continuation-misplaced"],
+  "diagnostics": [
+    { "line": 3, "column": 10, "expected": "number.whole-number" }
+  ]
+}
