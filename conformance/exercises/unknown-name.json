@@ -6,8 +6,8 @@
   "resolution": [
     {
       "line": 5,
-      "column": 16,
-      "found": "Glute Ham Bridge",
+      "column": 0,
+      "found": "Reverse Hyper | Glute Ham Bridge",
       "expected": "resolve.known-exercise",
       "week": null
     }
@@ -20,25 +20,14 @@
           {
             "day": 1,
             "exercises": [
+              { "exercise": { "label": null, "names": ["zercher carry"] } },
               {
-                "exercise": {
-                  "label": null,
-                  "names": ["zercher carry"]
-                }
+                "exercise": { "label": null, "names": ["bulgarian bag spin"] }
               },
               {
                 "exercise": {
                   "label": null,
-                  "names": ["bulgarian bag spin"]
-                }
-              },
-              {
-                "exercise": {
-                  "label": null,
-                  "names": [
-                    "reverse hyper",
-                    "glute ham bridge"
-                  ]
+                  "names": ["reverse hyper", "glute ham bridge"]
                 }
               }
             ]

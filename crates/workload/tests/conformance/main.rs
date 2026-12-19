@@ -3,12 +3,15 @@
 //! case. See the repository README for the case format.
 
 mod actual;
+#[path = "../common/mod.rs"]
+mod common;
 mod selftest;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use common::match_expectation;
 use workload::json::{self, Object, Value};
 use workload::model::Program;
 use workload::{Exercise, ExerciseList, ExerciseOrigin};
@@ -167,6 +170,7 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
     let mut expected_model = None;
     let mut expected_structure = None;
     let mut exercises = None;
+    let mut equipment = None;
     let mut resolution = Vec::new();
     for (key, value) in object.fields() {
         match key.as_str() {
@@ -175,11 +179,12 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
             "structure" => expected_structure = Some(value),
             "model" => expected_model = Some(value),
             "exercises" => exercises = Some(exercise_list(value, &mut messages)),
+            "equipment" => equipment = Some(equipment_names(value, &mut messages)),
             "resolution" | "resolved" => resolution.push((key.clone(), value.clone())),
             "note" if matches!(value, Value::String(_)) => {}
             "note" => messages.push(format!("note: expected a string, found {value}")),
             _ => messages.push(format!(
-                "unknown key `{key}`; a case has `rules` and `diagnostics`, and may have `tree`, `structure`, `model`, `exercises`, `resolution`, `resolved`, and `note`"
+                "unknown key `{key}`; a case has `rules` and `diagnostics`, and may have `tree`, `structure`, `model`, `exercises`, `equipment`, `resolution`, `resolved`, and `note`"
             )),
         }
     }
@@ -193,7 +198,8 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
             .push("missing the key `resolution`, which a case with `exercises` needs".to_owned());
     }
     if exercises.is_none() {
-        for (key, _) in &resolution {
+        let needing = resolution.iter().map(|(key, _)| key.as_str());
+        for key in needing.chain(equipment.as_ref().map(|_| "equipment")) {
             messages.push(format!(
                 "`{key}` needs `exercises`, the exercise list that the resolver gets"
             ));
@@ -221,6 +227,11 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
         match_expectation(expected_model, &program.to_json(), "model", &mut messages);
     }
     if let Some(exercises) = exercises {
+        let defaults = exercises.iter().filter_map(Exercise::default_equipment);
+        let equipment: Vec<_> = (defaults.map(str::to_owned))
+            .chain(equipment.unwrap_or_default())
+            .collect();
+        let exercises = ExerciseList::new(exercises).with_equipment(equipment);
         let resolved = workload::resolve(&program, &exercises);
         let actual = Object::new(vec![
             (
@@ -239,24 +250,63 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
     messages
 }
 
-fn exercise_list(value: &Value, messages: &mut Vec<String>) -> ExerciseList {
-    let name = |item: &Value| match item {
+/// The exercises of a case: each is a name, or an object with exactly a
+/// `name` and the `equipment` that the exercise has by default, which may be
+/// `null`. The two keys may come in either order.
+fn exercise_list(value: &Value, messages: &mut Vec<String>) -> Vec<Exercise> {
+    let exercise = |item: &Value| match item {
         Value::String(name) => Some(Exercise::new(name.as_str(), ExerciseOrigin::BuiltIn)),
+        Value::Object(object) => {
+            let field = |key: &str| {
+                let fields = object.fields().iter();
+                let mut values = fields
+                    .filter(|(name, _)| name == key)
+                    .map(|(_, value)| value);
+                values.next().filter(|_| object.fields().len() == 2)
+            };
+            let Some(Value::String(name)) = field("name") else {
+                return None;
+            };
+            let exercise = Exercise::new(name.as_str(), ExerciseOrigin::BuiltIn);
+            match field("equipment")? {
+                Value::String(equipment) => {
+                    Some(exercise.with_default_equipment(equipment.as_str()))
+                }
+                Value::Null => Some(exercise),
+                _ => None,
+            }
+        }
         _ => None,
     };
     let exercises: Option<Vec<_>> = match value {
+        Value::Array(items) => items.iter().map(exercise).collect(),
+        _ => None,
+    };
+    exercises.unwrap_or_else(|| {
+        messages.push(format!(
+            "exercises: expected an array whose items are each an exercise name or an object with `name` and `equipment`, found {value}"
+        ));
+        Vec::new()
+    })
+}
+
+/// The equipment names of a case, besides the default equipment of its
+/// exercises.
+fn equipment_names(value: &Value, messages: &mut Vec<String>) -> Vec<String> {
+    let name = |item: &Value| match item {
+        Value::String(name) => Some(name.clone()),
+        _ => None,
+    };
+    let names: Option<Vec<_>> = match value {
         Value::Array(items) => items.iter().map(name).collect(),
         _ => None,
     };
-    exercises.map_or_else(
-        || {
-            messages.push(format!(
-                "exercises: expected an array of exercise names, found {value}"
-            ));
-            ExerciseList::default()
-        },
-        ExerciseList::new,
-    )
+    names.unwrap_or_else(|| {
+        messages.push(format!(
+            "equipment: expected an array of equipment names, found {value}"
+        ));
+        Vec::new()
+    })
 }
 
 fn check_rules(
@@ -284,47 +334,6 @@ fn check_rules(
             )),
             other => messages.push(format!("rules: expected a rule id, found {other}")),
         }
-    }
-}
-
-fn match_expectation(expected: &Value, actual: &Value, path: &str, messages: &mut Vec<String>) {
-    match (expected, actual) {
-        (Value::Object(expected_object), Value::Object(actual_object)) => {
-            for (key, expected) in expected_object.fields() {
-                let at = if path.is_empty() {
-                    key.clone()
-                } else {
-                    format!("{path}.{key}")
-                };
-                match actual.get(key) {
-                    Some(actual) => match_expectation(expected, actual, &at, messages),
-                    None => {
-                        let fields = actual_object.fields().iter();
-                        let keys: Vec<_> = fields.map(|(k, _)| k.as_str()).collect();
-                        messages.push(format!(
-                            "{at}: no such key in the output; the keys here are {}",
-                            keys.join(", ")
-                        ));
-                    }
-                }
-            }
-        }
-        (Value::Array(expected_items), Value::Array(actual_items))
-            if expected_items.len() == actual_items.len() =>
-        {
-            for (index, (expected, actual)) in expected_items.iter().zip(actual_items).enumerate() {
-                match_expectation(expected, actual, &format!("{path}[{index}]"), messages);
-            }
-        }
-        (Value::Array(expected_items), Value::Array(actual_items)) => messages.push(format!(
-            "{path}: expected length {}, actual length {}\n  expected: {expected}\n  actual:   {actual}",
-            expected_items.len(),
-            actual_items.len()
-        )),
-        _ if expected == actual => {}
-        _ => messages.push(format!(
-            "{path}: values differ\n  expected: {expected}\n  actual:   {actual}"
-        )),
     }
 }
 

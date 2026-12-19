@@ -1,0 +1,13 @@
+{
+  "rules": ["inheritance.progress-error-place"],
+  "diagnostics": [],
+  "exercises": [{ "name": "Pull Up", "equipment": "bodyweight" }],
+  "resolution": [
+    {
+      "line": 5,
+      "column": 16,
+      "expected": "resolve.one-progression-per-exercise",
+      "week": 1
+    }
+  ]
+}

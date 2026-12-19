@@ -4,25 +4,29 @@
 //! # Rules
 //!
 //! - A set group expands into `count` sets, each with the group's rep target.
-//!   **(doc)** A trailing `+` on the reps marks only the final set of the
-//!   group as AMRAP (as many reps as possible).
-//! - **(observed)** When a group specifies both a weight and a percentage, the
-//!   weight takes precedence regardless of order.
-//! - When multiple modifiers of the same kind appear in a group (two weights,
-//!   two percentages without a weight, two RPEs, two labels, or two set
-//!   timers), the last one wins. (Our own choice, consistent with later
-//!   section-wide overrides taking precedence over earlier ones.)
-//!   **(pending)** Which duplicate modifier upstream keeps.
-//! - When a group contains both a rest period and a set timer, the later one
-//!   determines the rest duration, and a timer with `?` restores the default
-//!   rest. Section-wide rest values combine with set timers the same way. (Our
-//!   own choice.)
-//! - A set prompts for the load used when its effective load has a `+` suffix
-//!   or its group includes `?+`. A group with `?+` and neither a weight nor a
-//!   percentage has no load. (Our own choice for the details.)
-//! - A second `count x reps` specification in a group is ignored, so `3x3 2x4`
-//!   produces 3 sets of 3. (Our own choice.)
-//!   **(pending)** How upstream interprets a second `count x reps`.
+//!   **(observed)** A trailing `+` on the reps marks every set of the group
+//!   as AMRAP (as many reps as possible). The documentation describes the
+//!   `+` for the last set; upstream's evaluator marks the whole group.
+//! - **(observed)** A line with no set lists, its own or reused, has a single
+//!   set variation with no sets, and that variation is current.
+//! - **(observed)** A set uses the first modifier of each kind in its group,
+//!   and the weight over the percentage. With a set timer in the group, the
+//!   rest is the set timer's, and a timer with `?` leaves the default rest. The
+//!   `sets` module's rules cover the details, and describe how section-wide
+//!   values replace a group's.
+//! - **(observed)** A set prompts for the load used when the group's first
+//!   weight or first percentage has a `+` suffix, or the group includes `?+`.
+//!   A group with `?+` and neither a weight nor a percentage has no load.
+//! - **(observed)** A second `count x reps` in a group produces no sets of
+//!   its own. The digits of its count are appended to the group's reps (to
+//!   the upper bound of a rep range), so `3x3 2x4` produces 3 sets of 32 and
+//!   `3x3-5 12x4` produces 3 sets of 3 to 512. The rest of the second item is
+//!   dropped. When the group's reps end in `+`, nothing is appended and the
+//!   sets aren't AMRAP, so `3x3+ 2x4` produces 3 plain sets of 3. A `+`
+//!   immediately before the `x` of the second item makes the sets AMRAP, so
+//!   `3x8 5+x8` produces 3 sets of 85 or more.
+//!   Reps beyond 4294967295 (`u32::MAX`) are clamped to that number. (Our
+//!   own choice for the bound.)
 //! - **(doc)** Percentages remain unresolved because the resolver has no 1RM
 //!   data. In a warmup, a percentage is relative to the first working set's
 //!   weight.
@@ -33,7 +37,8 @@
 //!   to its first 1000 sets. (Our own choice.)
 
 use super::current;
-use crate::{Load, LoadUnit, Modifier, Rpe, SetGroup, SetList};
+use crate::sets::Picked;
+use crate::{Load, Reps, Rpe, SetGroup, SetList};
 
 pub(super) const MAX_SETS: u16 = 1000;
 
@@ -41,7 +46,7 @@ pub(super) const MAX_SETS: u16 = 1000;
 /// overrides applied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SetVariation<'a> {
-    list: &'a SetList,
+    list: Option<&'a SetList>,
     current: bool,
 }
 
@@ -55,7 +60,7 @@ impl<'a> SetVariation<'a> {
     /// The concrete sets in order. Lists exceeding 1000 sets (which produce an
     /// error) are truncated to their first 1000 sets.
     pub fn sets(&self) -> impl Iterator<Item = ResolvedSet<'a>> + use<'a> {
-        sets_of(self.list)
+        self.list.into_iter().flat_map(sets_of)
     }
 }
 
@@ -76,45 +81,22 @@ pub struct ResolvedSet<'a> {
 
 impl<'a> ResolvedSet<'a> {
     fn of(group: &'a SetGroup) -> Self {
-        let mut weight = None;
-        let mut percentage = None;
-        let mut ask_load = false;
-        let mut rpe = None;
-        let mut timer = None;
-        let mut rest = None;
-        let mut auto = false;
-        let mut label = None;
-        for modifier in group.modifiers() {
-            match modifier {
-                Modifier::Load(load) if load.unit() == LoadUnit::Percent => percentage = Some(load),
-                Modifier::Load(load) => weight = Some(load),
-                Modifier::AskLoad => ask_load = true,
-                Modifier::Rpe(value) => rpe = Some(value),
-                Modifier::Rest(seconds) => rest = Some(*seconds),
-                Modifier::Timer(value) => {
-                    timer = Some(SetTimer {
-                        seconds: value.seconds(),
-                        counts_up: value.counts_up(),
-                    });
-                    rest = value.rest();
-                }
-                Modifier::Auto => auto = true,
-                Modifier::Label(text) => label = Some(text.as_str()),
-            }
-        }
-        let load = weight.or(percentage);
-        let reps = group.reps();
+        let picked = Picked::of(group.modifiers());
+        let (min_reps, max_reps, amrap) = reps_with_second_item(group);
         Self {
-            min_reps: reps.min(),
-            max_reps: reps.max(),
-            amrap: reps.is_amrap(),
-            load,
-            asks_load: ask_load || load.is_some_and(Load::asks),
-            rpe,
-            timer,
-            rest,
-            auto,
-            label,
+            min_reps,
+            max_reps,
+            amrap,
+            load: picked.load(),
+            asks_load: picked.asks,
+            rpe: picked.rpe,
+            timer: picked.timer.map(|timer| SetTimer {
+                seconds: timer.seconds(),
+                counts_up: timer.counts_up(),
+            }),
+            rest: picked.rest(),
+            auto: picked.auto,
+            label: picked.label,
         }
     }
 
@@ -128,7 +110,7 @@ impl<'a> ResolvedSet<'a> {
         self.max_reps
     }
 
-    /// Whether the set is performed for as many reps as possible (AMRAP).
+    /// Whether the set is AMRAP (as many reps as possible).
     pub fn is_amrap(&self) -> bool {
         self.amrap
     }
@@ -190,12 +172,17 @@ impl SetTimer {
 }
 
 pub(super) fn variations(lists: &[SetList]) -> Vec<SetVariation<'_>> {
-    let current = current(lists, SetList::is_current);
+    let Some(current) = current(lists, SetList::is_current) else {
+        return vec![SetVariation {
+            list: None,
+            current: true,
+        }];
+    };
     let lists = lists.iter().enumerate();
     lists
         .map(|(index, list)| SetVariation {
-            list,
-            current: current == Some(index),
+            list: Some(list),
+            current: current == index,
         })
         .collect()
 }
@@ -204,19 +191,35 @@ pub(super) fn sets_of(list: &SetList) -> impl Iterator<Item = ResolvedSet<'_>> {
     let groups = list.groups().iter();
     let sets = groups.flat_map(|group| {
         let set = ResolvedSet::of(group);
-        let last = group.count();
-        (1..=last).map(move |number| ResolvedSet {
-            amrap: set.amrap && number == last,
-            ..set
-        })
+        (0..group.count()).map(move |_| set)
     });
     sets.take(usize::from(MAX_SETS))
+}
+
+fn reps_with_second_item(group: &SetGroup) -> (u32, Option<u32>, bool) {
+    let reps: Reps = group.reps();
+    let (min, max) = (reps.min(), reps.max());
+    let Some((second_count, _)) = group.second_count_and_reps() else {
+        return (min, max, reps.is_amrap());
+    };
+    let amrap = group.second_count_is_marked();
+    if reps.is_amrap() {
+        return (min, max, amrap);
+    }
+    let with_digits = |reps: u32| {
+        let joined = format!("{reps}{second_count}");
+        joined.parse().unwrap_or(u32::MAX)
+    };
+    match max {
+        Some(max) => (min, Some(with_digits(max)), amrap),
+        None => (with_digits(min), None, amrap),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{ResolvedSet, SetVariation};
-    use crate::resolve::tests::exercises;
+    use crate::testing::exercises;
 
     fn described(set: &ResolvedSet<'_>) -> String {
         let max = set
@@ -267,11 +270,49 @@ mod tests {
     }
 
     #[test]
-    fn a_group_gives_count_sets_and_only_its_last_set_is_as_many_reps_as_possible() {
+    fn a_group_expands_to_count_sets_and_a_plus_makes_each_of_them_amrap() {
         let source = "# Base\n## Heavy\nKeg Load / 3x5+, 2x8-10+, 1x4+ / 0x3, 2x1\nLog Press\n";
         assert_eq!(
             first_day(source),
-            [vec!["!5, 5, 5+, 8-10, 8-10+, 4+", "1, 1"], vec![]]
+            [vec!["!5+, 5+, 5+, 8-10+, 8-10+, 4+", "1, 1"], vec!["!"]]
+        );
+    }
+
+    #[test]
+    fn a_plus_immediately_before_the_x_of_a_second_count_makes_the_sets_amrap() {
+        let source =
+            "# Base\n## Heavy\nKeg Load / 1x8 5+x8, 1x8 5+ x8, 1x8+ 5+x8, 1x8-10 5 +x8, 2+x4\n";
+        assert_eq!(first_day(source), [vec!["!85+, 85, 8+, 8-105+, 4, 4"]]);
+    }
+
+    #[test]
+    fn an_rpe_of_a_plus_alone_is_logged_and_has_no_number() {
+        let source = "# Base\n## Heavy\nKeg Load / 1x5 @+, 1x5 @+ @8, 1x5 @8 @+\n\
+                      Log Press / 1x5 @7, 1x5 / @+ / @9\nSled Push / 1x5 @7 / @+\n\
+                      Tire Flip / 1x5 @7 / @9, @+\n";
+        assert_eq!(
+            first_day(source),
+            [
+                vec!["!5 @+, 5 @+, 5 @8"],
+                vec!["!5 @9+, 5 @9+"],
+                vec!["!5 @7"],
+                vec!["!5 @9"]
+            ]
+        );
+    }
+
+    #[test]
+    fn each_part_between_commas_has_its_own_section_wide_values() {
+        let source = "# Base\n## Heavy\nKeg Load / 1x5 / 60s, 20s|40s\nLog Press / 1x5 / 60s 20s|40s\n\
+                      Sled Push / 1x5 / 5kg, ?+\nTire Flip / 1x5, 60s, 20s|40s\n";
+        assert_eq!(
+            first_day(source),
+            [
+                vec!["!5 20s rest 60s"],
+                vec!["!5 20s rest 40s"],
+                vec!["!5 5kg"],
+                vec!["!5 20s rest 60s"]
+            ]
         );
     }
 
@@ -282,38 +323,52 @@ mod tests {
     }
 
     #[test]
-    fn of_several_values_of_one_kind_in_a_group_the_last_is_used() {
+    fn of_several_values_of_one_kind_in_a_group_the_first_is_used() {
         let source = "# Base\n## Heavy\n\
                       Keg Load / 1x5 100kg 110kg @7 @8+ (a) (b) 30s|60s 45s+|90s auto, 1x5 70% 75%\n";
         assert_eq!(
             first_day(source),
-            [vec!["!5 110kg @8+ 45s+ rest 90s auto (b), 5 75%"]]
+            [vec!["!5 100kg @7 30s rest 60s auto (a), 5 70%"]]
         );
     }
 
     #[test]
-    fn the_later_of_a_rest_and_a_set_timer_gives_the_rest() {
+    fn the_rest_of_a_set_timer_is_used_over_a_rest_written_alone() {
         let source =
-            "# Base\n## Heavy\nKeg Load / 1x5 60s 30s|90s, 1x5 30s|90s 60s, 1x5 60s 30s|?\n";
+            "# Base\n## Heavy\nKeg Load / 1x5 60s 30s|90s, 1x5 30s|90s 60s, 1x5 60s 30s+|?\n";
         assert_eq!(
             first_day(source),
-            [vec!["!5 30s rest 90s, 5 30s rest 60s, 5 30s"]]
+            [vec!["!5 30s rest 90s, 5 30s rest 90s, 5 30s+"]]
         );
     }
 
     #[test]
-    fn a_set_asks_for_the_load_when_the_load_it_uses_has_a_plus_or_its_group_has_ask_load() {
+    fn a_set_asks_for_the_load_when_a_load_of_its_group_has_a_plus_or_its_group_has_ask_load() {
         let source = "# Base\n## Heavy\nKeg Load / 1x5 100kg+, 1x5 ?+, 1x5 ?+ 80%, 1x5 100kg 80%+, 1x5 80%\n";
         assert_eq!(
             first_day(source),
-            [vec!["!5 100kg asks, 5 asks, 5 80% asks, 5 100kg, 5 80%"]]
+            [vec![
+                "!5 100kg asks, 5 asks, 5 80% asks, 5 100kg asks, 5 80%"
+            ]]
         );
     }
 
     #[test]
-    fn a_second_count_and_reps_is_ignored() {
-        let source = "# Base\n## Heavy\nKeg Load / 3x3 2x4 @8\n";
-        assert_eq!(first_day(source), [vec!["!3 @8, 3 @8, 3 @8"]]);
+    fn the_count_of_a_second_count_and_reps_joins_the_reps_as_digits() {
+        let source = "# Base\n## Heavy\nKeg Load / 3x3 2x4 @8, 1x3-5 12x4, 1x3+ 2x4\n";
+        assert_eq!(first_day(source), [vec!["!32 @8, 32 @8, 32 @8, 3-512, 3"]]);
+    }
+
+    #[test]
+    fn reps_joined_past_the_largest_whole_number_are_clamped_to_it() {
+        let source = "# Base\n## Heavy\nKeg Load / 1x4294967295 9x1, 1x1-4294967295 9x1\n";
+        assert_eq!(first_day(source), [vec!["!4294967295, 1-4294967295"]]);
+    }
+
+    #[test]
+    fn a_line_with_no_set_lists_has_one_current_variation_with_no_sets() {
+        let source = "# Base\n## Heavy\nKeg Load\n";
+        assert_eq!(first_day(source), [vec!["!"]]);
     }
 
     #[test]
@@ -322,6 +377,18 @@ mod tests {
         assert_eq!(
             first_day(source),
             [vec!["!5 90kg 30s rest 60s, 5 90kg 30s rest 60s"]]
+        );
+    }
+
+    #[test]
+    fn a_group_with_no_count_and_reps_has_only_section_wide_values() {
+        let source = "# Base\n## Heavy\nKeg Load / 2x5 100kg, 90kg 60s / 1x3, @8\n";
+        assert_eq!(
+            first_day(source),
+            [vec![
+                "!5 90kg @8 rest 60s, 5 90kg @8 rest 60s",
+                "3 90kg @8 rest 60s"
+            ]]
         );
     }
 

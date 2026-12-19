@@ -1,0 +1,24 @@
+{
+  "rules": ["inheritance.copied-script-reuse"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Bench Press", "equipment": "barbell" },
+    { "name": "Overhead Press", "equipment": "barbell" },
+    { "name": "Pull Up", "equipment": "bodyweight" },
+    { "name": "Squat", "equipment": "barbell" }
+  ],
+  "resolution": [
+    {
+      "line": 3,
+      "column": 10,
+      "expected": "resolve.target-with-own-script",
+      "week": 1
+    },
+    {
+      "line": 4,
+      "column": 14,
+      "expected": "resolve.target-without-reuse",
+      "week": 1
+    }
+  ]
+}

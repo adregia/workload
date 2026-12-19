@@ -1,0 +1,4 @@
+{
+  "rules": ["properties.warmup-items"],
+  "diagnostics": [{ "line": 3, "column": 27, "expected": "sets.warmup-item" }]
+}

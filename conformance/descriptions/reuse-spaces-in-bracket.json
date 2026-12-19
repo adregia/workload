@@ -1,0 +1,10 @@
+{
+  "rules": ["descriptions.unresolved-reuse-is-text"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Lunge", "equipment": "barbell" },
+    { "name": "Squat", "equipment": "barbell" }
+  ],
+  "resolution": [],
+  "resolved": { "weeks": [], "progressions": [] }
+}

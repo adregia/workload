@@ -1,0 +1,4 @@
+{
+  "rules": ["properties.value-grammar"],
+  "diagnostics": [{ "line": 3, "column": 18, "expected": "property.tags" }]
+}

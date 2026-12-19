@@ -1,0 +1,6 @@
+{
+  "rules": ["lines.continuation-misplaced"],
+  "diagnostics": [
+    { "line": 3, "column": 14, "expected": "sets.count-or-unit" }
+  ]
+}

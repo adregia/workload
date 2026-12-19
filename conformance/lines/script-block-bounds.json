@@ -1,7 +1,7 @@
 {
   "rules": ["lines.script-block-bounds", "lines.script-block-unclosed"],
   "diagnostics": [
-    { "line": 2, "column": 35, "expected": "line.script-block-close" }
+    { "line": 2, "column": 36, "expected": "line.script-block-close" }
   ],
   "tree": {
     "lines": [

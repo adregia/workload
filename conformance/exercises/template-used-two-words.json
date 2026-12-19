@@ -1,0 +1,6 @@
+{
+  "rules": ["exercises.unused-template"],
+  "diagnostics": [
+    { "line": 3, "column": 25, "expected": "property.used-none" }
+  ]
+}

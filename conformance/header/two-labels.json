@@ -1,0 +1,13 @@
+{
+  "rules": ["header.bar-in-label"],
+  "diagnostics": [],
+  "exercises": [{ "name": "Squat", "equipment": "barbell" }],
+  "resolution": [
+    {
+      "line": 3,
+      "column": 0,
+      "expected": "resolve.known-exercise",
+      "week": null
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "rules": ["exercises.unused-template"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Lunge", "equipment": "barbell" },
+    { "name": "Squat", "equipment": "barbell" }
+  ],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "name": "Week 1",
+        "description": null,
+        "days": [
+          {
+            "day": 1,
+            "name": "Day 1",
+            "description": null,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["lunge"],
+                  "equipment": ["barbell"]
+                },
+                "variants": [
+                  { "name": "Lunge", "equipment": null, "current": true }
+                ],
+                "description": null,
+                "superset": null,
+                "warmup": { "kind": "default" },
+                "setVariations": [
+                  {
+                    "variation": 1,
+                    "current": true,
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 5, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      }
+                    ]
+                  }
+                ],
+                "progression": null,
+                "update": null
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "progressions": []
+  }
+}

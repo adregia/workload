@@ -1,0 +1,9 @@
+// One day, written so that completed-workout.json can name a warmup set, a
+// second set variation, and an exercise of each built-in progression.
+# Base
+## Heavy
+top: Keg Lift | Log Lift / 2x5 100kg / 1x8 80kg / warmup: 1x5 50%, 1x3 70% / progress: lp(2.5kg, 2, 1, 10%, 2, 0)
+Sled Drag / 3x8 60kg / progress: dp(5kg, 8, 10)
+Yoke Walk / 2x10 / progress: sum(20, 10lb)
+Dead Hang / 1x1 60s|90s
+## Light

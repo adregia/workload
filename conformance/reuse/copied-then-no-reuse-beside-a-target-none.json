@@ -1,0 +1,222 @@
+{
+  "rules": ["reuse.progress-none-target"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Lunge", "equipment": "barbell" },
+    { "name": "Squat", "equipment": "barbell" }
+  ],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "name": "One",
+        "description": null,
+        "days": [
+          {
+            "day": 1,
+            "name": "A",
+            "description": null,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["squat"],
+                  "equipment": ["barbell"]
+                },
+                "variants": [
+                  { "name": "Squat", "equipment": null, "current": true }
+                ],
+                "description": null,
+                "superset": null,
+                "warmup": { "kind": "default" },
+                "setVariations": [
+                  {
+                    "variation": 1,
+                    "current": true,
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 1, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      }
+                    ]
+                  }
+                ],
+                "progression": 0,
+                "update": null
+              },
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["lunge"],
+                  "equipment": ["barbell"]
+                },
+                "variants": [
+                  { "name": "Lunge", "equipment": null, "current": true }
+                ],
+                "description": null,
+                "superset": null,
+                "warmup": { "kind": "default" },
+                "setVariations": [
+                  {
+                    "variation": 1,
+                    "current": true,
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 1, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      }
+                    ]
+                  }
+                ],
+                "progression": 1,
+                "update": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "week": 2,
+        "name": "Two",
+        "description": null,
+        "days": [
+          {
+            "day": 1,
+            "name": "A",
+            "description": null,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["squat"],
+                  "equipment": ["barbell"]
+                },
+                "variants": [
+                  { "name": "Squat", "equipment": null, "current": true }
+                ],
+                "description": null,
+                "superset": null,
+                "warmup": { "kind": "default" },
+                "setVariations": [
+                  {
+                    "variation": 1,
+                    "current": true,
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 1, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      }
+                    ]
+                  }
+                ],
+                "progression": null,
+                "update": null
+              },
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["lunge"],
+                  "equipment": ["barbell"]
+                },
+                "variants": [
+                  { "name": "Lunge", "equipment": null, "current": true }
+                ],
+                "description": null,
+                "superset": null,
+                "warmup": { "kind": "default" },
+                "setVariations": [
+                  {
+                    "variation": 1,
+                    "current": true,
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 2, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      },
+                      {
+                        "set": 2,
+                        "reps": { "min": 2, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      }
+                    ]
+                  }
+                ],
+                "progression": 1,
+                "update": null
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "progressions": [
+      {
+        "exercise": {
+          "label": null,
+          "names": ["squat"],
+          "equipment": ["barbell"]
+        },
+        "progression": {
+          "kind": "lp",
+          "increase": { "amount": "5", "unit": "lb" },
+          "attemptsNeeded": null,
+          "currentAttempt": null,
+          "decrease": null,
+          "failedAttemptsNeeded": null,
+          "currentFailedAttempt": null
+        }
+      },
+      {
+        "exercise": {
+          "label": null,
+          "names": ["lunge"],
+          "equipment": ["barbell"]
+        },
+        "progression": {
+          "kind": "lp",
+          "increase": { "amount": "5", "unit": "lb" },
+          "attemptsNeeded": null,
+          "currentAttempt": null,
+          "decrease": null,
+          "failedAttemptsNeeded": null,
+          "currentFailedAttempt": null
+        }
+      }
+    ]
+  }
+}

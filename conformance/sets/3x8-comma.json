@@ -1,0 +1,6 @@
+{
+  "rules": ["sets.modifier-only-group"],
+  "diagnostics": [
+    { "line": 3, "column": 12, "expected": "sets.count-and-reps" }
+  ]
+}

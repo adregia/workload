@@ -7,7 +7,6 @@
     { "line": 4, "column": 6, "found": ")", "expected": "header.name-text" },
     { "line": 5, "column": 4, "found": "#", "expected": "header.name-text" },
     { "line": 6, "column": 7, "found": "!", "expected": "header.name-text" },
-    { "line": 7, "column": 12, "found": "]", "expected": "header.name-text" },
-    { "line": 8, "column": 12, "found": ":", "expected": "header.name-text" }
+    { "line": 7, "column": 12, "found": "]", "expected": "header.name-text" }
   ]
 }

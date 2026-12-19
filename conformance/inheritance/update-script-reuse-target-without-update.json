@@ -1,0 +1,16 @@
+{
+  "rules": ["inheritance.update"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Lunge", "equipment": "barbell" },
+    { "name": "Squat", "equipment": "barbell" }
+  ],
+  "resolution": [
+    {
+      "line": 4,
+      "column": 14,
+      "expected": "resolve.target-with-script",
+      "week": 1
+    }
+  ]
+}

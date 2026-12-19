@@ -8,15 +8,13 @@
 
 use std::collections::HashMap;
 
-use super::repeats::identity_of;
+use super::descriptions::text_of;
 use super::sets::ResolvedSet;
-use super::{Resolved, ResolvedDay, ResolvedExercise, ResolvedWeek, Warmup, current};
+use super::{ExerciseKey, Resolved, ResolvedDay, ResolvedExercise, ResolvedWeek, Warmup, current};
 use crate::json::Value;
-use crate::model::json::{array, custom_fields, decimal, object, progression, span, tagged, unit};
-use crate::model::{Description, Heading};
-use crate::{DescriptionContent, Header, Progress, Variant};
-
-type Identity<'a> = (Option<&'a str>, Vec<String>);
+use crate::model::Heading;
+use crate::model::json::{custom_fields, decimal, object, progression, span, tagged, unit};
+use crate::{Header, Progress, Variant};
 
 impl Resolved<'_> {
     /// Serializes the resolved program to JSON so tooling in any language can
@@ -35,31 +33,33 @@ impl Resolved<'_> {
     /// Resolved      { weeks: [Week], progressions: [{ exercise: Identity, progression: Progression }] }
     /// Week          { week, name, description, days: [Day] }
     /// Day           { day, name, description, exercises: [Exercise] }
-    /// Exercise      { exercise: Identity, span: Span, variants: [{ name, current }], equipment,
+    /// Exercise      { exercise: Identity, span: Span, variants: [{ name, equipment, current }],
     ///                 description, superset, warmup: Warmup, setVariations: [SetVariation],
-    ///                 progression, update: { variables: [Variable], script: Script | null } | null }
-    /// Identity      { label, names }
+    ///                 progression, update: { variables: [Variable], script: Script } | null }
+    /// Identity      { label, names, equipment }
     /// SetVariation  { variation, current, sets: [Set] }
     /// Warmup        { kind } and, by kind:
     ///                 "default"   nothing more
     ///                 "none"      nothing more
     ///                 "sets"      sets: [Set]
     /// Set           { set, reps: { min, max, amrap }, load: { amount, unit } | null, asksLoad,
-    ///                 rpe: { value, logs } | null, timer: { seconds, countsUp } | null,
-    ///                 rest, auto, label }
+    ///                 rpe: { value: Decimal | null, logs } | null,
+    ///                 timer: { seconds, countsUp } | null, rest, auto, label }
     /// ```
     ///
     /// - `week`, `day`, `variation`, and `set` are sequential 1-based numbers.
     ///   Only weeks with an explicit week line and days with an explicit day
     ///   line are counted.
     /// - A week's or day's `name` comes from its heading. Its `description` is
-    ///   the plain text of its current description, or `null` if none is
-    ///   present or if the description is a reuse, empty, or malformed.
-    /// - An exercise's `exercise` field is its normalized identity: the `label`
-    ///   as written, plus all variant `names` in written order, lowercased as
-    ///   the resolver compares them so identities can be compared byte for
-    ///   byte. Original variant names appear in `variants`, where exactly one
-    ///   entry has `current: true`.
+    ///   the text of its description (empty for an empty `//`), or `null` if
+    ///   it has none.
+    /// - An exercise's `exercise` field is its normalized identity: the
+    ///   `label`, all variant `names` in written order, and the `equipment`
+    ///   of each of those names (the written one, or else the exercise's
+    ///   default, or else `null`). All are lowercased as the resolver compares
+    ///   them, so identities can be compared byte for byte. The label, names,
+    ///   and equipment as written appear in the program JSON and in
+    ///   `variants`, where exactly one entry has `current: true`.
     /// - `span` locates the source exercise line as written, which may reside
     ///   in another week.
     /// - `progression` is either `null` or a 0-based index into `progressions`.
@@ -89,12 +89,12 @@ impl Resolved<'_> {
 
 #[derive(Default)]
 struct Progressions<'a> {
-    by_identity: HashMap<Identity<'a>, usize>,
+    by_identity: HashMap<&'a ExerciseKey, usize>,
     table: Vec<Value>,
 }
 
 impl<'a> Progressions<'a> {
-    fn index(&mut self, identity: Identity<'a>, progress: &Progress) -> usize {
+    fn index(&mut self, identity: &'a ExerciseKey, progress: &Progress) -> usize {
         let next = self.table.len();
         let table = &mut self.table;
         *self
@@ -102,7 +102,7 @@ impl<'a> Progressions<'a> {
             .entry(identity)
             .or_insert_with_key(|identity| {
                 table.push(object(vec![
-                    ("exercise", identity_json(identity)),
+                    ("exercise", identity.to_json()),
                     ("progression", progression(progress)),
                 ]));
                 next
@@ -110,7 +110,11 @@ impl<'a> Progressions<'a> {
     }
 }
 
-fn week<'a>(number: usize, week: &ResolvedWeek<'a>, progressions: &mut Progressions<'a>) -> Value {
+fn week<'a>(
+    number: usize,
+    week: &'a ResolvedWeek<'_>,
+    progressions: &mut Progressions<'a>,
+) -> Value {
     let days = (week.days().iter().enumerate())
         .map(|(index, resolved)| day(index + 1, resolved, progressions))
         .collect();
@@ -122,7 +126,7 @@ fn week<'a>(number: usize, week: &ResolvedWeek<'a>, progressions: &mut Progressi
     ])
 }
 
-fn day<'a>(number: usize, day: &ResolvedDay<'a>, progressions: &mut Progressions<'a>) -> Value {
+fn day<'a>(number: usize, day: &'a ResolvedDay<'_>, progressions: &mut Progressions<'a>) -> Value {
     let exercises = (day.exercises().iter())
         .map(|resolved| exercise(resolved, progressions))
         .collect();
@@ -135,18 +139,13 @@ fn day<'a>(number: usize, day: &ResolvedDay<'a>, progressions: &mut Progressions
 }
 
 fn heading_description(heading: &Heading) -> Option<&str> {
-    let descriptions = heading.descriptions();
-    let description = &descriptions[current(descriptions, Description::is_current)?];
-    match description.content() {
-        DescriptionContent::Text(text) => Some(text),
-        _ => None,
-    }
+    heading.descriptions().first().map(text_of)
 }
 
-fn exercise<'a>(exercise: &ResolvedExercise<'a>, progressions: &mut Progressions<'a>) -> Value {
+fn exercise<'a>(exercise: &'a ResolvedExercise<'_>, progressions: &mut Progressions<'a>) -> Value {
     let header = exercise.header;
-    let identity = identity_of(header);
-    let json = identity_json(&identity);
+    let identity = exercise.identity();
+    let json = identity.to_json();
     let progression = (exercise.progress()).map(|progress| progressions.index(identity, progress));
     let set_variations = (exercise.set_variations().iter().enumerate())
         .map(|(index, variation)| {
@@ -161,7 +160,6 @@ fn exercise<'a>(exercise: &ResolvedExercise<'a>, progressions: &mut Progressions
         ("exercise", json),
         ("span", span(exercise.entry().span())),
         ("variants", variants(header)),
-        ("equipment", header.equipment().into()),
         ("description", exercise.description().into()),
         ("superset", exercise.superset().into()),
         ("warmup", warmup(exercise.warmup())),
@@ -177,13 +175,6 @@ fn exercise<'a>(exercise: &ResolvedExercise<'a>, progressions: &mut Progressions
     ])
 }
 
-fn identity_json((label, names): &Identity<'_>) -> Value {
-    object(vec![
-        ("label", (*label).into()),
-        ("names", array(names, |name| name.as_str().into())),
-    ])
-}
-
 fn variants(header: &Header) -> Value {
     let variants = header.variants();
     let current = current(variants, Variant::is_current);
@@ -191,13 +182,14 @@ fn variants(header: &Header) -> Value {
     let variants = variants.map(|(index, variant)| {
         object(vec![
             ("name", variant.name().into()),
+            ("equipment", variant.equipment().into()),
             ("current", (current == Some(index)).into()),
         ])
     });
     Value::Array(variants.collect())
 }
 
-fn warmup(warmup: Warmup<'_>) -> Value {
+fn warmup(warmup: &Warmup<'_>) -> Value {
     match warmup {
         Warmup::Default => tagged("default", vec![]),
         Warmup::None => tagged("none", vec![]),
@@ -227,7 +219,7 @@ fn set(number: usize, set: &ResolvedSet<'_>) -> Value {
     });
     let rpe = set.rpe().map(|rpe| {
         object(vec![
-            ("value", decimal(rpe.value())),
+            ("value", rpe.value().map(decimal).into()),
             ("logs", rpe.logs().into()),
         ])
     });
@@ -300,19 +292,19 @@ mod tests {
             let rpe = r#"{"value":"8","logs":false}"#;
             let warmup = set(1, reps(5, false), r#"{"amount":"40","unit":"%"}"#, "null");
             let first = [
-                set(1, reps(5, false), kg, rpe),
+                set(1, reps(5, true), kg, rpe),
                 set(2, reps(5, true), kg, rpe),
             ];
             let second = set(1, reps(3, false), "null", "null");
             format!(
-                r#"{{"exercise":{{"label":"heavy","names":["keg load","log press"]}},"span":{{"start":{{"line":5,"column":0}},"end":{{"line":5,"column":145}}}},"variants":[{{"name":"Keg LOAD","current":false}},{{"name":"Log Press","current":true}}],"equipment":"sandbag","description":{description},"superset":"a","warmup":{{"kind":"sets","sets":[{warmup}]}},"setVariations":[{{"variation":1,"current":false,"sets":[{}]}},{{"variation":2,"current":true,"sets":[{second}]}}],"progression":0,"update":{{"variables":[],"script":{{"kind":"block","text":" n "}}}}}}"#,
+                r#"{{"exercise":{{"label":"heavy","names":["keg load","log press"],"equipment":[null,"sandbag"]}},"span":{{"start":{{"line":5,"column":0}},"end":{{"line":5,"column":145}}}},"variants":[{{"name":"Keg LOAD","equipment":null,"current":false}},{{"name":"Log Press","equipment":"sandbag","current":true}}],"description":{description},"superset":"a","warmup":{{"kind":"sets","sets":[{warmup}]}},"setVariations":[{{"variation":1,"current":false,"sets":[{}]}},{{"variation":2,"current":true,"sets":[{second}]}}],"progression":0,"update":{{"variables":[],"script":{{"kind":"block","text":" n "}}}}}}"#,
                 first.join(",")
             )
         };
-        let yoke = r#"{"exercise":{"label":null,"names":["yoke walk"]},"span":{"start":{"line":8,"column":0},"end":{"line":8,"column":33}},"variants":[{"name":"Yoke Walk","current":true}],"equipment":null,"description":null,"superset":null,"warmup":{"kind":"default"},"setVariations":[{"variation":1,"current":true,"sets":[{"set":1,"reps":{"min":1,"max":null,"amrap":false},"load":null,"asksLoad":false,"rpe":null,"timer":{"seconds":30,"countsUp":true},"rest":null,"auto":true,"label":"top"}]}],"progression":null,"update":null}"#;
-        let progression = r#"{"exercise":{"label":"heavy","names":["keg load","log press"]},"progression":{"kind":"lp","increase":{"amount":"5","unit":"lb"},"attemptsNeeded":null,"currentAttempt":null,"decrease":null,"failedAttemptsNeeded":null,"currentFailedAttempt":null}}"#;
+        let yoke = r#"{"exercise":{"label":null,"names":["yoke walk"],"equipment":[null]},"span":{"start":{"line":8,"column":0},"end":{"line":8,"column":33}},"variants":[{"name":"Yoke Walk","equipment":null,"current":true}],"description":null,"superset":null,"warmup":{"kind":"default"},"setVariations":[{"variation":1,"current":true,"sets":[{"set":1,"reps":{"min":1,"max":null,"amrap":false},"load":null,"asksLoad":false,"rpe":null,"timer":{"seconds":30,"countsUp":true},"rest":null,"auto":true,"label":"top"}]}],"progression":null,"update":null}"#;
+        let progression = r#"{"exercise":{"label":"heavy","names":["keg load","log press"],"equipment":[null,"sandbag"]},"progression":{"kind":"lp","increase":{"amount":"5","unit":"lb"},"attemptsNeeded":null,"currentAttempt":null,"decrease":null,"failedAttemptsNeeded":null,"currentFailedAttempt":null}}"#;
         let expected = format!(
-            r#"{{"weeks":[{{"week":1,"name":"Base","description":"Easy start","days":[{{"day":1,"name":"Heavy","description":"Push hard","exercises":[{}]}}]}},{{"week":2,"name":"Build","description":null,"days":[{{"day":1,"name":"Heavy","description":null,"exercises":[{},{yoke}]}}]}}],"progressions":[{progression}]}}"#,
+            r#"{{"weeks":[{{"week":1,"name":"Base","description":"Easy start","days":[{{"day":1,"name":"Heavy","description":"!Push hard","exercises":[{}]}}]}},{{"week":2,"name":"Build","description":null,"days":[{{"day":1,"name":"Heavy","description":null,"exercises":[{},{yoke}]}}]}}],"progressions":[{progression}]}}"#,
             heavy("null"),
             heavy("null"),
         );
@@ -354,11 +346,17 @@ mod tests {
     }
 
     #[test]
-    fn a_heading_description_is_its_text_and_null_for_a_reuse_an_empty_or_a_malformed_one() {
+    fn a_heading_description_is_its_text_as_written_and_null_when_there_is_none() {
         let source = "# Base\n// ...Keg Load\n## Heavy\n//\n## Light\n// ...Keg [x\n## Spare\n## Last\n// !One\n\n// Two\n## Extra\n";
         assert_eq!(
             of_each(source, "day", "description"),
-            ["null", "null", "null", "null", r#""One Two""#]
+            [
+                r#""...Keg Load""#,
+                r#""""#,
+                r#""...Keg [x""#,
+                "null",
+                r#""!One\nTwo""#
+            ]
         );
         assert_eq!(of_each(source, "week", "description"), ["null"]);
     }
@@ -376,7 +374,9 @@ mod tests {
                 "Tyre Flip",
             ];
             let marked = names.into_iter().filter(|name| {
-                variants.contains(&format!(r#"{{"name":"{name}","current":true}}"#))
+                variants.contains(&format!(
+                    r#"{{"name":"{name}","equipment":null,"current":true}}"#
+                ))
             });
             marked.collect::<Vec<_>>()
         };

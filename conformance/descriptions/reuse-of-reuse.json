@@ -1,0 +1,17 @@
+{
+  "rules": ["descriptions.reuse-of-reuse"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Bench Press", "equipment": "barbell" },
+    { "name": "Deadlift", "equipment": "barbell" },
+    { "name": "Squat", "equipment": "barbell" }
+  ],
+  "resolution": [
+    {
+      "line": 8,
+      "column": 0,
+      "expected": "resolve.description-without-reuse",
+      "week": 1
+    }
+  ]
+}

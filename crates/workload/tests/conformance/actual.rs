@@ -9,6 +9,7 @@ use workload::{
     PropertyValue, Reps, Reuse, Section, SectionKind, SetGroup, SetList,
 };
 
+use crate::common::expected_id;
 use workload::json::{Object, Value};
 
 type Fields = Vec<(&'static str, Value)>;
@@ -33,29 +34,6 @@ fn diagnostic(diagnostic: &Diagnostic) -> Value {
         ("expected", expected_id(diagnostic.expected).into()),
         ("week", diagnostic.week.into()),
     ])
-}
-
-fn expected_id(expected: Expected) -> String {
-    let debug = format!("{expected:?}");
-    let is_name = |name: &str| !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric());
-    let parts = debug
-        .strip_suffix(')')
-        .and_then(|rest| rest.split_once('('));
-    let Some((group, variant)) = parts.filter(|(g, v)| is_name(g) && is_name(v)) else {
-        panic!("cannot derive a diagnostic id from `{debug}`; expected the form `Group(Variant)`");
-    };
-    format!("{}.{}", kebab_case(group), kebab_case(variant))
-}
-
-fn kebab_case(name: &str) -> String {
-    let mut out = String::new();
-    for (index, c) in name.chars().enumerate() {
-        if c.is_ascii_uppercase() && index > 0 {
-            out.push('-');
-        }
-        out.push(c.to_ascii_lowercase());
-    }
-    out
 }
 
 fn line(line: &Line) -> Value {
@@ -96,6 +74,7 @@ fn header(header: &Header) -> Value {
     let variants = array(header.variants(), |variant| {
         object(vec![
             ("name", variant.name().into()),
+            ("equipment", variant.equipment().into()),
             ("current", variant.is_current().into()),
         ])
     });
@@ -109,7 +88,6 @@ fn header(header: &Header) -> Value {
     object(vec![
         ("label", header.label().into()),
         ("variants", variants),
-        ("equipment", header.equipment().into()),
         ("order", position.and_then(Position::order).into()),
         ("weeks", weeks.into()),
     ])
@@ -120,7 +98,10 @@ fn section(line_text: &str, section: &Section) -> Value {
         SectionKind::Sets(sets) => ("sets", set_list_fields(sets)),
         SectionKind::Overrides(overrides) => (
             "overrides",
-            vec![("modifiers", array(overrides.modifiers(), modifier))],
+            vec![(
+                "groups",
+                array(overrides.groups(), |group| array(group, modifier)),
+            )],
         ),
         SectionKind::Reuse(reuse) => ("reuse", reuse_fields(reuse)),
         SectionKind::Property(property) => (
@@ -130,6 +111,7 @@ fn section(line_text: &str, section: &Section) -> Value {
                 ("value", property_value(property.value())),
             ],
         ),
+        SectionKind::Empty => ("empty", vec![]),
         SectionKind::Invalid => ("invalid", vec![]),
         other => panic!("the conformance suite does not handle section kind {other:?}"),
     };
@@ -141,12 +123,20 @@ fn set_list_fields(sets: &SetList) -> Fields {
     vec![
         ("current", sets.is_current().into()),
         ("groups", array(sets.groups(), set_group)),
+        (
+            "wide",
+            array(sets.section_wide(), |group| array(group, modifier)),
+        ),
     ]
 }
 
 fn set_group(group: &SetGroup) -> Value {
     let second = group.second_count_and_reps().map(|(count, second_reps)| {
-        object(vec![("count", count.into()), ("reps", reps(second_reps))])
+        object(vec![
+            ("count", count.into()),
+            ("marked", group.second_count_is_marked().into()),
+            ("reps", reps(second_reps)),
+        ])
     });
     object(vec![
         ("count", group.count().into()),
@@ -178,7 +168,7 @@ fn modifier(modifier: &Modifier) -> Value {
         Modifier::Rpe(rpe) => tagged(
             "rpe",
             vec![
-                ("value", rpe.value().as_str().into()),
+                ("value", rpe.value().map(|value| value.as_str()).into()),
                 ("logs", rpe.logs().into()),
             ],
         ),
@@ -209,6 +199,7 @@ fn reuse_fields(reuse: &Reuse) -> Fields {
     vec![
         ("label", reuse.label().into()),
         ("name", reuse.name().into()),
+        ("equipment", reuse.equipment().into()),
         ("week", reuse.week().into()),
         ("day", reuse.day().into()),
     ]
@@ -230,7 +221,6 @@ fn property_value(value: &PropertyValue) -> Value {
             let numbers = array(tags.numbers(), |number| (*number).into());
             tagged("tags", vec![("numbers", numbers)])
         }
-        PropertyValue::Unknown(text) => tagged("unknown", vec![("text", text.as_str().into())]),
         other => panic!("the conformance suite does not handle property value {other:?}"),
     }
 }
@@ -289,10 +279,7 @@ fn custom_fields(call: &CustomCall) -> Fields {
             ("value", value),
         ])
     });
-    vec![
-        ("variables", variables),
-        ("script", call.script().map(script).into()),
-    ]
+    vec![("variables", variables), ("script", script(call.script()))]
 }
 
 fn script(script: &CustomScript) -> Value {
@@ -316,7 +303,6 @@ fn description(description: &Description) -> Value {
             tagged("reuse", fields)
         }
         DescriptionContent::Empty => tagged("empty", vec![]),
-        DescriptionContent::Invalid => tagged("invalid", vec![]),
         other => panic!("the conformance suite does not handle description content {other:?}"),
     };
     object(vec![
@@ -359,8 +345,8 @@ fn array<T>(items: &[T], item: impl Fn(&T) -> Value) -> Value {
 #[cfg(test)]
 mod tests {
     use workload::{
-        DescriptionExpected, ExerciseExpected, HeaderExpected, LineExpected, NumberExpected,
-        ProgramExpected, PropertyExpected, ResolveExpected, ReuseExpected, SetsExpected,
+        ExerciseExpected, HeaderExpected, LineExpected, NumberExpected, ProgramExpected,
+        PropertyExpected, ResolveExpected, ReuseExpected, SetsExpected,
     };
 
     use super::*;
@@ -393,11 +379,13 @@ mod tests {
                 {"kind": "blank", "text": "", "ending": "lf"},
                 {"kind": "description", "text": "// ! Brace.", "ending": "lf"},
                 {
-                    "kind": "exercise", "text": "top: !Row | Chin Up, cable [2, 1-4] / !3x8-10+ 60s", "ending": "eof",
+                    "kind": "exercise", "text": "!top: Row | Chin Up, cable [2, 1-4] / !3x8-10+ 60s", "ending": "eof",
                     "header": {
                         "label": "top",
-                        "variants": [{"name": "Row", "current": true}, {"name": "Chin Up", "current": false}],
-                        "equipment": "cable",
+                        "variants": [
+                            {"name": "Row", "equipment": null, "current": true},
+                            {"name": "Chin Up", "equipment": "cable", "current": false}
+                        ],
                         "order": 2,
                         "weeks": {"first": 1, "last": 4}
                     },
@@ -408,7 +396,8 @@ mod tests {
                             "reps": {"min": 8, "max": 10, "amrap": true},
                             "second": null,
                             "modifiers": [{"kind": "rest", "seconds": 60}]
-                        }]
+                        }],
+                        "wide": []
                     }],
                     "descriptions": [{
                         "lines": {"start": 3, "end": 4},
@@ -419,15 +408,15 @@ mod tests {
                 }
             ]}
         }"##;
-        let input = "# Base\r\n/// Film it.\n\n// ! Brace.\ntop: !Row | Chin Up, cable [2, 1-4] / !3x8-10+ 60s";
+        let input = "# Base\r\n/// Film it.\n\n// ! Brace.\n!top: Row | Chin Up, cable [2, 1-4] / !3x8-10+ 60s";
         let expected = json::parse(expected).expect("the expectation is valid JSON");
         assert_eq!(output(input), expected);
     }
 
     #[test]
     fn a_header_with_no_optional_part_has_null_for_each() {
-        let header = r#"{"label": null, "variants": [{"name": "Row", "current": false}],
-            "equipment": null, "order": null, "weeks": null}"#;
+        let header = r#"{"label": null, "variants": [{"name": "Row", "equipment": null, "current": false}],
+            "order": null, "weeks": null}"#;
         let expected =
             format!(r#"{{"tree": {{"lines": [{{"header": {header}, "sections": []}}]}}}}"#);
         assert_output("Row", &expected);
@@ -439,7 +428,7 @@ mod tests {
             "Row / 3x8 72.5kg+ ?+ @8.5+ 90s 30s+|? auto (top) 3x4 / 20s|40s 80%",
             r#"[
                 {"kind": "sets", "groups": [{
-                    "second": {"count": 3, "reps": {"min": 4, "max": null, "amrap": false}},
+                    "second": {"count": 3, "marked": false, "reps": {"min": 4, "max": null, "amrap": false}},
                     "modifiers": [
                         {"kind": "load", "amount": "72.5", "unit": "kg", "asks": true},
                         {"kind": "ask-load"},
@@ -450,10 +439,10 @@ mod tests {
                         {"kind": "label", "text": "top"}
                     ]
                 }]},
-                {"kind": "overrides", "modifiers": [
+                {"kind": "overrides", "groups": [[
                     {"kind": "timer", "seconds": 20, "countsUp": false, "rest": 40},
                     {"kind": "load", "amount": "80", "unit": "%", "asks": false}
-                ]}
+                ]]}
             ]"#,
         );
     }
@@ -487,7 +476,7 @@ mod tests {
     #[test]
     fn a_custom_call_has_its_variables_and_a_script_tagged_by_kind() {
         first_line_sections(
-            "Row / progress: custom(step: 5lb, tries+: 0) {~ state.tries += 1 ~} / update: custom() {...main: Squat[2:1]} / progress: custom()",
+            "Row / progress: custom(step: 5lb, tries+: 0) {~ state.tries += 1 ~} / update: custom() {...main: Squat, band} / progress: custom() {~~}",
             r#"[
                 {"key": "progress", "value": {"kind": "progress", "progression": {
                     "kind": "custom",
@@ -500,9 +489,9 @@ mod tests {
                 {"key": "update", "value": {
                     "kind": "update",
                     "variables": [],
-                    "script": {"kind": "reuse", "label": "main", "name": "Squat", "week": 2, "day": 1}
+                    "script": {"kind": "reuse", "label": "main", "name": "Squat", "equipment": "band", "week": null, "day": null}
                 }},
-                {"value": {"progression": {"kind": "custom", "variables": [], "script": null}}}
+                {"value": {"progression": {"kind": "custom", "variables": [], "script": {"kind": "block", "text": ""}}}}
             ]"#,
         );
     }
@@ -510,7 +499,7 @@ mod tests {
     #[test]
     fn every_other_property_has_its_kind_and_fields() {
         first_line_sections(
-            "Row / warmup: none / warmup: 1x5 50% / superset: arms / used: none / id: tags(1, 2) / tempo: slow",
+            "Row / warmup: none / warmup: 1x5 50% / superset: arms / used: none / id: tags(1, 2)",
             r#"[
                 {"key": "warmup", "value": {"kind": "warmup", "sets": null}},
                 {"key": "warmup", "value": {"kind": "warmup", "sets": {"current": false, "groups": [{
@@ -518,8 +507,7 @@ mod tests {
                 }]}}},
                 {"key": "superset", "value": {"kind": "superset", "name": "arms"}},
                 {"key": "used", "value": {"kind": "unused"}},
-                {"key": "id", "value": {"kind": "tags", "numbers": [1, 2]}},
-                {"key": "tempo", "value": {"kind": "unknown", "text": "slow"}}
+                {"key": "id", "value": {"kind": "tags", "numbers": [1, 2]}}
             ]"#,
         );
     }
@@ -528,21 +516,21 @@ mod tests {
     fn a_reuse_section_and_an_invalid_section_have_their_kinds() {
         let expected = r#"{
             "tree": {"lines": [{"sections": [
-                {"kind": "reuse", "text": " ...Squat[3] ", "label": null, "name": "Squat", "week": null, "day": 3},
+                {"kind": "reuse", "text": " ...Squat, band[3] ", "label": null, "name": "Squat", "equipment": "band", "week": null, "day": 3},
                 {"kind": "invalid", "text": " 3x"}
             ]}]}
         }"#;
-        assert_output("Lunge / ...Squat[3] / 3x", expected);
+        assert_output("Lunge / ...Squat, band[3] / 3x", expected);
     }
 
     #[test]
     fn every_description_content_has_its_kind() {
         let expected = r#"{
-            "diagnostics": [{"line": 5, "column": 13, "found": "now", "expected": "description.reuse-end"}],
+            "diagnostics": [],
             "tree": {"lines": [{}, {}, {}, {}, {}, {"descriptions": [
                 {"lines": {"start": 0, "end": 1}, "current": false, "content": {"kind": "empty"}},
-                {"content": {"kind": "reuse", "label": null, "name": "Row", "week": null, "day": null}},
-                {"content": {"kind": "invalid"}}
+                {"content": {"kind": "reuse", "label": null, "name": "Row", "equipment": null, "week": null, "day": null}},
+                {"content": {"kind": "text", "text": "...Row[1] now"}}
             ]}]}
         }"#;
         assert_output("//\n\n// ...Row\n\n// ...Row[1] now\nCurl", expected);
@@ -572,21 +560,12 @@ mod tests {
                 "exercise.section-after-continuation",
             ),
             (
-                Expected::Exercise(ExerciseExpected::Section),
-                "exercise.section",
-            ),
-            (
                 Expected::Exercise(ExerciseExpected::SectionEnd),
                 "exercise.section-end",
             ),
-            (Expected::Header(HeaderExpected::Label), "header.label"),
             (
                 Expected::Header(HeaderExpected::ExerciseName),
                 "header.exercise-name",
-            ),
-            (
-                Expected::Header(HeaderExpected::Equipment),
-                "header.equipment",
             ),
             (
                 Expected::Header(HeaderExpected::NameText),
@@ -595,10 +574,6 @@ mod tests {
             (
                 Expected::Header(HeaderExpected::Position),
                 "header.position",
-            ),
-            (
-                Expected::Header(HeaderExpected::LastWeek),
-                "header.last-week",
             ),
             (
                 Expected::Header(HeaderExpected::PositionEnd),
@@ -617,12 +592,12 @@ mod tests {
                 Expected::Sets(SetsExpected::CountAndReps),
                 "sets.count-and-reps",
             ),
-            (
-                Expected::Sets(SetsExpected::NextSetGroup),
-                "sets.next-set-group",
-            ),
             (Expected::Sets(SetsExpected::RpeValue), "sets.rpe-value"),
             (Expected::Sets(SetsExpected::AskLoad), "sets.ask-load"),
+            (
+                Expected::Sets(SetsExpected::SetLabelText),
+                "sets.set-label-text",
+            ),
             (
                 Expected::Sets(SetsExpected::SetLabelEnd),
                 "sets.set-label-end",
@@ -632,24 +607,19 @@ mod tests {
                 "sets.rest-after-count-up",
             ),
             (Expected::Sets(SetsExpected::TimerRest), "sets.timer-rest"),
-            (Expected::Sets(SetsExpected::Seconds), "sets.seconds"),
             (Expected::Sets(SetsExpected::WarmupItem), "sets.warmup-item"),
+            (Expected::Sets(SetsExpected::WarmupOnce), "sets.warmup-once"),
             (
                 Expected::Sets(SetsExpected::SectionWideValue),
                 "sets.section-wide-value",
             ),
             (Expected::Sets(SetsExpected::Unit), "sets.unit"),
             (Expected::Reuse(ReuseExpected::Start), "reuse.start"),
-            (Expected::Reuse(ReuseExpected::Label), "reuse.label"),
             (
                 Expected::Reuse(ReuseExpected::ExerciseName),
                 "reuse.exercise-name",
             ),
             (Expected::Reuse(ReuseExpected::NameText), "reuse.name-text"),
-            (
-                Expected::Reuse(ReuseExpected::NameWithoutEquipment),
-                "reuse.name-without-equipment",
-            ),
             (Expected::Reuse(ReuseExpected::Day), "reuse.day"),
             (
                 Expected::Reuse(ReuseExpected::DayAfterWeek),
@@ -677,38 +647,6 @@ mod tests {
                 "resolve.reuse-target",
             ),
             (
-                Expected::Resolve(ResolveExpected::TargetOnOneDay),
-                "resolve.target-on-one-day",
-            ),
-            (
-                Expected::Resolve(ResolveExpected::TargetWithoutReuse),
-                "resolve.target-without-reuse",
-            ),
-            (
-                Expected::Resolve(ResolveExpected::TargetWithoutVariants),
-                "resolve.target-without-variants",
-            ),
-            (
-                Expected::Resolve(ResolveExpected::OneReusePerLine),
-                "resolve.one-reuse-per-line",
-            ),
-            (
-                Expected::Resolve(ResolveExpected::OnePropertyPerLine),
-                "resolve.one-property-per-line",
-            ),
-            (
-                Expected::Resolve(ResolveExpected::OneProgressionPerExercise),
-                "resolve.one-progression-per-exercise",
-            ),
-            (
-                Expected::Resolve(ResolveExpected::TargetWithScript),
-                "resolve.target-with-script",
-            ),
-            (
-                Expected::Resolve(ResolveExpected::DescriptionWithoutReuse),
-                "resolve.description-without-reuse",
-            ),
-            (
                 Expected::Resolve(ResolveExpected::WeekInProgram),
                 "resolve.week-in-program",
             ),
@@ -717,16 +655,44 @@ mod tests {
                 "resolve.day-in-week",
             ),
             (
-                Expected::Resolve(ResolveExpected::RpeInRange),
-                "resolve.rpe-in-range",
+                Expected::Resolve(ResolveExpected::TargetOnOneDay),
+                "resolve.target-on-one-day",
+            ),
+            (
+                Expected::Resolve(ResolveExpected::TargetOtherThanSelf),
+                "resolve.target-other-than-self",
+            ),
+            (
+                Expected::Resolve(ResolveExpected::TargetWithoutReuse),
+                "resolve.target-without-reuse",
+            ),
+            (
+                Expected::Resolve(ResolveExpected::TargetWithOwnProgression),
+                "resolve.target-with-own-progression",
+            ),
+            (
+                Expected::Resolve(ResolveExpected::OneProgressionPerExercise),
+                "resolve.one-progression-per-exercise",
+            ),
+            (
+                Expected::Resolve(ResolveExpected::OneUpdatePerExercise),
+                "resolve.one-update-per-exercise",
+            ),
+            (
+                Expected::Resolve(ResolveExpected::TargetWithScript),
+                "resolve.target-with-script",
+            ),
+            (
+                Expected::Resolve(ResolveExpected::TargetWithOwnScript),
+                "resolve.target-with-own-script",
+            ),
+            (
+                Expected::Resolve(ResolveExpected::DescriptionWithoutReuse),
+                "resolve.description-without-reuse",
             ),
             (
                 Expected::Resolve(ResolveExpected::ShorterSetLabel),
                 "resolve.shorter-set-label",
-            ),
-            (
-                Expected::Resolve(ResolveExpected::AttemptsNeeded),
-                "resolve.attempts-needed",
             ),
             (
                 Expected::Resolve(ResolveExpected::FewerSets),
@@ -746,28 +712,20 @@ mod tests {
             ),
             (Expected::Property(PropertyExpected::Tags), "property.tags"),
             (
-                Expected::Property(PropertyExpected::ArgumentsStart),
-                "property.arguments-start",
-            ),
-            (
-                Expected::Property(PropertyExpected::NextArgument),
-                "property.next-argument",
+                Expected::Property(PropertyExpected::ArgumentValue),
+                "property.argument-value",
             ),
             (
                 Expected::Property(PropertyExpected::ArgumentEnd),
                 "property.argument-end",
             ),
             (
-                Expected::Property(PropertyExpected::ArgumentsEnd),
-                "property.arguments-end",
+                Expected::Property(PropertyExpected::ArgumentCount),
+                "property.argument-count",
             ),
             (
                 Expected::Property(PropertyExpected::Increment),
                 "property.increment",
-            ),
-            (
-                Expected::Property(PropertyExpected::IncrementUnit),
-                "property.increment-unit",
             ),
             (
                 Expected::Property(PropertyExpected::VariableName),
@@ -782,16 +740,20 @@ mod tests {
                 "property.variable-value",
             ),
             (
+                Expected::Property(PropertyExpected::Script),
+                "property.script",
+            ),
+            (
+                Expected::Property(PropertyExpected::NoStateVariables),
+                "property.no-state-variables",
+            ),
+            (
                 Expected::Property(PropertyExpected::ScriptReuseEnd),
                 "property.script-reuse-end",
             ),
             (
                 Expected::Property(PropertyExpected::SupersetName),
                 "property.superset-name",
-            ),
-            (
-                Expected::Description(DescriptionExpected::ReuseEnd),
-                "description.reuse-end",
             ),
             (
                 Expected::Number(NumberExpected::WholeNumber),

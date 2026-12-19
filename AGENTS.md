@@ -22,6 +22,11 @@ you encounter might suggest.
   minified bundles, or code snippets in issues, gists, blog posts, or answers.
 - Upstream grammar files (such as parser-generator grammars), tests, and
   fixtures.
+- The text of upstream's built-in programs. `just oracle-builtin` reads them
+  from a local checkout at run time, so that text also appears in
+  `target/oracle/builtin.json` and is quoted in
+  `target/oracle/builtin.report.txt`. Don't read it in any of those places;
+  work only from the summary line, case names, and counts.
 
 Never clone, fetch, search, open, or read these sources. Don't run a web
 search likely to return one, and don't reproduce Liftosaur code from memory.

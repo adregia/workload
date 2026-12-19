@@ -3,10 +3,22 @@
 //!
 //! # Rules
 //!
-//! - A number consists of ASCII digits with an optional decimal point and
-//!   fractional digits. Both sides of `.` require at least one digit, so `.5`
-//!   and `5.` aren't valid numbers. (Our own choice.)
-//!   **(pending)** What upstream does with `.5` and `5.`.
+//! - **(observed)** Only a space and a tab separate the parts of a line. Any
+//!   other character that Unicode classifies as whitespace (a no-break space,
+//!   a vertical tab, and so on) is ordinary text. A line break inside a
+//!   logical line also separates parts, as does a carriage return.
+//!   (Our own choice for a carriage return not followed by a line feed.
+//!   **(pending)** Open question 83.)
+//! - **(observed)** A name is trimmed more broadly: every character that
+//!   JavaScript's `trim` removes is dropped from both ends, which is Unicode
+//!   whitespace excluding U+0085 and including U+FEFF. This applies to
+//!   labels, exercise names, equipment names, heading names, and description
+//!   text. (Our own choice beyond the
+//!   characters observed: U+00A0, U+000B, U+FEFF, and U+0085.)
+//! - **(observed)** A number consists of ASCII digits with an optional decimal
+//!   point and fractional digits. The digits before the `.` may be left out,
+//!   so `.5` is a number. The digits after it may not, so in `5.` the number
+//!   is `5` and the `.` is left for the caller.
 
 use crate::diagnostic::Expected;
 use std::fmt;
@@ -62,8 +74,66 @@ pub(crate) fn utf16_len(text: &str) -> usize {
     text.chars().map(char::len_utf16).sum()
 }
 
-pub(crate) fn is_whitespace_or_continuation(c: char) -> bool {
-    c.is_whitespace() || c == '\\'
+/// The characters that each form a token of their own wherever they appear.
+/// Where text isn't allowed, the error is at the text when it starts with one
+/// of these, and immediately after the preceding construct otherwise.
+pub(crate) const STANDALONE: [char; 8] = ['!', '(', ')', '[', ']', '{', '|', '}'];
+
+/// Whether `c` separates the parts of a line.
+pub(crate) fn is_space(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\n' | '\r')
+}
+
+/// Whether a character may be part of a word: an ASCII letter, a digit, or
+/// `_`.
+pub(crate) fn is_word_character(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+pub(crate) fn is_space_or_continuation(c: char) -> bool {
+    is_space(c) || c == '\\'
+}
+
+/// Whether `c` is dropped from the ends of a name.
+pub(crate) fn is_padding(c: char) -> bool {
+    c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
+}
+
+/// The two ways of trimming text: of what separates the parts of a line, and
+/// of what a name is padded with.
+pub(crate) trait Trimmed {
+    /// The text without the spaces at its start.
+    fn after_spaces(&self) -> &str;
+    /// The text without the spaces at its end.
+    fn before_spaces(&self) -> &str;
+    /// The text without the spaces at either end.
+    fn between_spaces(&self) -> &str;
+    /// The text without the padding at its end.
+    fn before_padding(&self) -> &str;
+    /// The text without the padding at either end.
+    fn unpadded(&self) -> &str;
+}
+
+impl Trimmed for str {
+    fn after_spaces(&self) -> &str {
+        self.trim_start_matches(is_space)
+    }
+
+    fn before_spaces(&self) -> &str {
+        self.trim_end_matches(is_space)
+    }
+
+    fn between_spaces(&self) -> &str {
+        self.trim_matches(is_space)
+    }
+
+    fn before_padding(&self) -> &str {
+        self.trim_end_matches(is_padding)
+    }
+
+    fn unpadded(&self) -> &str {
+        self.trim_matches(is_padding)
+    }
 }
 
 pub(crate) struct Cursor<'a> {
@@ -112,39 +182,26 @@ impl<'a> Cursor<'a> {
     }
 
     pub(crate) fn skip_space(&mut self) {
-        self.pos = self.end - self.rest().trim_start().len();
+        self.pos = self.end - self.rest().after_spaces().len();
     }
 
     pub(crate) fn skip_whitespace_and_continuations(&mut self) {
         let start = self.pos;
         let rest = self.rest();
-        self.pos = self.end - rest.trim_start_matches(is_whitespace_or_continuation).len();
+        self.pos = self.end - rest.trim_start_matches(is_space_or_continuation).len();
         if start != self.pos {
             self.last_skipped = start..self.pos;
         }
     }
 
-    pub(crate) fn parenthesized(&mut self) -> Option<&'a str> {
-        if !self.rest().starts_with('(') {
-            return None;
-        }
-        let open = self.pos;
-        let close = Nesting::new(self.text, open, self.end)
-            .skip(1)
-            .find(|nested| nested.depth_before == 1 && matches!(nested.byte, b')' | b'}'))
-            .filter(|nested| nested.byte == b')')?;
-        self.pos = close.at + 1;
-        Some(&self.text[open + 1..close.at])
-    }
-
     pub(crate) fn number(&mut self) -> Option<Number<'a>> {
         let rest = self.rest();
         let whole = digits(rest);
-        if whole == 0 {
-            return None;
-        }
         let fraction = rest[whole..].strip_prefix('.').map_or(0, digits);
         let len = whole + if fraction > 0 { 1 + fraction } else { 0 };
+        if whole + fraction == 0 {
+            return None;
+        }
         let number = Number {
             text: self.text,
             start: self.pos,
@@ -254,6 +311,14 @@ impl<'a> Number<'a> {
         &self.text[self.start..self.end]
     }
 
+    pub(crate) fn start(&self) -> usize {
+        self.start
+    }
+
+    pub(crate) fn end(&self) -> usize {
+        self.end
+    }
+
     pub(crate) fn whole(&self) -> Result<u32, SyntaxError> {
         let expected = if self.as_str().contains('.') {
             NumberExpected::WholeNumber
@@ -276,13 +341,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parenthesized_reads_nothing_unless_the_cursor_is_at_a_parenthesis() {
-        let text = "top (set)";
-        let mut c = Cursor::new(text, 0, text.len());
-        assert_eq!(c.parenthesized(), None);
-        assert_eq!(c.pos(), 0);
-        c.advance(4);
-        assert_eq!(c.parenthesized(), Some("set"));
-        assert_eq!(c.pos(), text.len());
+    fn a_number_may_start_with_a_point_and_may_not_end_with_one() {
+        let read = |text: &'static str| {
+            let mut c = Cursor::new(text, 0, text.len());
+            c.number().map(|number| number.as_str())
+        };
+        assert_eq!(read(".5kg"), Some(".5"));
+        assert_eq!(read("5.kg"), Some("5"));
+        assert_eq!(read("2.25"), Some("2.25"));
+        assert_eq!(read(".kg"), None);
+        assert_eq!(read("kg"), None);
     }
 }

@@ -1,0 +1,11 @@
+{
+  "rules": ["reuse.name-forms"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Deadlift", "equipment": "barbell" },
+    { "name": "Squat", "equipment": "barbell" }
+  ],
+  "resolution": [
+    { "line": 5, "column": 8, "expected": "resolve.reuse-target", "week": 1 }
+  ]
+}

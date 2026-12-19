@@ -1,0 +1,4 @@
+{
+  "rules": ["lines.section-word"],
+  "diagnostics": [{ "line": 3, "column": 20, "expected": "property.value" }]
+}

@@ -1,0 +1,6 @@
+{
+  "rules": ["sets.label-backslash"],
+  "diagnostics": [
+    { "line": 3, "column": 14, "expected": "sets.set-label-end" }
+  ]
+}

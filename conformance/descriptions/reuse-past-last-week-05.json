@@ -1,0 +1,13 @@
+{
+  "rules": ["descriptions.reuse-of-copy-without-day"],
+  "diagnostics": [],
+  "exercises": [{ "name": "Squat", "equipment": "barbell" }],
+  "resolution": [
+    {
+      "line": 4,
+      "column": 0,
+      "expected": "resolve.description-without-reuse",
+      "week": 1
+    }
+  ]
+}

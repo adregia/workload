@@ -1,0 +1,6 @@
+{
+  "rules": ["sets.label-text"],
+  "diagnostics": [
+    { "line": 3, "column": 17, "expected": "sets.set-label-end" }
+  ]
+}

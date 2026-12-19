@@ -2,72 +2,206 @@
 //!
 //! # Rules
 //!
-//! - **(doc)** An instance uses its own `warmup:` or the one copied by its set
-//!   reuse. If neither is present, it inherits from the nearest earlier week
-//!   where the same exercise specifies a warmup on the same day number.
-//!   Failing that, it falls back to the exercise's first warmup anywhere in
-//!   the program (ordered by week, day, and position within the day, even if
-//!   that's in a later week). If no warmup is defined anywhere for the
-//!   exercise, the default warmup applies. (Our own choice for that order.)
-//! - `warmup: none` behaves like any other explicit warmup value: it carries
-//!   forward to subsequent weeks and stops an earlier warmup from propagating.
-//!   (Our own choice.)
-//!   **(pending)** Whether `warmup: none` carries forward to later weeks
-//!   upstream.
+//! - **(doc)** An instance uses the `warmup:` its line writes. **(observed)**
+//!   Otherwise, when its exercise writes a warmup anywhere in the program, it
+//!   inherits from the nearest earlier week where the same exercise writes one
+//!   on the same day number. Failing that, it falls back to the exercise's
+//!   first written warmup anywhere in the program (ordered by week, day, and
+//!   position within the day, even if that's in a later week).
+//! - **(observed)** `warmup: none` behaves like any other written warmup: it
+//!   carries forward to subsequent weeks and prevents an earlier warmup from
+//!   propagating.
+//! - **(doc)** Set reuse copies the target's warmup. **(observed)** That only
+//!   happens for an exercise that writes no warmup anywhere in the program.
+//!   An instance of such an exercise whose set reuse resolved copies the
+//!   warmup that the target instance resolved to, an inherited or copied one
+//!   included, unless that's the default warmup. Otherwise it has the warmup
+//!   that the same exercise resolved to on the same day number in the nearest
+//!   earlier week, and failing that the default warmup. A copied warmup
+//!   doesn't reach the exercise's other days.
+//! - A chain of copies that leads back to itself resolves to the default
+//!   warmup. (Our own choice.) A chain of any length is followed without
+//!   recursion, so its length isn't limited by the call stack.
 
 use std::collections::HashMap;
 
 use super::Warmup;
 use super::properties::Properties;
 use super::repeats::Grid;
+use super::reuse::Reused;
 
-pub(super) fn warmups<'p>(grid: &Grid<'p>, written: &[Properties<'p>]) -> Vec<Warmup<'p>> {
-    let instances = || grid.instances.iter().zip(written);
-    let identity = |line_index: usize| grid.lines[line_index].identity;
+pub(super) fn warmups<'p>(
+    grid: &Grid<'p>,
+    lines: &[Properties<'p>],
+    reused: &[Reused],
+) -> Vec<Warmup<'p>> {
+    let written = |index: usize| lines[grid.instances[index].line_index].warmup.as_ref();
     let mut first = HashMap::new();
-    for (instance, written) in instances() {
-        if let Some(warmup) = written.warmup {
-            first.entry(identity(instance.line_index)).or_insert(warmup);
+    for index in 0..grid.instances.len() {
+        if let Some(warmup) = written(index) {
+            first.entry(grid.identity(index)).or_insert(warmup);
         }
     }
-    let mut nearest = HashMap::new();
-    instances()
-        .map(|(instance, written)| {
-            let identity = identity(instance.line_index);
-            let key = (identity, instance.day_index);
-            if let Some(own) = written.warmup {
-                nearest.insert(key, own);
-                return own;
-            }
-            let inherited = nearest.get(&key).or_else(|| first.get(&identity));
-            inherited.copied().unwrap_or(Warmup::Default)
-        })
+    let mut last = HashMap::new();
+    let mut last_written = HashMap::new();
+    let mut resolved = Vec::with_capacity(grid.instances.len());
+    let mut earlier = Vec::with_capacity(grid.instances.len());
+    for (index, instance) in grid.instances.iter().enumerate() {
+        let identity = grid.identity(index);
+        let key = (identity, instance.day_index);
+        earlier.push(last.insert(key, index));
+        let Some(&first) = first.get(&identity) else {
+            resolved.push(None);
+            continue;
+        };
+        let own = written(index);
+        if let Some(own) = own {
+            last_written.insert(key, own);
+        }
+        let inherited = || last_written.get(&key).copied();
+        resolved.push(Some(own.or_else(inherited).unwrap_or(first).clone()));
+    }
+    let mut copies = Copies {
+        reused,
+        earlier: &earlier,
+        resolved,
+    };
+    (0..grid.instances.len())
+        .map(|index| copies.of(index))
         .collect()
+}
+
+struct Copies<'a, 'p> {
+    reused: &'a [Reused],
+    earlier: &'a [Option<usize>],
+    resolved: Vec<Option<Warmup<'p>>>,
+}
+
+impl<'p> Copies<'_, 'p> {
+    /// The warmup of an instance: its reuse target's warmup, or otherwise the
+    /// warmup of the same exercise and day in the nearest earlier week. An
+    /// instance whose own warmup is still unresolved is treated as having the
+    /// default warmup, which terminates a chain that leads back to itself.
+    /// The chain is walked with an explicit stack, so its length is bounded
+    /// by memory rather than by the call stack.
+    fn of(&mut self, index: usize) -> Warmup<'p> {
+        let mut pending = Vec::new();
+        self.start(index, &mut pending);
+        while let Some(&top) = pending.last() {
+            let target = self.reused[top].instance_index;
+            if self.start_any(target, &mut pending) {
+                continue;
+            }
+            let copied = target.and_then(|target| self.resolved[target].clone());
+            let copied = copied.filter(|warmup| *warmup != Warmup::Default);
+            let earlier = self.earlier[top];
+            if copied.is_none() && self.start_any(earlier, &mut pending) {
+                continue;
+            }
+            let inherited = || earlier.and_then(|earlier| self.resolved[earlier].clone());
+            let warmup = copied.or_else(inherited).unwrap_or(Warmup::Default);
+            self.resolved[top] = Some(warmup);
+            pending.pop();
+        }
+        self.resolved[index].clone().unwrap_or(Warmup::Default)
+    }
+
+    /// Pushes an instance whose warmup is unresolved onto the stack, and
+    /// returns whether it pushed one.
+    fn start_any(&mut self, index: Option<usize>, pending: &mut Vec<usize>) -> bool {
+        index.is_some_and(|index| self.start(index, pending))
+    }
+
+    fn start(&mut self, index: usize, pending: &mut Vec<usize>) -> bool {
+        let starts = self.resolved[index].is_none();
+        if starts {
+            self.resolved[index] = Some(Warmup::Default);
+            pending.push(index);
+        }
+        starts
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::resolve::tests::warmups;
+    use std::thread;
+
+    use crate::testing::{check, resolved};
 
     #[test]
-    fn a_warmup_comes_from_the_nearest_earlier_week_then_the_first_in_the_program_then_the_default()
-    {
-        let source = "# Base\n\
-                      ## Heavy\nKeg Load / warmup: 1x5\nSled Drag\n\
-                      ## Light\nKeg Load\nLog Press\n\
-                      # Build\n\
-                      ## Heavy\nKeg Load\n\
-                      ## Light\nKeg Load / warmup: none\nLog Press\n\
-                      # Peak\n\
-                      ## Heavy\nKeg Load / warmup: 2x3\nSled Drag / warmup: 1x1\n\
-                      ## Light\nKeg Load\n";
-        assert_eq!(
-            warmups(source),
-            [
-                vec![vec!["1x5", "1x1"], vec!["1x5", "default"]],
-                vec![vec!["1x5"], vec!["none", "default"]],
-                vec![vec!["2x3", "1x1"], vec!["none"]],
-            ]
+    fn an_instance_uses_the_warmup_of_its_line_or_inherits_one() {
+        check(
+            resolved,
+            &[(
+                "# One\n## A\nSquat / 1x1\n## B\nSquat / 1x1\n# Two\n## A\nSquat / 1x1 / warmup: 1x5\n## B\nSquat / 1x1 / warmup: none\n# Three\n## A\nSquat / 1x1\n## B\nSquat / 1x1\n## C\nSquat / 1x1\n",
+                &[
+                    "1.1 Squat | 1x1 | warmup 1x5",
+                    "1.2 Squat | 1x1 | warmup 1x5",
+                    "2.1 Squat | 1x1 | warmup 1x5",
+                    "2.2 Squat | 1x1 | warmup none",
+                    "3.1 Squat | 1x1 | warmup 1x5",
+                    "3.2 Squat | 1x1 | warmup none",
+                    "3.3 Squat | 1x1 | warmup 1x5",
+                ],
+            )],
         );
+    }
+
+    #[test]
+    fn set_reuse_copies_the_warmup_of_the_target_for_an_exercise_that_writes_none() {
+        check(
+            resolved,
+            &[
+                (
+                    "# One\n## A\nSquat / 1x1 / warmup: 1x5\nLunge / ...Squat\n## B\nLunge / 1x1\n# Two\n## A\nLunge / 1x1\nSquat / 1x1\nPlank / ...Lunge\nDeadlift / ...Chin Up\nChin Up / 1x1\n",
+                    &[
+                        "1.1 Squat | 1x1 | warmup 1x5",
+                        "1.1 Lunge | 1x1 | from Squat | warmup 1x5",
+                        "1.2 Lunge | 1x1",
+                        "2.1 Lunge | 1x1 | warmup 1x5",
+                        "2.1 Squat | 1x1 | warmup 1x5",
+                        "2.1 Plank | 1x1 | from Lunge | warmup 1x5",
+                        "2.1 Deadlift | 1x1 | from Chin Up",
+                        "2.1 Chin Up | 1x1",
+                    ],
+                ),
+                (
+                    "# Base\n## Heavy\nSquat / 1x1 / warmup: 1x5\nLunge / ...Squat\n## Light\nLunge / ...Squat[1] / warmup: none\n",
+                    &[
+                        "1.1 Squat | 1x1 | warmup 1x5",
+                        "1.1 Lunge | 1x1 | from Squat | warmup none",
+                        "1.2 Lunge | 1x1 | from Squat | warmup none",
+                    ],
+                ),
+                (
+                    "# One\n## A\nSquat / ...Lunge[2:1]\nLunge / ...Squat[2:1]\n# Two\n## A\nSquat / 1x1\nLunge / 1x1\n",
+                    &[
+                        "1.1 Squat | 1x1 | from Lunge",
+                        "1.1 Lunge | 1x1 | from Squat",
+                        "2.1 Squat | 1x1",
+                        "2.1 Lunge | 1x1",
+                    ],
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_long_chain_of_inherited_warmups_needs_no_deep_call_stack() {
+        let run = || {
+            let mut text = String::from("# One\n## A\nSquat / ...Lunge[5000:1]\nLunge / 1x1\n");
+            for _ in 1..5_000 {
+                text.push_str("# Next\n## A\nLunge / 1x1\n");
+            }
+            let lines = resolved(&text);
+            assert_eq!(lines.len(), 5_001);
+            assert_eq!(lines[0], "1.1 Squat | 1x1 | from Lunge");
+        };
+        let small = thread::Builder::new().stack_size(256 * 1024);
+        small
+            .spawn(run)
+            .expect("a thread")
+            .join()
+            .expect("no panic");
     }
 }

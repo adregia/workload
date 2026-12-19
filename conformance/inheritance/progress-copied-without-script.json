@@ -1,0 +1,4 @@
+{
+  "rules": ["inheritance.copied-script-reuse"],
+  "diagnostics": [{ "line": 4, "column": 33, "expected": "property.script" }]
+}

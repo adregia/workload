@@ -1,0 +1,4 @@
+{
+  "rules": ["sets.timer-rest-over-rest"],
+  "diagnostics": [{ "line": 3, "column": 15, "expected": "sets.timer-rest" }]
+}

@@ -1,0 +1,6 @@
+{
+  "rules": ["properties.argument-forms"],
+  "diagnostics": [
+    { "line": 3, "column": 28, "expected": "property.argument-value" }
+  ]
+}

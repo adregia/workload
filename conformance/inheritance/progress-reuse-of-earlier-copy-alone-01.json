@@ -1,0 +1,211 @@
+{
+  "rules": ["inheritance.progress"],
+  "diagnostics": [],
+  "exercises": [{ "name": "Bent Over Row", "equipment": "barbell" }],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "name": "Week 1",
+        "description": null,
+        "days": [
+          {
+            "day": 1,
+            "name": "Day 1",
+            "description": null,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["bent over row"],
+                  "equipment": ["barbell"]
+                },
+                "variants": [
+                  {
+                    "name": "Bent Over Row",
+                    "equipment": null,
+                    "current": true
+                  }
+                ],
+                "description": null,
+                "superset": null,
+                "warmup": { "kind": "none" },
+                "setVariations": [
+                  { "variation": 1, "current": true, "sets": [] }
+                ],
+                "progression": null,
+                "update": null
+              }
+            ]
+          },
+          {
+            "day": 2,
+            "name": "Day 2",
+            "description": null,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": "back",
+                  "names": ["bent over row"],
+                  "equipment": ["barbell"]
+                },
+                "variants": [
+                  {
+                    "name": "Bent Over Row",
+                    "equipment": null,
+                    "current": true
+                  }
+                ],
+                "description": null,
+                "superset": null,
+                "warmup": { "kind": "none" },
+                "setVariations": [
+                  { "variation": 1, "current": true, "sets": [] }
+                ],
+                "progression": null,
+                "update": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "week": 2,
+        "name": "Week 2",
+        "description": null,
+        "days": [
+          { "day": 1, "name": "Day 1", "description": null, "exercises": [] }
+        ]
+      },
+      {
+        "week": 3,
+        "name": "Week 3",
+        "description": null,
+        "days": [
+          {
+            "day": 1,
+            "name": "Day 1",
+            "description": null,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["bent over row"],
+                  "equipment": ["barbell"]
+                },
+                "variants": [
+                  {
+                    "name": "Bent Over Row",
+                    "equipment": null,
+                    "current": true
+                  }
+                ],
+                "description": null,
+                "superset": null,
+                "warmup": { "kind": "none" },
+                "setVariations": [
+                  { "variation": 1, "current": true, "sets": [] }
+                ],
+                "progression": 0,
+                "update": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "week": 4,
+        "name": "Week 4",
+        "description": null,
+        "days": [
+          {
+            "day": 1,
+            "name": "Day 1",
+            "description": null,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["bent over row"],
+                  "equipment": ["barbell"]
+                },
+                "variants": [
+                  {
+                    "name": "Bent Over Row",
+                    "equipment": null,
+                    "current": true
+                  }
+                ],
+                "description": null,
+                "superset": null,
+                "warmup": { "kind": "none" },
+                "setVariations": [
+                  {
+                    "variation": 1,
+                    "current": true,
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 3, "max": null, "amrap": true },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      },
+                      {
+                        "set": 2,
+                        "reps": { "min": 3, "max": null, "amrap": true },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      },
+                      {
+                        "set": 3,
+                        "reps": { "min": 3, "max": null, "amrap": true },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      }
+                    ]
+                  }
+                ],
+                "progression": 0,
+                "update": null
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "progressions": [
+      {
+        "exercise": {
+          "label": null,
+          "names": ["bent over row"],
+          "equipment": ["barbell"]
+        },
+        "progression": {
+          "kind": "lp",
+          "increase": { "amount": "5", "unit": "lb" },
+          "attemptsNeeded": null,
+          "currentAttempt": null,
+          "decrease": null,
+          "failedAttemptsNeeded": null,
+          "currentFailedAttempt": null
+        }
+      }
+    ]
+  }
+}

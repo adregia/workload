@@ -15,6 +15,7 @@
   <a href="#checks">Checks</a> ·
   <a href="#conformance-cases">Conformance cases</a> ·
   <a href="#model-schema">Model schema</a> ·
+  <a href="#oracle-runs">Oracle runs</a> ·
   <a href="#clean-implementation-rule">Clean-implementation rule</a> ·
   <a href="#undocumented-input">Undocumented input</a> ·
   <a href="#layout">Layout</a> ·
@@ -50,33 +51,49 @@ tool, and a browser package.
 >   deserializes and strictly validates it. The format is defined in
 >   `schemas/program.schema.json`.
 > - `workload::resolve` validates exercise names against a caller-supplied
->   `ExerciseList` (where each `Exercise` pairs a name with an
->   `ExerciseOrigin`, either built-in or custom). It expands each exercise
->   line across every week in its range, orders each day by its lines' order
->   numbers, resolves reuse between lines, and applies section-wide
->   overrides so that every `ResolvedExercise` carries its concrete set
->   lists. Each resolved exercise also carries its progression, update
->   script, `Warmup`, and description (whether written directly, copied via
->   reuse, or inherited from other weeks), along with its own superset group,
->   while `ResolvedDay::supersets` groups a day's exercises into supersets.
->   Template lines (`used: none`) are omitted from resolved days, though they
->   remain available as reuse targets. Week-scoped diagnostics identify the
->   week in which they occur, and any reuse targeting a nonexistent week or
->   day is reported explicitly.
-> - `workload::resolve` also validates written value bounds: RPE values from
->   0 to 10, set labels of at most 8 characters, `lp` attempts needed of at
->   least 1, and at most 1000 sets per set list or warmup. Each violation is
+>   `ExerciseList`. Each `Exercise` pairs a name with an `ExerciseOrigin`
+>   (built-in or custom) and, optionally, its default equipment. The list also
+>   names the equipment that exists. The resolver expands each exercise line
+>   across every week in its range, orders each day by its lines' order
+>   numbers, resolves reuse between lines, and applies section-wide overrides
+>   so that every `ResolvedExercise` carries its concrete set lists. Each
+>   resolved exercise also carries its progression, update script, `Warmup`,
+>   and description (whether written directly, copied via reuse, or inherited
+>   from other weeks), along with its own superset group, while
+>   `ResolvedDay::supersets` groups a day's exercises into supersets. Template
+>   lines (`used: none`) are omitted from resolved days, though they remain
+>   available as reuse targets. Week-scoped diagnostics identify the week in
+>   which they occur, and any reuse targeting a nonexistent week or day is
+>   reported explicitly.
+> - `workload::resolve` also validates written value bounds: set labels of at
+>   most 8 UTF-16 code units (in set lists, section-wide sections, and
+>   warmups) and at most 1000 sets per set list or warmup. Each violation is
 >   reported once at the site where it's written.
 > - `ResolvedExercise::set_variations` and `Warmup::sets` expose concrete
 >   `ResolvedSet` entries, each with its reps, load, RPE, timer, rest, and
->   label. `Resolved::to_json` serializes the resolved program to JSON
->   conforming to `schemas/resolved.schema.json`, which also defines address
->   schemas for identifying any week, day, exercise, or set.
+>   label. `Warmup::Sets` carries a `WarmupLists`, the set list of each
+>   `warmup:` section as written. `Resolved::to_json` serializes the resolved
+>   program to JSON conforming to `schemas/resolved.schema.json`, which also
+>   defines address schemas for identifying any week, day, exercise, or set.
+> - `workload::CompletedWorkout` records what an athlete did in one session,
+>   set by set: the reps, weight, and RPE of each set, named by the resolved
+>   program's addresses. `CompletedWorkout::from_json` and `to_json` read and
+>   write the format defined in `schemas/completed-workout.schema.json`, so
+>   that workout logs can store the same record.
+> - `workload::evaluate` evaluates the built-in progressions (`lp`, `dp`, and
+>   `sum`) of a resolved program against a completed workout and returns the
+>   edits they ask for: a rise or fall in weight, a change of reps, and new
+>   `lp` attempt counters. No oracle session has observed a built-in
+>   progression yet, so its rules are Workload's own choices pending tests,
+>   and applying the edits to the program text is left to write-back.
 > - `workload::json` provides `Value`, the model's JSON representation,
 >   along with `json::parse` for parsing JSON text.
 >
 > The conformance suite includes at least one test case for every observed
-> parsing and resolution rule. The command-line tool currently only prints
+> parsing and resolution rule, and Workload agrees with upstream on every
+> one of its cases. The few places where Workload differs on purpose are the
+> recorded decisions under `oracle/decisions` (see
+> ["Oracle" runs](#oracle-runs)). The command-line tool currently only prints
 > its version.
 
 ## Contribution
@@ -122,7 +139,8 @@ as **(observed)**, just like any other observed behavior.
 | `crates/workload`     | Core library (zero dependencies)                                 |
 | `crates/workload-cli` | The `workload` command-line tool                                 |
 | `conformance`         | Conformance test suite, detailed below                           |
-| `schemas`             | JSON Schemas for the program model and resolved output           |
+| `oracle`              | Oracle runs against a local Liftosaur checkout, detailed below   |
+| `schemas`             | JSON Schemas for the model, resolved output, and workouts        |
 | `justfile`            | Setup and verification recipes                                   |
 | `rust-toolchain.toml` | Rust toolchain and component specification managed by `rustup`   |
 | `AGENTS.md`           | Rules for coding agents                                          |
@@ -168,7 +186,9 @@ just check   # runs every check below except MSRV and fuzzing
 | Tests                | `just test`                               | Unit, integration, snapshot (`insta`), and property (`proptest`) tests                                             |
 | Coverage             | `just coverage`                           | Any line, region, or function unexercised by the unit and CLI tests (enforced at 100%)                             |
 | Conformance          | `just conformance`                        | Failing cases in `conformance/`, or declared rules that no case cites                                              |
-| Schema               | `just schema`                             | Model or resolved JSON violating its schema, unexercised `kind` variants, or invalid addresses                     |
+| Schema               | `just schema`                             | JSON violating its schema, unexercised `kind` variants, or invalid addresses                                       |
+| Oracle comparer      | `just oracle-selftest`                    | Regressions in the oracle comparer or in the test helpers it shares with the conformance runner                    |
+| Upstream names       | `just upstream-names`                     | An upstream identifier used anywhere but `oracle/upstream.js`, the one file flagged for legal review               |
 | No core dependencies | `just core-deps`                          | Any dependency introduced into `crates/workload`                                                                   |
 | Dependencies         | `just deny`                               | Security advisories, disallowed licenses, and unknown package sources                                              |
 | Fuzzing              | `just fuzz`                               | Crashes on generated input (60 seconds per target by default; pass a duration like `just fuzz 600` for longer runs) |
@@ -194,9 +214,9 @@ test runner lives in `crates/workload/tests/conformance/main.rs` and runs via
 - `conformance/rules.json` catalogs the conformance rules. Each entry has
   exactly three keys: `id`, `rule` (the rule's prose description), and
   `source` (citing the oracle sessions that demonstrated it).
-- `conformance/<area>/<name>.wkl` holds a case's input program, where `<area>`
+- `conformance/<area>/<name>.wkl` is a case's input program, where `<area>`
   is the prefix of the rule id before the `.` (such as `header` or `sets`).
-- `conformance/<area>/<name>.json` holds the expected result for that input.
+- `conformance/<area>/<name>.json` is the expected result for that input.
 
 Every `.wkl` file must have a matching `.json` file with the same basename;
 any stray file causes a failure. Hidden files are ignored.
@@ -225,8 +245,12 @@ Each `.json` file contains a single object with the following keys:
 - `model` (optional): the expected program model as written: weeks, days, and
   exercise entries built from the tree, along with their attached headings,
   descriptions, and notes.
-- `exercises` (optional): an array of built-in exercise names supplied as the
-  resolver's exercise list. Include this key to exercise the resolver.
+- `exercises` (optional): the built-in exercises supplied as the resolver's
+  exercise list. Each item is a name, or an object with a `name` and the
+  exercise's default `equipment` (which may be `null`). Include this key to
+  exercise the resolver.
+- `equipment` (optional; disallowed without `exercises`): an array of the
+  equipment names that the exercise list knows.
 - `resolution` (required when `exercises` is present; disallowed otherwise):
   the resolver's reported errors in source order (`[]` asserts that resolution
   produces no errors).
@@ -281,49 +305,49 @@ Line         { kind: "blank" | "week" | "day" | "note" | "description" | "exerci
                text, ending: "eof" | "lf" | "crlf" }
                An exercise line adds  header: Header | null, sections: [Section]
                An exercise, week, or day line adds  descriptions: [Description], notes: [Note]
-Header       { label, variants: [{ name, current }], equipment, order, weeks: { first, last } | null }
+Header       { label, variants: [{ name, equipment, current }], order, weeks: { first, last } | null }
 Section      { kind, text } and, by kind:
-               "sets"       current, groups: [SetGroup]
-               "overrides"  modifiers: [Modifier]
-               "reuse"      label, name, week, day
+               "sets"       current, groups: [SetGroup], wide: [[Modifier]]
+               "overrides"  groups: [[Modifier]]
+               "reuse"      label, name, equipment, week, day
                "property"   key, value: Value
+               "empty"      nothing more
                "invalid"    nothing more
-SetGroup     { count, reps: Reps, second: { count, reps: Reps } | null, modifiers: [Modifier] }
+SetGroup     { count, reps: Reps, second: { count, marked, reps: Reps } | null,
+               modifiers: [Modifier] }
 Reps         { min, max, amrap }
 Modifier     { kind } and, by kind:
                "load"       amount, unit: "lb" | "kg" | "%", asks
                "ask-load"   nothing more
-               "rpe"        value, logs
+               "rpe"        value: Decimal | null, logs
                "rest"       seconds
                "timer"      seconds, countsUp, rest
                "auto"       nothing more
                "label"      text
 Value        { kind } and, by kind:
                "progress"   progression: Progression
-               "update"     variables: [Variable], script: Script | null
-               "warmup"     sets: { current, groups: [SetGroup] } | null
+               "update"     variables: [Variable], script: Script
+               "warmup"     sets: { current, groups: [SetGroup], wide: [[Modifier]] } | null
                "superset"   name
                "unused"     nothing more
                "tags"       numbers
-               "unknown"    text
 Progression  { kind } and, by kind:
                "none"       nothing more
                "lp"         increase: Amount, attemptsNeeded, currentAttempt, decrease: Amount | null,
                             failedAttemptsNeeded, currentFailedAttempt
                "dp"         increase: Amount, minReps, maxReps
                "sum"        repsThreshold, increase: Amount
-               "custom"     variables: [Variable], script: Script | null
+               "custom"     variables: [Variable], script: Script
 Amount       { amount, unit }
 Variable     { name, prompts, value: { amount, unit: "lb" | "kg" | "%" | null } }
 Script       { kind } and, by kind:
                "block"      text
-               "reuse"      label, name, week, day
+               "reuse"      label, name, equipment, week, day
 Description  { lines: { start, end }, current, content: Content }
 Content      { kind } and, by kind:
                "text"       text
-               "reuse"      column, text, label, name, week, day
+               "reuse"      column, text, label, name, equipment, week, day
                "empty"      nothing more
-               "invalid"    nothing more
 Note         { line, text }
 Diagnostic   { line, column, found, expected, week }
 ```
@@ -355,17 +379,26 @@ A few field details worth calling out explicitly:
 - `amount` and RPE `value` fields are preserved as raw strings exactly as
   written in the input (for example, `"72.5"` or `"-2.5"`). `unit` is `null`
   when omitted.
+- A set list's `wide` lists the modifiers of its groups that have no count
+  and reps (as in `3x8, 60s`), one inner list for each such group. They act
+  as section-wide values. An `overrides` section's `groups` likewise has one
+  inner list for each part between its commas.
+- An RPE's `value` is `null` for `@+`, which logs the RPE reached without
+  setting a target.
+- A second item's `marked` indicates a `+` immediately before its `x` (as in
+  `3x8 5+x8`), which makes the group's sets AMRAP.
+- A reuse's `week` is `null` for the current week, and its `day` is `null`
+  for any day. `[2:_]` produces a week with no day.
 - A description's `lines` range indexes into `tree.lines` with an exclusive
   `end`; a note's `line` is likewise an index into `tree.lines`.
 - A diagnostic's `line` is 1-based, and its `column` is 0-based in UTF-16 code
-  units. `found` holds the offending text at that position, or `""` at the end
+  units. `found` is the offending text at that position, or `""` at the end
   of a line.
 - A diagnostic's `expected` field is an identifier of the form
   `<group>.<variant>` (such as `sets.count-and-reps`), derived by converting
   the Rust `Expected` variant name to kebab-case. Parser `diagnostics` use the
-  groups `line`, `exercise`, `header`, `sets`, `reuse`, `property`,
-  `description`, and `number`; `structure` uses `program`; and `resolution`
-  uses `resolve`.
+  groups `line`, `exercise`, `header`, `sets`, `reuse`, `property`, and
+  `number`; `structure` uses `program`; and `resolution` uses `resolve`.
 - A diagnostic's `week` is the 1-based week number where the error occurs, or
   `null` if the error isn't scoped to a single week. Only the resolver
   populates `week` (for example, when a reuse fails to locate a target in a
@@ -382,15 +415,17 @@ A few field details worth calling out explicitly:
 
   An exercise line inside an implicit day is a structural error:
   `Program::structure_errors` reports `program.day-line` once per such day,
-  anchored at its first exercise line.
+  anchored at the first character of its first exercise line that isn't
+  indentation.
 
   Likewise, a day line inside an implicit week is a structural error:
   `Program::structure_errors` reports `program.week-line` once for that week,
   anchored at its first day line, with `found` formatted as `##`, a space, and
   the day's name.
 
-- A heading's `name` is the remainder of its line following the `#` markers
-  and any immediately following whitespace.
+- A heading's `name` is the remainder of its line following the `#` markers,
+  with the whitespace at both ends trimmed. A heading's span starts at its
+  first `#`, after any indentation.
 - A `Location` uses a 1-based `line` and a 0-based `column` measured in UTF-16
   code units. A `Span`'s `end` is exclusive (pointing immediately past its
   last character), and a line's span excludes its line ending. Multi-line
@@ -408,9 +443,11 @@ round-trips back to identical JSON, with object keys emitted in
 
 - Every object must contain the exact keys of its shape, and every value must
   match its expected type. As is customary with JSON, object keys may appear
-  in arbitrary order, whereas array element order is significant. Whole
-  numbers must fit in 32 bits (`u32`), `Location::line` must be at least 1,
-  and no span may start after it ends.
+  in arbitrary order, whereas array element order is significant. Line,
+  column, week, and day numbers must fit in 32 bits (`u32`),
+  `Location::line` must be at least 1, and no span may start after it ends.
+  Numbers inside an entry's parsed values (such as the counts and tags of a
+  call, which may be negative) are checked against the reparsed entry.
 - Entries carry both their raw text (`headerText` and each section's `text`)
   and their parsed representation (`header`, per-section fields, and spans),
   with the raw text treated as authoritative. `Program::from_json` rejoins the
@@ -440,7 +477,8 @@ Validation failures report the JSON path of the first offending value, such as
 
 `schemas/program.schema.json` is a strict JSON Schema (draft 2020-12) for the
 output of `Program::to_json`. Every object marks all of its keys as required
-and disallows additional properties; whole numbers are bounded to `u32`, and
+and disallows additional properties; whole numbers are bounded to `u32` (or
+to `i32` for tags and a progression's counts, which may be negative), and
 decimals (such as `amount`) are represented as strings.
 
 `schemas/resolved.schema.json` provides an equivalent schema for
@@ -452,15 +490,15 @@ identical across both files. Its structure is documented on
 Resolved      { weeks: [Week], progressions: [{ exercise: Identity, progression }] }
 Week          { week, name, description, days: [Day] }
 Day           { day, name, description, exercises: [Exercise] }
-Exercise      { exercise: Identity, span: Span, variants: [{ name, current }], equipment,
+Exercise      { exercise: Identity, span: Span, variants: [{ name, equipment, current }],
                 description, superset, warmup: Warmup, setVariations: [SetVariation],
                 progression, update: { variables, script } | null }
-Identity      { label, names }
+Identity      { label, names, equipment }
 SetVariation  { variation, current, sets: [Set] }
 Warmup        { kind: "default" | "none" | "sets" }, and "sets" adds sets: [Set]
 Set           { set, reps: { min, max, amrap }, load: { amount, unit } | null, asksLoad,
-                rpe: { value, logs } | null, timer: { seconds, countsUp } | null,
-                rest, auto, label }
+                rpe: { value: Decimal | null, logs } | null,
+                timer: { seconds, countsUp } | null, rest, auto, label }
 ```
 
 An address uniquely identifies a week, day, exercise, or set within a resolved
@@ -477,8 +515,10 @@ For warmup sets, `variation` is `null`. Addresses are unique within a program
 and deterministic for identical source text. Because edits can shift them (for
 instance, inserting a week renumbers subsequent weeks), any external state
 keyed by addresses should pair them with a hash of the program text.
-Equipment, order numbers, relative position within a day, and `!` markers are
-excluded from addresses. The schema defines all four address shapes along with
+An identity includes the equipment of each variant (the one written, or else the
+exercise's default), since two lines that differ only in equipment are
+different exercises. Order numbers, relative position within a day, and `!`
+markers are excluded from addresses. The schema defines all four address shapes along with
 a union `Address` type covering them.
 
 `just schema` runs `crates/workload/tests/schema.rs`. For each schema, it
@@ -493,6 +533,155 @@ and that shared definitions stay identical between the two schemas.
 Whenever the model or resolved program shape changes, update the corresponding
 schema in the same commit, and add a line to the relevant fixture for any new
 `kind` variant so the schema suite exercises it.
+
+### Completed workout schema
+
+`schemas/completed-workout.schema.json` is the JSON Schema for a completed
+workout: what an athlete did in one session, set by set. It's the input to
+`workload::evaluate`, and it's published so that workout logs can store the
+same record. `CompletedWorkout::from_json` reads it and
+`CompletedWorkout::to_json` writes it:
+
+```text
+CompletedWorkout   { week, day, exercises: [CompletedExercise] }
+CompletedExercise  { exercise: Identity, sets: [CompletedSet] }
+CompletedSet       { variation, set, reps, weight: { amount, unit: "lb" | "kg" } | null, rpe }
+```
+
+A completed workout names everything by the resolved program's addresses. Read
+along the path from the root, the `week`, `day`, `exercise`, `variation`, and
+`set` keys of a set are its `SetAddress`, with `variation` set to `null` for a
+warmup set. `Identity`, `Ordinal`, and `WholeNumber` are identical to the
+definitions in `resolved.schema.json`.
+
+- `reps` is the number of reps done. A set that was attempted with no rep finished
+  has 0, and a set that was left out isn't listed.
+- `weight` is the weight used (a decimal string with no sign, in `lb` or
+  `kg`), or `null` when the set had no load. `rpe` is a decimal string from
+  0 to 10, or `null` when none was recorded.
+- An exercise is listed at most once, and so is a set within its exercise.
+  The schema can't express that, so only `CompletedWorkout::from_json` rejects
+  a second listing.
+- A completed workout doesn't record which program text it was done against.
+  Because an edit can move addresses, store it with a hash of that text.
+
+`just schema` validates the `completed-workout.json` fixture in
+`crates/workload/tests/schema/` against the schema, checks that the schema and
+`CompletedWorkout::from_json` accept and reject the same changed shapes, and
+checks that every set the fixture names has an address in the resolved program
+of `completed-workout.wkl`.
+
+`workload::evaluate` checks a completed workout's addresses against a resolved
+program, and returns an `EvaluateError` for each one the program lacks, with
+the JSON path of the offending value (such as `exercises[0].sets[2].set`). For
+each exercise that has an `lp`, `dp`, or `sum` progression and at least one
+working set listed, it returns the edits the progression asks for:
+
+```text
+RaiseWeight(amount)           the exercise's weight rises by the progression's increase
+LowerWeight(amount)           the exercise's weight falls by the decrease of `lp`
+AddRep                        every set gains a rep (`dp`)
+ResetReps(reps)               every set returns to the minimum reps (`dp`)
+Attempts { current, failed }  the two counters of `lp` take these values
+```
+
+The `evaluate` module's documentation lists the rules that decide each edit.
+The Liftoscript documentation lists each progression's arguments, and no oracle
+session has observed a built-in progression yet, so every one of those rules
+is Workload's own choice and is marked **(pending)**. An edit specifies what changes
+and by how much; which sets change, how the amount is applied and rounded, and
+what text is written are left to write-back.
+
+### "Oracle" runs
+
+An oracle run (in this case, oracle refers to Liftosaur's upstream parsing behavior) 
+checks Workload against an unmodified local Liftosaur checkout.
+`oracle/upstream.js` runs program texts through the checkout and records, in
+Workload's vocabulary, whether upstream accepts each program, where it rejects
+one, and how it resolves one. The comparer in `crates/workload/tests/oracle/`
+then resolves the same texts with Workload and reports every case where the
+two differ.
+
+```sh
+just oracle ../liftosaur                  # the conformance cases, then the recorded decisions
+just oracle ../liftosaur path/to/inputs   # the inputs under one other folder
+just oracle-builtin ../liftosaur          # upstream's built-in programs
+```
+
+Each recipe writes its results and its report to `target/oracle/`, and fails
+when any case differs. Neither recipe is part of `just check`, since CI has no
+checkout.
+
+The conformance suite is the oracle's input: every `.wkl` case under
+`conformance/` runs through the checkout, so each case is checked against
+upstream as well as against its own expectation. A new question starts as a
+`.wkl` file in a scratch folder, run with `just oracle ../liftosaur
+path/to/inputs`. Once Workload agrees with upstream on it, it becomes a
+conformance case under the rule it demonstrates, or it's deleted when an
+existing case already demonstrates that rule.
+
+A case where Workload differs from upstream on purpose is a recorded decision.
+Its input is under `oracle/decisions/`, and `RECORDED_DECISIONS` in
+`crates/workload/tests/oracle/main.rs` names the case and states the reason.
+Such a case is still compared, shown in the report, and counted separately in
+the summary line. It fails the comparison once it stops differing, so a
+decision that no longer applies is removed.
+
+Each run is an oracle session under the
+[clean-implementation rule](#clean-implementation-rule): log it in
+[Liftosaur Findings](https://linear.app/overload-apps/document/liftosaur-findings-c1c4081901e2),
+with the commit recorded in the results file, before any work that depends on
+it is merged.
+
+#### Setup
+
+The checkout needs a one-time setup:
+
+1. Clone Liftosaur outside this repository, and don't modify the clone.
+2. In the clone, run `npm ci --ignore-scripts`, then `npm run build:markdown`.
+
+#### Boundary
+
+- `oracle/upstream.js` is the only file in this repository that names upstream
+  identifiers (module paths, function names, and field names); `just
+  upstream-names` fails if any other file uses one of the names it lists. 
+- The harness reads only the fields its projection names. It never copies
+  whole upstream objects into the results, and it never reads a progression's
+  script.
+- Upstream's built-in programs are read from the checkout at run time and are
+  never stored in this repository. Their text lands only in
+  `target/oracle/builtin.json`, and values quoted from them land only in
+  `target/oracle/builtin.report.txt` (both files are git-ignored). Coding
+  agents must not read that text (see `AGENTS.md`), which is why `just
+  oracle-builtin` prints only the summary line.
+
+#### Reading the results
+
+- Upstream's full evaluator decides whether a program is accepted and where
+  it's rejected. The resolved program comes from the app's
+  stored form of the program, and the result of evaluating that form. The full
+  evaluator folds week and day descriptions into the next exercise's
+  description, while the stored form keeps them apart, so the second path is
+  the one whose output lines up with Workload's. This choice is inferred from
+  the two outputs; it hasn't been checked against the running app.
+- An exercise's `variants`, and each set variation's `current`, are compared
+  only when upstream marks one of them current. When nothing is marked with
+  `!`, upstream reports every one as not current, so the harness leaves the
+  key out (session 14). **(observed)**
+- An exercise's `description` is the one marked current or, when none is
+  marked, the first (session 8). **(observed)**
+- When both sides reject a program, the case is identical when any of
+  Workload's errors is at the line and column where upstream rejects it.
+  Upstream stops at its first error and reports only a position.
+- Of several variants, set variations, or descriptions marked with `!`,
+  only the first mark is compared (session 16). Which of two marked items the
+  app uses is a pending test.
+- Upstream keeps each line's order number without placing the line by it, so
+  the comparer places upstream's lines by their order numbers the way
+  Workload's resolver does before it compares a day.
+- The harness reads upstream's exercise list and equipment list at run time,
+  each exercise with its default equipment, and the comparer resolves with
+  those lists.
 
 ## License
 

@@ -1,0 +1,6 @@
+{
+  "rules": ["lines.script-block-unclosed"],
+  "diagnostics": [
+    { "line": 3, "column": 15, "expected": "line.script-block-close" }
+  ]
+}

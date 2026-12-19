@@ -1,9 +1,6 @@
 {
   "rules": ["descriptions.reuse-is-whole-description"],
-  "note": "Upstream stops treating this as a description reuse. Whether it also reports an error is a pending test; until then, emitting the diagnostic and `invalid` content is Workload's own choice.",
-  "diagnostics": [
-    { "line": 7, "column": 22, "expected": "description.reuse-end" }
-  ],
+  "diagnostics": [],
   "tree": {
     "lines": [
       { "kind": "week" },
@@ -28,7 +25,7 @@
       { "kind": "description" },
       {
         "kind": "exercise",
-        "descriptions": [{ "content": { "kind": "invalid" } }]
+        "descriptions": [{ "content": { "kind": "text" } }]
       }
     ]
   }

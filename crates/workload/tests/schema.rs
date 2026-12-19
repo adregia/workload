@@ -1,5 +1,6 @@
 //! Validates serialized program models and resolved programs against
-//! `schemas/program.schema.json` and `schemas/resolved.schema.json` (the
+//! `schemas/program.schema.json` and `schemas/resolved.schema.json`, and
+//! completed workouts against `schemas/completed-workout.schema.json` (the
 //! schemas consumed by tooling outside Rust).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -9,7 +10,7 @@ use std::path::{Path, PathBuf};
 use jsonschema::Validator;
 use serde_json::{Map, Value, json};
 use workload::model::Program;
-use workload::{ExerciseList, resolve};
+use workload::{CompletedWorkout, ExerciseList, evaluate, resolve};
 
 struct Schema {
     file: &'static str,
@@ -28,10 +29,16 @@ const RESOLVED: Schema = Schema {
 
 const SCHEMAS: [Schema; 2] = [PROGRAM, RESOLVED];
 
+const COMPLETED_WORKOUT: &str = "schemas/completed-workout.schema.json";
+
+fn schema_json(file: &str) -> Value {
+    let path = repository().join(file);
+    serde_json::from_str(&read(&path)).expect("the schema is JSON")
+}
+
 impl Schema {
     fn json(&self) -> Value {
-        let path = repository().join(self.file);
-        serde_json::from_str(&read(&path)).expect("the schema is JSON")
+        schema_json(self.file)
     }
 
     fn validator(&self) -> Validator {
@@ -108,13 +115,13 @@ fn failures(validator: &Validator, case: &str, instance: &Value) -> Vec<String> 
 
 #[test]
 fn each_schema_is_a_valid_draft_2020_12_schema() {
-    for schema in SCHEMAS {
-        if let Err(error) = jsonschema::draft202012::meta::validate(&schema.json()) {
-            panic!(
-                "{}: at {:?}: {error}",
-                schema.file,
-                error.instance_path().as_str()
-            );
+    for file in SCHEMAS
+        .map(|schema| schema.file)
+        .into_iter()
+        .chain([COMPLETED_WORKOUT])
+    {
+        if let Err(error) = jsonschema::draft202012::meta::validate(&schema_json(file)) {
+            panic!("{file}: at {:?}: {error}", error.instance_path().as_str());
         }
     }
 }
@@ -289,12 +296,14 @@ fn every_address_built_from_an_output_is_valid_and_unique_in_its_program() {
 #[test]
 fn an_address_holds_exactly_the_keys_of_its_kind() {
     let any_address = RESOLVED.validator_of("Address");
-    let identity = json!({ "label": null, "names": ["keg lift"] });
+    let identity = json!({ "label": null, "names": ["keg lift"], "equipment": [null] });
+    let exercise = json!({ "week": 1, "day": 1, "exercise": identity });
+    assert!(any_address.is_valid(&exercise), "rejected {exercise}");
     let rejected = [
         json!({}),
         json!({ "week": 0 }),
         json!({ "week": 1, "set": 1 }),
-        json!({ "week": 1, "day": 1, "exercise": { "label": null, "names": [] } }),
+        json!({ "week": 1, "day": 1, "exercise": { "label": null, "names": [], "equipment": [] } }),
         json!({ "week": 1, "day": 1, "exercise": identity, "set": 1 }),
         json!({ "week": 1, "day": 1, "exercise": identity, "variation": 1 }),
         json!({ "week": 1, "day": 1, "exercise": identity, "variation": 1, "set": 1, "order": 2 }),
@@ -370,7 +379,12 @@ fn the_program_schema_rejects_a_changed_shape() {
     let tags = &format!("{entry}/sections/2/value/numbers");
     let cases = vec![
         ("a removed key", entry, "headerText", Remove),
-        ("a removed null", entry, "header/equipment", Remove),
+        (
+            "a removed null",
+            entry,
+            "header/variants/0/equipment",
+            Remove,
+        ),
         ("an added key", entry, "extra", Add(json!(null))),
         ("an added key in a variant", load, "extra", Add(json!(1))),
         ("a number for a string", entry, "headerText", Set(json!(7))),
@@ -378,7 +392,6 @@ fn the_program_schema_rejects_a_changed_shape() {
         ("a null for an array", entry, "notes", Set(json!(null))),
         ("a comma decimal", load, "amount", Set(json!("2,5"))),
         ("an exponent", load, "amount", Set(json!("1e3"))),
-        ("no whole part", load, "amount", Set(json!(".5"))),
         ("no fraction digits", load, "amount", Set(json!("5."))),
         ("a plus sign", load, "amount", Set(json!("+5"))),
         ("two points", load, "amount", Set(json!("1.2.3"))),
@@ -389,7 +402,7 @@ fn the_program_schema_rejects_a_changed_shape() {
         ("a negative count", group, "count", Set(json!(-1))),
         ("a count past u32", group, "count", Set(json!(1_u64 << 32))),
         ("a fractional count", group, "count", Set(json!(2.5))),
-        ("a negative tag", tags, "0", Set(json!(-3))),
+        ("a tag past i32", tags, "0", Set(json!(1_u64 << 31))),
         ("an unknown kind", load, "kind", Set(json!("tempo"))),
         ("an unknown section", section, "kind", Set(json!("notes"))),
     ];
@@ -406,7 +419,7 @@ fn the_resolved_schema_rejects_a_changed_shape() {
     let warmup = &format!("{exercise}/warmup");
     let entry = "/progressions/0";
     let cases = vec![
-        ("a removed key", exercise, "equipment", Remove),
+        ("a removed key", exercise, "variants/0/equipment", Remove),
         ("a removed null", set, "timer", Remove),
         ("an added key", exercise, "order", Add(json!(1))),
         ("an added key in a set", set, "extra", Add(json!(null))),
@@ -446,14 +459,14 @@ fn the_resolved_schema_rejects_a_changed_shape() {
             exercise,
             "variants",
             Set(
-                json!([{ "name": "Keg Lift", "current": true }, { "name": "Log Lift", "current": true }]),
+                json!([{ "name": "Keg Lift", "equipment": null, "current": true }, { "name": "Log Lift", "equipment": null, "current": true }]),
             ),
         ),
         (
             "no current variant",
             exercise,
             "variants",
-            Set(json!([{ "name": "Keg Lift", "current": false }])),
+            Set(json!([{ "name": "Keg Lift", "equipment": null, "current": false }])),
         ),
         (
             "two current set variations",
@@ -469,9 +482,219 @@ fn the_resolved_schema_rejects_a_changed_shape() {
             "setVariations",
             Set(json!([{ "variation": 1, "current": false, "sets": [] }])),
         ),
+        (
+            "no set variations",
+            exercise,
+            "setVariations",
+            Set(json!([])),
+        ),
         ("no names", exercise, "exercise/names", Set(json!([]))),
         ("an unknown unit", set, "load/unit", Set(json!("st"))),
     ];
     let source = "# Base\n## Monday\nKeg Lift / 2x5 100kg @8 / warmup: 1x5 / progress: lp(2.5kg)";
     assert_rejects(&RESOLVED, source, cases);
+}
+
+fn workout_fixture(name: &str) -> String {
+    read(&repository().join("crates/workload/tests/schema").join(name))
+}
+
+fn completed_workout() -> Value {
+    serde_json::from_str(&workout_fixture("completed-workout.json")).expect("the fixture is JSON")
+}
+
+fn completed_workout_validator() -> Validator {
+    jsonschema::draft202012::new(&schema_json(COMPLETED_WORKOUT)).expect("the schema compiles")
+}
+
+fn read_workout(instance: &Value) -> Result<CompletedWorkout, workload::model::JsonError> {
+    let value = workload::json::parse(&instance.to_string()).expect("the instance is JSON");
+    CompletedWorkout::from_json(&value)
+}
+
+#[test]
+fn a_definition_the_completed_workout_schema_shares_is_the_same_in_the_resolved_schema() {
+    let completed = schema_json(COMPLETED_WORKOUT);
+    let resolved = RESOLVED.json();
+    let definitions = |schema: &Value| schema["$defs"].as_object().cloned().unwrap_or_default();
+    let (completed, resolved) = (definitions(&completed), definitions(&resolved));
+    let shared: Vec<_> = completed
+        .keys()
+        .filter(|name| resolved.contains_key(*name))
+        .collect();
+    assert_eq!(shared, ["Identity", "Ordinal", "WholeNumber"]);
+    let differ: Vec<_> = shared
+        .into_iter()
+        .filter(|name| completed[*name] != resolved[*name])
+        .collect();
+    assert!(differ.is_empty(), "these definitions differ: {differ:?}");
+}
+
+#[test]
+fn the_fixture_workout_matches_its_schema_and_reads_back_unchanged() {
+    let fixture = completed_workout();
+    let failed = failures(
+        &completed_workout_validator(),
+        "completed-workout.json",
+        &fixture,
+    );
+    assert!(failed.is_empty(), "\n{}", failed.join("\n"));
+    let workout = read_workout(&fixture).expect("the reader accepts the fixture");
+    let printed: Value =
+        serde_json::from_str(&workout.to_json().to_string()).expect("the printed workout is JSON");
+    assert_eq!(printed, fixture);
+}
+
+#[test]
+fn every_set_of_the_fixture_workout_has_an_address_in_its_resolved_program() {
+    let source = workout_fixture("completed-workout.wkl");
+    let in_program: BTreeSet<String> = addresses(&RESOLVED.output(&source))
+        .into_iter()
+        .map(|(_, address)| address.to_string())
+        .collect();
+    let set_address = RESOLVED.validator_of("SetAddress");
+    let fixture = completed_workout();
+    let items = |value: &Value, key: &str| value[key].as_array().cloned().unwrap_or_default();
+    let (mut working_sets, mut warmup_sets) = (0, 0);
+    for exercise in items(&fixture, "exercises") {
+        for set in items(&exercise, "sets") {
+            let address = json!({
+                "week": fixture["week"],
+                "day": fixture["day"],
+                "exercise": exercise["exercise"],
+                "variation": set["variation"],
+                "set": set["set"],
+            });
+            assert!(set_address.is_valid(&address), "{address}");
+            assert!(
+                in_program.contains(&address.to_string()),
+                "{address} is not in the resolved program"
+            );
+            if set["variation"].is_null() {
+                warmup_sets += 1;
+            } else {
+                working_sets += 1;
+            }
+        }
+    }
+    assert!(working_sets > 0 && warmup_sets > 0);
+    let program = Program::from_tree(&workload::parse(&source).tree);
+    let resolved = resolve(&program, &ExerciseList::default());
+    let workout = read_workout(&fixture).expect("the reader accepts the fixture");
+    let evaluation = evaluate(&resolved, &workout);
+    assert_eq!(evaluation.errors, []);
+    assert_eq!(evaluation.edits().len(), 3, "{:?}", evaluation.edits());
+}
+
+#[test]
+fn the_completed_workout_schema_and_the_reader_reject_the_same_changed_shapes() {
+    let exercise = "/exercises/0";
+    let set = "/exercises/0/sets/2";
+    let weight = "/exercises/0/sets/2/weight";
+    let cases = vec![
+        ("a removed key", "", "day", Remove),
+        ("a removed null", set, "rpe", Remove),
+        ("an added key", "", "date", Add(json!("2027-01-04"))),
+        ("an added key in a set", set, "seconds", Add(json!(30))),
+        (
+            "an added key in an identity",
+            exercise,
+            "exercise/order",
+            Add(json!(null)),
+        ),
+        ("an added key in a weight", weight, "asks", Add(json!(true))),
+        ("week 0", "", "week", Set(json!(0))),
+        ("a string for a number", "", "day", Set(json!("1"))),
+        ("set 0", set, "set", Set(json!(0))),
+        ("a null set", set, "set", Set(json!(null))),
+        ("variation 0", set, "variation", Set(json!(0))),
+        ("negative reps", set, "reps", Set(json!(-1))),
+        ("fractional reps", set, "reps", Set(json!(4.5))),
+        ("reps past u32", set, "reps", Set(json!(1_u64 << 32))),
+        ("null reps", set, "reps", Set(json!(null))),
+        ("no names", exercise, "exercise/names", Set(json!([]))),
+        (
+            "a number for a name",
+            exercise,
+            "exercise/names/0",
+            Set(json!(7)),
+        ),
+        (
+            "a number for a label",
+            exercise,
+            "exercise/label",
+            Set(json!(7)),
+        ),
+        ("a null for an array", exercise, "sets", Set(json!(null))),
+        ("a number for a weight", set, "weight", Set(json!(100))),
+        ("a number for an amount", weight, "amount", Set(json!(100))),
+        ("a negative amount", weight, "amount", Set(json!("-100"))),
+        ("an exponent", weight, "amount", Set(json!("1e2"))),
+        ("no whole part", weight, "amount", Set(json!(".5"))),
+        ("no fraction digits", weight, "amount", Set(json!("5."))),
+        ("an empty amount", weight, "amount", Set(json!(""))),
+        ("a trailing newline", weight, "amount", Set(json!("5\n"))),
+        ("a percentage", weight, "unit", Set(json!("%"))),
+        ("a unit not known", weight, "unit", Set(json!("st"))),
+        ("a number for a unit", weight, "unit", Set(json!(7))),
+        ("a number for an rpe", set, "rpe", Set(json!(8))),
+        ("an rpe above 10", set, "rpe", Set(json!("10.5"))),
+        ("an rpe just above 10", set, "rpe", Set(json!("10.000001"))),
+        ("an rpe of 11", set, "rpe", Set(json!("11"))),
+        ("an rpe of 100", set, "rpe", Set(json!("100"))),
+        ("a signed rpe", set, "rpe", Set(json!("-1"))),
+        ("an empty rpe", set, "rpe", Set(json!(""))),
+    ];
+    let validator = completed_workout_validator();
+    let valid = completed_workout();
+    let mut accepted = Vec::new();
+    for (case, parent, key, how) in cases {
+        let pointer = format!("{parent}/{key}");
+        let mut instance = valid.clone();
+        change(&mut instance, &pointer, how);
+        if validator.is_valid(&instance) {
+            accepted.push(format!("{case}: at {pointer:?}: the schema accepted it"));
+        }
+        if read_workout(&instance).is_ok() {
+            accepted.push(format!("{case}: at {pointer:?}: the reader accepted it"));
+        }
+    }
+    assert!(accepted.is_empty(), "\n{}", accepted.join("\n"));
+}
+
+#[test]
+fn the_completed_workout_schema_and_the_reader_accept_the_same_decimals() {
+    let set = "/exercises/0/sets/2";
+    let cases = [
+        ("weight/amount", "0"),
+        ("weight/amount", "0072.50"),
+        ("weight/amount", "340282366920938463463374607431768211456.5"),
+        ("rpe", "0"),
+        ("rpe", "9.99"),
+        ("rpe", "10.000"),
+        ("rpe", "0010"),
+        ("rpe", "007.25"),
+    ];
+    let validator = completed_workout_validator();
+    for (key, decimal) in cases {
+        let pointer = format!("{set}/{key}");
+        let mut instance = completed_workout();
+        change(&mut instance, &pointer, Set(json!(decimal)));
+        assert!(validator.is_valid(&instance), "the schema: {decimal:?}");
+        assert!(read_workout(&instance).is_ok(), "the reader: {decimal:?}");
+    }
+}
+
+#[test]
+fn only_the_reader_rejects_an_address_that_is_listed_twice() {
+    let validator = completed_workout_validator();
+    for list in ["/exercises", "/exercises/0/sets"] {
+        let mut instance = completed_workout();
+        let items = (instance.pointer_mut(list))
+            .and_then(Value::as_array_mut)
+            .expect("the fixture has the list");
+        items.push(items[0].clone());
+        assert!(validator.is_valid(&instance), "the schema: {list}");
+        assert!(read_workout(&instance).is_err(), "the reader: {list}");
+    }
 }

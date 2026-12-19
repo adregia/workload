@@ -1,0 +1,7 @@
+{
+  "rules": ["lines.script-block-unclosed"],
+  "diagnostics": [
+    { "line": 3, "column": 23, "expected": "exercise.section-end" },
+    { "line": 3, "column": 25, "expected": "line.script-block-close" }
+  ]
+}

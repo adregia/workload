@@ -14,8 +14,11 @@
 //!
 //! - Every object must contain the exact keys of its schema. Key order doesn't
 //!   matter, since JSON objects are unordered.
-//! - Every field value must match its schema type, and every whole number must
-//!   fit in a `u32`.
+//! - Every field value must match its schema type. Every whole number that
+//!   the decoder reads itself (a line, a column, or a week or day number) must
+//!   fit in a `u32`. Numbers within an entry's parsed values, such as the
+//!   counts and tags of a call (which may be negative and fit in an `i32`),
+//!   are checked by comparison with the reparsed entry.
 //! - Every location's line number must be at least 1, and no span may start
 //!   after its end.
 //!
@@ -50,14 +53,9 @@
 //!   content is reconstructed from its `text`; its `column` must leave room for
 //!   `//` and any `!` marker, and is otherwise accepted as-is because original
 //!   indentation isn't retained.
-//! - Invalid description content carries no source text to reconstruct and is
-//!   accepted as-is.
-//!
-//! One edge case requires special handling: above a week or day line, `//`
-//! lines separated by a blank line merge into a single description joined by a
-//! space, which is the only way a heading's description can begin with
-//! whitespace followed by `!` or `...`. Such text is reconstructed as two `//`
-//! lines separated by a blank line, split at its first space.
+//! - Above a week or day line a description is text or empty and is never
+//!   marked: a `!` and a `...` are text there, and every line of the text is
+//!   trimmed.
 //!
 //! ## Implicit weeks and days
 //!
@@ -77,9 +75,12 @@
 //!
 //! ## Reparsed text termination
 //!
-//! Reparsed fragments are always terminated with `\r\n`, preventing subsequent
-//! lines from merging with them and ensuring any trailing `\r` remains literal
-//! text (just as at EOF).
+//! Reparsed fragments are terminated with `\r\n`, preventing subsequent lines
+//! from merging with them and ensuring any trailing `\r` remains literal text
+//! (just as at EOF). An entry that doesn't match when terminated that way is
+//! reparsed once more with no terminator, because a `\` that ends the text is
+//! an error only there, and the JSON doesn't record which of the two the
+//! entry was.
 
 use std::fmt;
 
@@ -147,22 +148,22 @@ impl Program {
     }
 }
 
-enum Path<'a> {
+pub(crate) enum Path<'a> {
     Root,
     Key(&'a Path<'a>, &'a str),
     Index(&'a Path<'a>, usize),
 }
 
 impl<'a> Path<'a> {
-    fn key(&'a self, key: &'a str) -> Self {
+    pub(crate) fn key(&'a self, key: &'a str) -> Self {
         Self::Key(self, key)
     }
 
-    fn index(&'a self, index: usize) -> Self {
+    pub(crate) fn index(&'a self, index: usize) -> Self {
         Self::Index(self, index)
     }
 
-    fn error(&self, message: impl Into<String>) -> JsonError {
+    pub(crate) fn error(&self, message: impl Into<String>) -> JsonError {
         JsonError {
             path: self.to_string(),
             message: message.into(),
@@ -349,28 +350,34 @@ fn entry(value: &Value, path: &Path<'_>) -> Result<Entry, JsonError> {
         string(field(section, path, "text")?, &path.key("text"))
     })?;
     let text = entry_text(header_text, section_texts);
-    let written = written_entry(&text).map_err(|message| path.error(message))?;
-    let moved = moved(written, start).ok_or_else(|| {
-        let start_path = path.key("span");
-        let start_path = start_path.key("start");
-        start_path.error(format!(
-            "puts a line or column of the entry past {}",
-            u32::MAX
-        ))
-    })?;
-    let entry = Entry {
-        descriptions: items(descriptions, &path.key("descriptions"), |value, path| {
-            description(value, path, Gap::SeparatesDescriptions)
-        })?,
-        notes: items(notes, &path.key("notes"), note)?,
-        ..moved
+    let read = |ending: &str| {
+        let written = written_entry(&text, ending).map_err(|message| path.error(message))?;
+        let moved = moved(written, start).ok_or_else(|| {
+            let start_path = path.key("span");
+            let start_path = start_path.key("start");
+            start_path.error(format!(
+                "puts a line or column of the entry past {}",
+                u32::MAX
+            ))
+        })?;
+        let entry = Entry {
+            descriptions: items(descriptions, &path.key("descriptions"), |value, path| {
+                description(value, path, Gap::SeparatesDescriptions)
+            })?,
+            notes: items(notes, &path.key("notes"), note)?,
+            ..moved
+        };
+        same(&encode_entry(&entry), value, path)?;
+        Ok(entry)
     };
-    same(&encode_entry(&entry), value, path)?;
-    Ok(entry)
+    // A line that ends the text parses differently from one ended by a line
+    // break: a `\` at its end is an error. The JSON doesn't record which the
+    // entry was, so it may be either.
+    read("\r\n").or_else(|with_break| read("").map_err(|_| with_break))
 }
 
-fn written_entry(text: &str) -> Result<Entry, String> {
-    let tree = reparse(text);
+fn written_entry(text: &str, ending: &str) -> Result<Entry, String> {
+    let tree = parse(&format!("{text}{ending}")).tree;
     let weeks = Program::from_tree(&tree).weeks.into_iter();
     let mut entries = weeks.flat_map(|week| week.days).flat_map(|day| day.entries);
     let joined = "its `headerText` and section texts, joined with `/`,";
@@ -463,13 +470,23 @@ fn content(value: &Value, path: &Path<'_>) -> Result<DescriptionContent, JsonErr
             Ok(DescriptionContent::Text(text.to_owned()))
         }
         "reuse" => {
-            let keys = ["kind", "column", "text", "label", "name", "week", "day"];
-            let [_, column, text, label, name, week, day] = object(value, path, keys)?;
+            let keys = [
+                "kind",
+                "column",
+                "text",
+                "label",
+                "name",
+                "equipment",
+                "week",
+                "day",
+            ];
+            let [_, column, text, label, name, equipment, week, day] = object(value, path, keys)?;
             let column = whole(column, &path.key("column"))?;
             let text = string(text, &path.key("text"))?.to_owned();
             let target = Reuse::new(
                 optional(label, &path.key("label"), string)?.map(str::to_owned),
                 string(name, &path.key("name"))?.to_owned(),
+                optional(equipment, &path.key("equipment"), string)?.map(str::to_owned),
                 optional(week, &path.key("week"), whole)?,
                 optional(day, &path.key("day"), whole)?,
             );
@@ -478,9 +495,8 @@ fn content(value: &Value, path: &Path<'_>) -> Result<DescriptionContent, JsonErr
             )))
         }
         "empty" => object(value, path, ["kind"]).map(|_| DescriptionContent::Empty),
-        "invalid" => object(value, path, ["kind"]).map(|_| DescriptionContent::Invalid),
         kind => {
-            let expected = r#""text", "reuse", "empty" or "invalid""#;
+            let expected = r#""text", "reuse" or "empty""#;
             Err(kind_path.error(format!("unknown kind {kind:?}; expected {expected}")))
         }
     }
@@ -496,20 +512,13 @@ fn check_written_back(
         DescriptionContent::Text(text) => text.clone(),
         DescriptionContent::Reuse(reuse) => reuse.text().to_owned(),
         DescriptionContent::Empty => String::new(),
-        DescriptionContent::Invalid => return Ok(()),
     };
     let mark = if current { "!" } else { "" };
     let text = text.replace('\n', "\r\n// ");
-    let after_indent = text.trim_start();
-    let indent = &text[..text.len() - after_indent.len()];
-    let reads_as_mark_or_reuse = after_indent.starts_with('!') || after_indent.starts_with("...");
-    let (lines, below) = match (gap, indent.split_once(' ')) {
-        (Gap::JoinsDescriptions, Some((before, after))) if reads_as_mark_or_reuse => {
-            let lines = format!("//{mark} {before}\r\n\r\n// {after}{after_indent}");
-            (lines, "#")
-        }
-        (Gap::JoinsDescriptions, _) => (format!("//{mark} {text}"), "#"),
-        (Gap::SeparatesDescriptions, _) => (format!("//{mark} {text}"), "R"),
+    let lines = format!("//{mark} {text}");
+    let below = match gap {
+        Gap::JoinsDescriptions => "#",
+        Gap::SeparatesDescriptions => "R",
     };
     let tree = reparse(&format!("{lines}\r\n{below}"));
     let annotations = tree.lines().iter().filter_map(Line::annotations);
@@ -571,7 +580,7 @@ fn location(value: &Value, path: &Path<'_>) -> Result<Location, JsonError> {
     Ok(Location::new(line, whole(column, &path.key("column"))?))
 }
 
-fn object<'v, const N: usize>(
+pub(crate) fn object<'v, const N: usize>(
     value: &'v Value,
     path: &Path<'_>,
     keys: [&str; N],
@@ -610,7 +619,7 @@ fn field<'v>(value: &'v Value, path: &Path<'_>, key: &str) -> Result<&'v Value, 
     }
 }
 
-fn items<'v, T>(
+pub(crate) fn items<'v, T>(
     value: &'v Value,
     path: &Path<'_>,
     read: impl Fn(&'v Value, &Path<'_>) -> Result<T, JsonError>,
@@ -624,7 +633,7 @@ fn items<'v, T>(
         .collect()
 }
 
-fn optional<'v, T>(
+pub(crate) fn optional<'v, T>(
     value: &'v Value,
     path: &Path<'_>,
     read: impl FnOnce(&'v Value, &Path<'_>) -> Result<T, JsonError>,
@@ -635,7 +644,7 @@ fn optional<'v, T>(
     }
 }
 
-fn string<'v>(value: &'v Value, path: &Path<'_>) -> Result<&'v str, JsonError> {
+pub(crate) fn string<'v>(value: &'v Value, path: &Path<'_>) -> Result<&'v str, JsonError> {
     match value {
         Value::String(text) => Ok(text),
         _ => Err(expected(path, "a string", value)),
@@ -649,7 +658,7 @@ fn boolean(value: &Value, path: &Path<'_>) -> Result<bool, JsonError> {
     }
 }
 
-fn whole(value: &Value, path: &Path<'_>) -> Result<u32, JsonError> {
+pub(crate) fn whole(value: &Value, path: &Path<'_>) -> Result<u32, JsonError> {
     let Value::Number(number) = value else {
         return Err(expected(path, "a whole number", value));
     };
@@ -685,11 +694,11 @@ mod tests {
     use crate::json::{self, Number};
 
     const EMPTY: &str = "";
-    const HEADINGS_NOTES_AND_DESCRIPTIONS: &str = "/// Plan B.\n// Strength block.\n\n// Week one.\n# Block 1\n//! ...pull: Row[1:3]\n## Pull day\n/// Swap if sore.\n// Brace hard.\n\n//! Then drive.\n//   Through the floor.\n\n//\n\n// ...Rack Pull [x]\n\n// ...Rack Pull[2]\npull: !Pendlay Row | Seal Row, barbell [2, 1-4] / 4x6 80kg\n";
+    const HEADINGS_NOTES_AND_DESCRIPTIONS: &str = "/// Plan B.\n// Strength block.\n\n// Week one.\n# Block 1\n//! ...pull: Row[1:3]\n## Pull day\n/// Swap if sore.\n// Brace hard.\n\n//! Then drive.\n//   Through the floor.\n\n//\n\n// ...Rack Pull [x]\n\n// ...Rack Pull[2]\n!pull: Pendlay Row | Seal Row, barbell [2, 1-4] / 4x6 80kg\n";
     const UNWRITTEN_AND_EMPTY_WEEKS_AND_DAYS: &str =
         "Plank\n## Core\nDead Bug\n# Deload\n# \n##  #Rest \n####Mobility\n#";
-    const EVERY_SECTION_AND_MODIFIER: &str = "Step-up / 3x8-10+ 22.50kg+ ?+ @8.5+ 90s 30s+|? auto (slow) / !1x5, 2x4 3x2 / 20s|40s 70% / ...legs: Box Squat[1:2] / superset: legs / warmup: none / warmup: 1x8 50%, 1x3 75% / used: none / id: tags(3, 12) / cue: knees out";
-    const EVERY_PROGRESSION: &str = "Row / progress: lp(5lb, 2, 1, 10%, 3, 0) / progress: lp(2.5kg) / progress: dp(2.5kg, 8, 12) / progress: sum(30, 5lb) / progress: none / progress: custom(step: 5lb, fails+: 1, top: 90%) {~ state.fails += 1 ~} / update: custom() {...pull: Seal Row[2]} / progress: custom(goal: 20)";
+    const EVERY_SECTION_AND_MODIFIER: &str = "Step-up / 3x8-10+ 22.50kg+ ?+ @8.5+ 90s 30s+|? auto (slow) / !1x5, 2x4 3x2 / 20s|40s 70% / ...legs: Box Squat[1:2] / superset: legs / warmup: none / warmup: 1x8 50%, 1x3 75% / used: none / id: tags(3, 12)";
+    const EVERY_PROGRESSION: &str = "Row / progress: lp(5lb, 2, 1, 10%, 3, 0) / progress: lp(2.5kg) / progress: dp(2.5kg, 8, 12) / progress: sum(30, 5lb) / progress: none / progress: custom(step: 5lb, fails+: 1, top: 90%) {~ state.fails += 1 ~} / update: custom() {...pull: Seal Row}";
     const INVALID_HEADER_AND_SECTIONS: &str = "Curl | / 3X8 / / 2x9 \\ more";
     const CONTINUATIONS_AND_SCRIPT_BLOCKS: &str = "# Block 2\r\n   Sled Drag / 3x20 \\\r\n   / 60s\r\nYoke Walk / update: custom() {~\r\n  trips += 1\r\n~} / 4x1\r\nCarry / 2x9 \\\n\n## Day\n";
     const UNCLOSED_SCRIPT_BLOCK: &str = "Bike / 1x1 / pace: {~ steady\nkeep going\n\n";
@@ -817,10 +826,14 @@ mod tests {
                 edits.push((object_of(backwards), Edit::Reorders));
             }
             Value::Number(number) => {
-                let number = number.as_u64().expect("the model holds whole numbers");
-                edits.push(((number + 1).into(), Edit::Changes));
-                let less = number.checked_sub(1);
-                edits.extend(less.map(|less| (less.into(), Edit::Changes)));
+                let number: i64 = (number.as_str().parse()).expect("the model holds whole numbers");
+                for other in [number + 1, number - 1] {
+                    let other = match i32::try_from(other) {
+                        Ok(other) if other < 0 => Value::from(other),
+                        _ => Value::from(other.unsigned_abs()),
+                    };
+                    edits.push((other, Edit::Changes));
+                }
             }
             Value::String(text) => {
                 edits.push((format!("{text}x").into(), Edit::Changes));
@@ -1152,6 +1165,12 @@ mod tests {
             ),
             (
                 "weeks.0.days.0.heading.name",
+                "Push ",
+                "weeks[0].days[0].heading.name",
+                r###"is not a name a heading can have: "## Push " is named "Push""###,
+            ),
+            (
+                "weeks.0.days.0.heading.name",
                 "Push\n## Pull",
                 "weeks[0].days[0].heading.name",
                 "holds a line break, but a heading is one line",
@@ -1161,7 +1180,7 @@ mod tests {
             let value = edited(source, path, name.into());
             assert_eq!(error(&value), rejected(at, message), "{name:?}");
         }
-        for name in ["#Pull ", "", "Push\r"] {
+        for name in ["#Pull", "", "Push #"] {
             let value = edited(source, "weeks.0.days.0.heading.name", name.into());
             let program = Program::from_json(&value).expect(name);
             let day = program.weeks()[0].days()[0].heading();
@@ -1195,7 +1214,7 @@ mod tests {
         let source = "// Brace.\nPlank";
         let path = "weeks.0.days.0.entries.0.descriptions.0.content";
         let content_at = "weeks[0].days[0].entries[0].descriptions[0].content";
-        let reuse = r#"{"kind":"reuse","column":3,"text":"...Row","label":null,"name":"Row","week":null,"day":null}"#;
+        let reuse = r#"{"kind":"reuse","column":3,"text":"...Row","label":null,"name":"Row","equipment":null,"week":null,"day":null}"#;
         let cases = [
             (
                 r#"{"kind": "text", "text": "...Row"}"#,
@@ -1213,30 +1232,39 @@ mod tests {
                 r#"is not what a description can hold: "// !Brace." holds {"kind":"text","text":"Brace."}"#.to_owned(),
             ),
             (
-                r#"{"kind": "reuse", "column": 3, "text": "...Row", "label": null, "name": "Row", "week": 2, "day": null}"#,
+                r#"{"kind": "reuse", "column": 3, "text": "...Row", "label": null, "name": "Row", "equipment": null, "week": 2, "day": null}"#,
                 content_at.to_owned(),
                 format!(r#"is not what a description can hold: "// ...Row" holds {reuse}"#),
             ),
             (
-                r#"{"kind": "reuse", "column": 3, "text": "...Row", "label": null, "name": " Row", "week": null, "day": null}"#,
+                r#"{"kind": "reuse", "column": 3, "text": "...Row", "label": null, "name": " Row", "equipment": null, "week": null, "day": null}"#,
                 content_at.to_owned(),
                 format!(r#"is not what a description can hold: "// ...Row" holds {reuse}"#),
             ),
             (
-                r#"{"kind": "reuse", "column": 3, "text": "...Row ", "label": null, "name": "Row", "week": null, "day": null}"#,
+                r#"{"kind": "reuse", "column": 3, "text": "...Row ", "label": null, "name": "Row", "equipment": null, "week": null, "day": null}"#,
                 content_at.to_owned(),
                 format!(r#"is not what a description can hold: "// ...Row " holds {reuse}"#),
             ),
             (
-                r#"{"kind": "reuse", "column": 1, "text": "...Row", "label": null, "name": "Row", "week": null, "day": null}"#,
+                r#"{"kind": "reuse", "column": 1, "text": "...Row", "label": null, "name": "Row", "equipment": null, "week": null, "day": null}"#,
                 format!("{content_at}.column"),
                 "is 1, but is at least 2 here".to_owned(),
             ),
             (
+                r#"{"kind": "reuse", "column": 3, "text": "...Row", "label": 5, "name": "Row", "equipment": null, "week": null, "day": null}"#,
+                format!("{content_at}.label"),
+                "expected a string, found a number".to_owned(),
+            ),
+            (
+                r#"{"kind": "reuse", "column": 3, "text": "...Row", "label": null, "name": "Row", "equipment": 5, "week": null, "day": null}"#,
+                format!("{content_at}.equipment"),
+                "expected a string, found a number".to_owned(),
+            ),
+            (
                 r#"{"kind": "note"}"#,
                 format!("{content_at}.kind"),
-                r#"unknown kind "note"; expected "text", "reuse", "empty" or "invalid""#
-                    .to_owned(),
+                r#"unknown kind "note"; expected "text", "reuse" or "empty""#.to_owned(),
             ),
             (
                 r#"{"kind": "empty", "text": ""}"#,
@@ -1254,9 +1282,8 @@ mod tests {
             assert_eq!(error(&value), rejected(&place, &message), "{content}");
         }
         let accepted = [
-            r#"{"kind": "text", "text": "Brace.\r\n  Breathe."}"#,
-            r#"{"kind": "reuse", "column": 9, "text": "...a, b : Row[ 1:2 ]", "label": "a, b", "name": "Row", "week": 1, "day": 2}"#,
-            r#"{"kind": "invalid"}"#,
+            r#"{"kind": "text", "text": "Brace.\n  Breathe."}"#,
+            r#"{"kind": "reuse", "column": 9, "text": "...a, b : Row[ 1:2 ]", "label": "a, b", "name": "Row", "equipment": null, "week": 1, "day": 2}"#,
         ];
         for content in accepted {
             for current in [false, true] {
@@ -1270,7 +1297,7 @@ mod tests {
     }
 
     #[test]
-    fn a_heading_description_joined_across_a_gap_reads_back() {
+    fn a_heading_description_reads_back() {
         let sources = [
             "//\n\n// !Brace\n# Base",
             "//\n\n// ...Row\n# Base\n## Pull",
@@ -1289,7 +1316,7 @@ mod tests {
         }
         let joined = model(sources[0]).to_json().to_string();
         assert!(
-            joined.contains(r#""current":false,"content":{"kind":"text","text":" !Brace"}"#),
+            joined.contains(r#""current":false,"content":{"kind":"text","text":"!Brace"}"#),
             "{joined}"
         );
     }
@@ -1297,35 +1324,36 @@ mod tests {
     #[test]
     fn a_heading_description_holds_only_what_its_lines_can_hold() {
         let source = "// Brace.\n# Base";
-        let path = "weeks.0.heading.descriptions.0.content";
+        let path = "weeks.0.heading.descriptions.0";
         let cases = [
             (
-                "!Brace",
-                r#"is not what a description can hold: "// !Brace" holds {"kind":"text","text":"Brace"}"#,
+                r#"{"kind": "text", "text": " Brace"}"#,
+                false,
+                r#"is not what a description can hold: "//  Brace" holds {"kind":"text","text":"Brace"}"#,
             ),
             (
-                "\t!Brace",
-                r#"is not what a description can hold: "// \t!Brace" holds {"kind":"text","text":"Brace"}"#,
+                r#"{"kind": "text", "text": "Brace"}"#,
+                true,
+                r#"is not what a description can hold: "//! Brace" holds {"kind":"text","text":"! Brace"}"#,
+            ),
+            (
+                r#"{"kind": "reuse", "column": 3, "text": "...Row", "label": null, "name": "Row", "equipment": null, "week": null, "day": null}"#,
+                false,
+                r#"is not what a description can hold: "// ...Row" holds {"kind":"text","text":"...Row"}"#,
             ),
         ];
-        for (text, message) in cases {
-            let content = json(&format!(r#"{{"kind": "text", "text": {:?}}}"#, text));
-            let value = edited(source, path, content);
+        for (content, current, message) in cases {
+            let mut value = edited(source, &format!("{path}.content"), json(content));
+            *at(&mut value, &keys(&format!("{path}.current"))) = current.into();
             let content_at = "weeks[0].heading.descriptions[0].content";
-            assert_eq!(error(&value), rejected(content_at, message), "{text:?}");
+            assert_eq!(error(&value), rejected(content_at, message), "{content}");
         }
-        let above_an_entry = edited(
-            "// Brace.\nPlank",
-            "weeks.0.days.0.entries.0.descriptions.0.content",
-            json(r#"{"kind": "text", "text": " !Brace"}"#),
-        );
-        assert_eq!(
-            error(&above_an_entry),
-            rejected(
-                "weeks[0].days[0].entries[0].descriptions[0].content",
-                r#"is not what a description can hold: "//  !Brace" holds {"kind":"text","text":"Brace"}"#
-            )
-        );
+        for text in ["!Brace", "...Row", "One\nTwo"] {
+            let content = json(&format!(r#"{{"kind": "text", "text": {text:?}}}"#));
+            let value = edited(source, &format!("{path}.content"), content);
+            let program = Program::from_json(&value).expect(text);
+            assert_eq!(program.to_json(), value, "{text}");
+        }
     }
 
     #[test]
@@ -1385,8 +1413,8 @@ mod tests {
             (
                 r#""equipment":"barbell""#,
                 r#""equipment":"barbell","grip":"wide""#,
-                "header.grip",
-                "unknown key; expected only `label`, `variants`, `equipment`, `order`, `weeks`",
+                "header.variants[0].grip",
+                "unknown key; expected only `name`, `equipment`, `current`",
             ),
             (
                 r#""current":false,"#,

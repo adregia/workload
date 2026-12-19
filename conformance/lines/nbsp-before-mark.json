@@ -1,0 +1,4 @@
+{
+  "rules": ["lines.names-trimmed"],
+  "diagnostics": [{ "line": 3, "column": 1, "expected": "header.name-text" }]
+}

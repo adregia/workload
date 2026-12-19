@@ -4,830 +4,1437 @@
 //! # Rules
 //!
 //! - **(doc)** Each exercise shares a single progression across the program.
-//!   The first `progress:` value other than `none` for an exercise (ordered by
-//!   week, day, and position within the day) defines its progression and
-//!   applies to every instance of that exercise, including earlier ones. Both
-//!   an instance's own `progress:` and one copied via set reuse count. (Our
-//!   own choice for the order.)
+//!   **(observed)** The first written `progress:` value other than `none` for
+//!   an exercise (ordered by week, day, and position within the day) defines
+//!   its progression and applies to every instance of that exercise, including
+//!   earlier ones. A line's `progress:` is its last `progress:` section.
+//! - **(observed)** A copy repeated into a week before its own line's week
+//!   is excluded from that rule: it doesn't count as the first to write a
+//!   progression, and it never conflicts. It takes the exercise's progression
+//!   only when its own line has a `progress:` section or copies a progression
+//!   through a set reuse, and none otherwise. When its line writes a different
+//!   progression from the exercise's first, the copy still takes the first,
+//!   and the line conflicts in its own week like any other.
 //! - **(doc)** A subsequent `progress:` for the same exercise that differs
 //!   from the first is reported as an error, and the first progression is
 //!   retained. Two progressions match when they contain identical values,
-//!   regardless of whitespace. The diagnostic points to the `progress:`
-//!   section (or to the `...` of the reuse that copied it), quoting that
-//!   section's first line as written, and names the first week in which the
-//!   conflict occurs (reported once per line). (Our own choice for where and
-//!   how often.)
-//!   **(pending)** Where upstream reports conflicting progressions for one
-//!   exercise.
+//!   regardless of whitespace, so `custom` calls with different scripts or
+//!   script reuses differ. **(observed)** The diagnostic points to the start
+//!   of the later line's first `progress:` section, quoting that section's
+//!   first line as written. It names the first week in which the conflict
+//!   occurs and is reported once per line. (Our own choice for how often.)
 //! - **(doc)** `progress: none` disables progression for that instance and for
-//!   repeated copies of its line in other weeks. It never produces an error.
-//!   (Our own choice for the copies.)
-//!   **(pending)** Whether upstream disables progression for more than that
-//!   line.
-//! - An `update:` script belongs only to its own instance (or to an instance
-//!   that copies it via set reuse); it doesn't propagate to other instances of
-//!   the exercise. (Our own choice.)
-//!   **(pending)** Whether upstream propagates an update script across the
-//!   program like a progression.
+//!   repeated copies of its line in other weeks. **(observed)** It never
+//!   produces an error, and the exercise's other lines keep the progression.
+//! - **(doc)** Set reuse copies the target's progression. **(observed)** That
+//!   only matters for an exercise that writes no progression of its own
+//!   anywhere in the program: a written one always wins over a copied one, and
+//!   a copied one never conflicts with it. For such an exercise, the first
+//!   instance (in the order above) whose line has no `progress:` section and
+//!   whose set reuse resolved supplies the whole exercise with the progression
+//!   that the target's exercise writes. A target instance with
+//!   `progress: none` supplies nothing, and after it (in the order above) no
+//!   later instance of the reusing exercise copies a progression either. An
+//!   instance before it still does. A reusing line with its own sets copies
+//!   in the same way. A target that is a copy repeated into a week before its
+//!   own line's week, on a line with no `progress:`, supplies nothing and
+//!   blocks nothing.
+//! - **(observed)** A copied progression can't be one whose script is reused
+//!   from another exercise. That's an error at the reusing line's first
+//!   reuse, or at the first character of that line when the target's instance
+//!   belongs to a template exercise. The one exception: when the target is a
+//!   template and the script comes from a template that writes it as a block,
+//!   the progression is copied with that script. An `update:` script is the
+//!   same.
+//! - **(observed)** When the target's exercise has only a copied progression
+//!   itself, that's an error at the reusing line's first reuse, reported once
+//!   per line, and nothing is copied.
+//! - **(observed)** An `update:` script belongs to its exercise in the same
+//!   way: the first written one applies to every instance, a different later
+//!   one is an error at the start of its section, and an exercise that writes
+//!   none takes the one of the first set reuse target whose exercise writes
+//!   one. A line's `update:` is its last `update:` section.
 //! - **(doc)** A script written as `{ ...Name }` reuses the script of the
-//!   named line and merges its state variables. Lookup follows the same rules
-//!   as set reuse and always runs relative to the line where the script is
-//!   written: a line that copies a progression or update receives the already
-//!   resolved script and performs no lookup of its own. (Our own choice.)
-//!   **(pending)** How upstream looks up a reused script.
-//! - For a progression, the target name is resolved once in the first week
-//!   where its line is placed. A copied progression that matches the copied
-//!   line's exercise progression inherits that progression (script included)
-//!   across any number of copies; exercises that copy progressions from one
-//!   another all share the script resolved by one of their lines. Because the
-//!   script comes from the target exercise's progression, matching that same
-//!   exercise across multiple days isn't an error, whereas matching distinct
-//!   exercises across days (such as one line with variants and one without)
-//!   is. (Our own choice.)
-//! - For an update, the target name is resolved in the week of each instance
-//!   of the line; the script is taken from the target instance's update, and
-//!   matching targets on multiple days is an error. (Our own choice.)
-//! - Failing to find a target line is an error unless an unplaced line has
-//!   that name. Matching a line whose progression or update isn't a `custom`
-//!   call with its own `{~`…`~}` script block is also an error. Resolution
-//!   follows only one level, so reusing a script that itself reuses another is
-//!   an error. The diagnostic points to the `...` inside the braces (quoting
-//!   the text from `...` to `}` with trailing whitespace trimmed) and names
-//!   the first week in which resolution fails, reported once per written
-//!   section. The call is then kept as written. (Our own choice.)
-//! - The merged call preserves the target call's state variables in order,
-//!   replacing each one (both value and prompt) with the first variable of the
-//!   same name from the referencing line. Any remaining variables from the
-//!   referencing line whose names don't appear in the target follow in order.
-//!   Variable names are matched exactly, and the merged call uses the target's
-//!   script block. (Our own choice.)
-//!   **(pending)** The variable order and case sensitivity upstream uses when
-//!   merging.
+//!   named exercise. **(observed)** The reuse names an exercise (by label,
+//!   name, and equipment, like line identity) and not a line, so the exercise
+//!   is found in any week, before or after. The script comes from the
+//!   progression (or, for `update:`, the update script) that the named
+//!   exercise writes.
+//! - **(observed)** It's an error when no line in the program is that
+//!   exercise, when the exercise writes no progression (or update script),
+//!   when that isn't a `custom` call, and when that call reuses a script
+//!   itself. A call that reuses the script of a template exercise, on a line
+//!   with no set reuse, is the one exception to the last: a reuse of it takes
+//!   the template's script. **(pending)** Whether a reuse through two or
+//!   more templates in a row is always an error, and which of an exercise's
+//!   lines decides the exception (open questions 89 and 90). Each error is
+//!   reported on the line of the first instance that takes the exercise's
+//!   progression (so not one with `progress: none`, and not a copy repeated
+//!   into an earlier week from a line without one): at that line's first
+//!   `progress:` or `update:` section, or at its first character when it has
+//!   none. When that line is an earlier-week copy that writes a different
+//!   call, the error is at the section that writes the failing call. (Our
+//!   own choice: upstream stops at the conflict between the two.) The call
+//!   is then kept as written. A missing exercise isn't reported when an
+//!   unplaced line has that name. (Our own choice for the unplaced line.)
+//!   **(pending)** Whether a copy repeated into an earlier week takes an
+//!   `update:` script that another line writes (open question 88). Until
+//!   then, it's treated like a progression.
+//! - **(observed)** The resolved call contains the state variables of the
+//!   reusing line only, with the script block of the named exercise. The named
+//!   exercise's own state variables aren't added. **(pending)** What a reused
+//!   script sees when it runs and the reusing line doesn't declare one of its
+//!   state variables.
+//! - **(observed)** When a call names a state variable twice, the last value is
+//!   used, in the position of the first.
 
 use std::borrow::Cow;
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
-use std::ptr;
 
 use super::properties::{Properties, Written};
-use super::repeats::Grid;
+use super::repeats::{Grid, Instance};
 use super::reuse::{Lookup, Reused, Targets, reuses};
-use super::{ResolveExpected, error_at, first_line, section_error};
+use super::{ResolveExpected, line_error, section_error};
 use crate::diagnostic::Diagnostic;
-use crate::model::Section;
-use crate::scan::{is_whitespace_or_continuation, utf16_len};
-use crate::{CustomCall, CustomScript, Progress, Reuse};
+use crate::scan::Trimmed;
+use crate::{CustomCall, CustomScript, Progress, Reuse, StateVariable};
 
 pub(super) fn progressions<'p>(
     grid: &Grid<'p>,
     targets: &Targets<'_>,
-    written: &[Properties<'p>],
+    lines: &[Properties<'p>],
+    reused: &[Reused],
     errors: &mut Vec<Diagnostic>,
 ) -> Vec<Option<Cow<'p, Progress>>> {
-    let mut firsts: Vec<Written<'p, &'p Progress>> = Vec::new();
-    let mut by_identity = HashMap::new();
-    let mut value_ids = ValueIds::new(grid.lines.len());
-    let mut reported = vec![false; grid.lines.len()];
-    for (index, instance) in grid.instances.iter().enumerate() {
-        let Some(progress) = written[index].progress else {
-            continue;
+    let kind = Kind {
+        of_line: |line_index: usize| lines[line_index].progress,
+        is_none: |progress: &&Progress| **progress == Progress::None,
+        script: |progress: &&Progress| match progress {
+            Progress::Custom(call) => script_of(grid, targets, call),
+            _ => ScriptOf::None,
+        },
+        conflict: ResolveExpected::OneProgressionPerExercise,
+        chain: Some(ResolveExpected::TargetWithOwnProgression),
+    };
+    let shared = Shared::new(grid, reused, &kind, errors);
+    let resolved = shared.resolved(grid, &kind, errors, |progress, written, reuses_sets| {
+        let Progress::Custom(call) = progress else {
+            return Lookup::Found(Cow::Borrowed(progress));
         };
-        if *progress.value == Progress::None {
-            continue;
-        }
-        let identity = grid.lines[instance.line_index].identity;
-        match by_identity.entry(identity) {
-            Entry::Vacant(vacant) => {
-                vacant.insert(firsts.len());
-                firsts.push(progress);
-            }
-            Entry::Occupied(first) => {
-                let first = firsts[*first.get()];
-                if value_ids.of(&first) == value_ids.of(&progress) || reported[instance.line_index]
-                {
-                    continue;
-                }
-                reported[instance.line_index] = true;
-                let at = match reuses(grid.lines[instance.line_index].entry).next() {
-                    Some((reuse, _)) if progress.line_index != instance.line_index => reuse,
-                    _ => progress.section,
-                };
-                let expected = ResolveExpected::OneProgressionPerExercise;
-                errors.push(section_error(at, expected, Some(instance.week_index)));
-            }
-        }
-    }
-    let mut first_instances = vec![0; grid.lines.len()];
-    for (index, instance) in grid.instances.iter().enumerate().rev() {
-        first_instances[instance.line_index] = index;
-    }
-    let ids: Vec<_> = firsts.iter().map(|first| value_ids.of(first)).collect();
-    let origins = origins(firsts.len(), |at| {
-        let next = by_identity[&grid.lines[firsts[at].line_index].identity];
-        (ids[next] == ids[at]).then_some(next)
-    });
-    let mut reported = vec![false; grid.lines.len()];
-    let mut resolved = Vec::with_capacity(firsts.len());
-    for (at, progress) in firsts.iter().enumerate() {
-        if origins[at] != at {
-            resolved.push(None);
-            continue;
-        }
-        let call = match progress.value {
-            Progress::Custom(call) => script_reuse(call),
+        let custom = |identity: usize| match written(identity) {
+            Some(Progress::Custom(call)) => Some(call),
             _ => None,
         };
-        let Some((call, reuse)) = call else {
-            resolved.push(Some(Cow::Borrowed(progress.value)));
-            continue;
-        };
-        let from_index = first_instances[progress.line_index];
-        let found = targets.one_exercise(grid, from_index, reuse);
-        let found = found_block(found, |instance_index| {
-            let progress = by_identity
-                .get(&grid.identity(instance_index))
-                .map(|&at| firsts[at].value);
-            progress.and_then(|progress| match progress {
-                Progress::Custom(call) => Some(call),
-                _ => None,
+        let script = with_script(call, |reuse| {
+            let found = targets.exercise(grid, reuse);
+            found.and_then(|identity| {
+                let found = custom(identity);
+                let through = |call| match reuses_sets(identity) {
+                    true => call,
+                    false => through_template(grid, targets, call, &custom),
+                };
+                Lookup::Found(found.map(through))
             })
         });
-        let week_index = grid.instances[from_index].week_index;
-        let merged = found.and_then(|found| Lookup::Found(merge(call, found)));
-        let merged = with_script(call, progress, merged, week_index, &mut reported, errors);
-        resolved.push(Some(match merged {
-            Cow::Owned(call) => Cow::Owned(Progress::Custom(call)),
-            Cow::Borrowed(_) => Cow::Borrowed(progress.value),
-        }));
-    }
-    let instances = grid.instances.iter().zip(written);
-    instances
-        .map(|(instance, written)| {
-            if written.progress.is_some_and(|p| *p.value == Progress::None) {
-                return None;
-            }
-            let identity = grid.lines[instance.line_index].identity;
-            let &at = by_identity.get(&identity)?;
-            resolved[origins[at]].clone()
+        script.and_then(|call| {
+            Lookup::Found(match call {
+                Cow::Borrowed(_) => Cow::Borrowed(progress),
+                Cow::Owned(call) => Cow::Owned(Progress::Custom(call)),
+            })
         })
-        .collect()
-}
-
-struct ValueIds<'p> {
-    by_value: HashMap<&'p Progress, usize>,
-    by_line: Vec<Option<usize>>,
-}
-
-impl<'p> ValueIds<'p> {
-    fn new(line_count: usize) -> Self {
-        Self {
-            by_value: HashMap::new(),
-            by_line: vec![None; line_count],
-        }
-    }
-
-    fn of(&mut self, progress: &Written<'p, &'p Progress>) -> usize {
-        *self.by_line[progress.line_index].get_or_insert_with(|| {
-            let next = self.by_value.len();
-            *self.by_value.entry(progress.value).or_insert(next)
-        })
-    }
-}
-
-fn origins(count: usize, copied_from: impl Fn(usize) -> Option<usize>) -> Vec<usize> {
-    let mut origins: Vec<_> = (0..count).collect();
-    let mut seen = vec![false; count];
-    for start in 0..count {
-        let mut chain = Vec::new();
-        let mut at = start;
-        while !seen[at] {
-            seen[at] = true;
-            chain.push(at);
-            at = copied_from(at).unwrap_or(at);
-        }
-        let origin = origins[at];
-        for copy in chain {
-            origins[copy] = origin;
-        }
-    }
-    origins
+    });
+    shared.of_instances(grid, &kind, &resolved)
 }
 
 pub(super) fn updates<'p>(
     grid: &Grid<'p>,
     targets: &Targets<'_>,
+    lines: &[Properties<'p>],
     reused: &[Reused],
-    written: &[Properties<'p>],
     errors: &mut Vec<Diagnostic>,
 ) -> Vec<Option<Cow<'p, CustomCall>>> {
-    let mut merges = HashMap::new();
-    let mut reported = vec![false; grid.lines.len()];
-    let mut own = Vec::with_capacity(grid.instances.len());
-    for (index, instance) in grid.instances.iter().enumerate() {
-        let update = written[index].update;
-        let Some(update) = update.filter(|u| u.line_index == instance.line_index) else {
-            own.push(None);
-            continue;
-        };
-        let Some((call, reuse)) = script_reuse(update.value) else {
-            own.push(Some(Cow::Borrowed(update.value)));
-            continue;
-        };
-        let found = targets.on_one_day(grid, index, reuse);
-        let found = found_block(found, |instance_index| {
-            written[instance_index].update.map(|w| w.value)
-        });
-        let merged = found.and_then(|found| {
-            let merge_of = merges.entry((instance.line_index, ptr::from_ref(found)));
-            Lookup::Found(merge_of.or_insert_with(|| merge(call, found)).clone())
-        });
-        let week_index = instance.week_index;
-        let merged = with_script(call, &update, merged, week_index, &mut reported, errors);
-        own.push(Some(merged));
-    }
-    let copied = |reused: &Reused| reused.instance_index.and_then(|at| own[at].clone());
-    let instances = own.iter().zip(reused);
-    instances
-        .map(|(own, reused)| own.clone().or_else(|| copied(reused)))
-        .collect()
+    let kind = Kind {
+        of_line: |line_index: usize| lines[line_index].update,
+        is_none: |_: &&CustomCall| false,
+        script: |call: &&CustomCall| script_of(grid, targets, call),
+        conflict: ResolveExpected::OneUpdatePerExercise,
+        chain: None,
+    };
+    let shared = Shared::new(grid, reused, &kind, errors);
+    let resolved = shared.resolved(grid, &kind, errors, |call, written, reuses_sets| {
+        with_script(call, |reuse| {
+            let found = targets.exercise(grid, reuse);
+            found.and_then(|identity| {
+                let found = written(identity);
+                let through = |call| match reuses_sets(identity) {
+                    true => call,
+                    false => through_template(grid, targets, call, written),
+                };
+                Lookup::Found(found.map(through))
+            })
+        })
+    });
+    shared.of_instances(grid, &kind, &resolved)
 }
 
-fn script_reuse(call: &CustomCall) -> Option<(&CustomCall, &Reuse)> {
+struct Kind<L, N, S> {
+    of_line: L,
+    is_none: N,
+    script: S,
+    conflict: ResolveExpected,
+    chain: Option<ResolveExpected>,
+}
+
+/// Where the script of a progression or an update comes from.
+enum ScriptOf {
+    /// Its own `{~`…`~}` block.
+    Block,
+    /// Another exercise, which is `None` when the program doesn't have it.
+    Reused(Option<usize>),
+    /// It has no script.
+    None,
+}
+
+fn script_of(grid: &Grid<'_>, targets: &Targets<'_>, call: &CustomCall) -> ScriptOf {
     match call.script() {
-        Some(CustomScript::Reuse(reuse)) => Some((call, reuse)),
-        _ => None,
+        CustomScript::Block(_) => ScriptOf::Block,
+        CustomScript::Reuse(reuse) => ScriptOf::Reused(match targets.exercise(grid, reuse) {
+            Lookup::Found(identity) => Some(identity),
+            _ => None,
+        }),
     }
 }
 
-fn found_block<'a>(
-    found: Lookup<usize>,
-    call_of: impl FnOnce(usize) -> Option<&'a CustomCall>,
-) -> Lookup<&'a CustomCall> {
-    found.and_then(|instance_index| {
-        let has_block = |call: &&CustomCall| matches!(call.script(), Some(CustomScript::Block(_)));
-        let call = call_of(instance_index).filter(has_block);
-        call.map_or(
-            Lookup::Failed(ResolveExpected::TargetWithScript),
-            Lookup::Found,
-        )
+struct First<'p, T> {
+    written: Written<'p, T>,
+    week_index: usize,
+    /// Whether the line that writes it reuses the sets of another line.
+    reuses_sets: bool,
+}
+
+/// Whether an instance is repeated from a later week. Such an instance takes
+/// nothing that another line of its exercise writes.
+fn is_repeated_back(grid: &Grid<'_>, instance: &Instance) -> bool {
+    instance.week_index < grid.lines[instance.line_index].week_index
+}
+
+struct Shared<'p, T> {
+    written: HashMap<usize, First<'p, T>>,
+    copied_from: HashMap<usize, usize>,
+    /// The line of each exercise's first instance that takes what the
+    /// exercise writes.
+    first_lines: HashMap<usize, usize>,
+}
+
+impl<'p, T: Copy + PartialEq> Shared<'p, T> {
+    fn new<L, N, S>(
+        grid: &Grid<'p>,
+        reused: &[Reused],
+        kind: &Kind<L, N, S>,
+        errors: &mut Vec<Diagnostic>,
+    ) -> Self
+    where
+        L: Fn(usize) -> Option<Written<'p, T>>,
+        N: Fn(&T) -> bool,
+        S: Fn(&T) -> ScriptOf,
+    {
+        let mut written = HashMap::new();
+        let mut first_lines = HashMap::new();
+        let mut reported = vec![false; grid.lines.len()];
+        for (index, instance) in grid.instances.iter().enumerate() {
+            let own = (kind.of_line)(instance.line_index);
+            let is_none = own.is_some_and(|own| (kind.is_none)(&own.value));
+            let is_repeated_back = is_repeated_back(grid, instance);
+            if !is_none && (own.is_some() || !is_repeated_back) {
+                first_lines
+                    .entry(grid.identity(index))
+                    .or_insert(instance.line_index);
+            }
+            let Some(own) = own.filter(|_| !is_none && !is_repeated_back) else {
+                continue;
+            };
+            let week_index = instance.week_index;
+            match written.entry(grid.identity(index)) {
+                Entry::Vacant(vacant) => {
+                    let entry = grid.lines[instance.line_index].entry;
+                    vacant.insert(First {
+                        written: own,
+                        week_index,
+                        reuses_sets: reuses(entry).next().is_some(),
+                    });
+                }
+                Entry::Occupied(first) => {
+                    let differs = first.get().written.value != own.value;
+                    if differs && !reported[instance.line_index] {
+                        reported[instance.line_index] = true;
+                        errors.push(section_error(own.section, kind.conflict, Some(week_index)));
+                    }
+                }
+            }
+        }
+        let mut copies = Vec::new();
+        let mut gets_nothing = HashSet::new();
+        for (index, instance) in grid.instances.iter().enumerate() {
+            let identity = grid.identity(index);
+            let has_own = (kind.of_line)(instance.line_index).is_some();
+            let Some(target) = reused[index].instance_index else {
+                continue;
+            };
+            let target_line = (kind.of_line)(grid.instances[target].line_index);
+            let disabled = target_line.is_some_and(|own| (kind.is_none)(&own.value));
+            if has_own || written.contains_key(&identity) {
+                continue;
+            }
+            let nothing_there = target_line.is_none()
+                && written.contains_key(&grid.identity(target))
+                && is_repeated_back(grid, &grid.instances[target]);
+            if disabled {
+                gets_nothing.insert(identity);
+            } else if !nothing_there && !gets_nothing.contains(&identity) {
+                copies.push((index, identity, target));
+            }
+        }
+        let mut copied_from = HashMap::new();
+        for &(index, identity, target) in &copies {
+            let from = grid.identity(target);
+            let copied = written.get(&from).zip(match copied_from.entry(identity) {
+                Entry::Vacant(vacant) => Some(vacant),
+                Entry::Occupied(_) => None,
+            });
+            if let Some((first, vacant)) = copied {
+                vacant.insert(from);
+                let instance = &grid.instances[index];
+                let entry = grid.lines[instance.line_index].entry;
+                let target = &grid.instances[target];
+                let to_template = grid.lines[target.line_index].is_template_in(target.week_index);
+                let from_template = |owner: Option<usize>| {
+                    let own = owner.filter(|&owner| grid.has_template(owner));
+                    let own = own.and_then(|owner| written.get(&owner));
+                    own.is_some_and(|own| {
+                        matches!((kind.script)(&own.written.value), ScriptOf::Block)
+                    })
+                };
+                let expected = ResolveExpected::TargetWithOwnScript;
+                let week_index = Some(instance.week_index);
+                match (kind.script)(&first.written.value) {
+                    ScriptOf::Block | ScriptOf::None => {}
+                    ScriptOf::Reused(owner) if to_template && from_template(owner) => {}
+                    ScriptOf::Reused(_) if to_template => {
+                        let found = entry.header_text().between_spaces();
+                        errors.push(line_error(entry, found, expected, week_index));
+                    }
+                    ScriptOf::Reused(_) => {
+                        let (section, _) = reuses(entry).next().expect("the line reuses a line");
+                        errors.push(section_error(section, expected, week_index));
+                    }
+                }
+            }
+        }
+        let mut reported = vec![false; grid.lines.len()];
+        for (index, identity, target) in copies {
+            let instance = &grid.instances[index];
+            let target = grid.identity(target);
+            let chained = identity != target && copied_from.contains_key(&target);
+            if let Some(expected) = kind.chain.filter(|_| chained) {
+                if !reported[instance.line_index] {
+                    reported[instance.line_index] = true;
+                    let entry = grid.lines[instance.line_index].entry;
+                    let (section, _) = reuses(entry).next().expect("the line reuses a line");
+                    errors.push(section_error(section, expected, Some(instance.week_index)));
+                }
+            }
+        }
+        Self {
+            written,
+            copied_from,
+            first_lines,
+        }
+    }
+
+    fn resolved<L, N, S, R: ToOwned + ?Sized>(
+        &self,
+        grid: &Grid<'p>,
+        kind: &Kind<L, N, S>,
+        errors: &mut Vec<Diagnostic>,
+        resolve: impl Fn(T, &dyn Fn(usize) -> Option<T>, &dyn Fn(usize) -> bool) -> Lookup<Cow<'p, R>>,
+    ) -> HashMap<usize, Option<Cow<'p, R>>>
+    where
+        L: Fn(usize) -> Option<Written<'p, T>>,
+    {
+        let written =
+            |identity: usize| self.written.get(&identity).map(|first| first.written.value);
+        let reuses_sets = |identity: usize| {
+            self.written
+                .get(&identity)
+                .is_some_and(|first| first.reuses_sets)
+        };
+        let resolved = self.written.iter().map(|(&identity, first)| {
+            let resolved = match resolve(first.written.value, &written, &reuses_sets) {
+                Lookup::Found(resolved) => Some(resolved),
+                Lookup::Failed(expected) => {
+                    let week_index = Some(first.week_index);
+                    let line_index = self.first_lines[&identity];
+                    errors.push(match (kind.of_line)(line_index) {
+                        Some(own) if own.value == first.written.value => {
+                            section_error(own.section, expected, week_index)
+                        }
+                        // A copy repeated into an earlier week from a line
+                        // that writes another progression: the failing call
+                        // isn't on that line, so it's reported where it's
+                        // written.
+                        Some(_) => section_error(first.written.section, expected, week_index),
+                        None => {
+                            let entry = grid.lines[line_index].entry;
+                            let found = entry.header_text().between_spaces();
+                            line_error(entry, found, expected, week_index)
+                        }
+                    });
+                    None
+                }
+                Lookup::ExplainedByUnplacedLine => None,
+            };
+            (identity, resolved)
+        });
+        resolved.collect()
+    }
+
+    fn of_instances<L, N, S, R>(
+        &self,
+        grid: &Grid<'p>,
+        kind: &Kind<L, N, S>,
+        resolved: &HashMap<usize, Option<Cow<'p, R>>>,
+    ) -> Vec<Option<Cow<'p, R>>>
+    where
+        L: Fn(usize) -> Option<Written<'p, T>>,
+        N: Fn(&T) -> bool,
+        R: ToOwned + ?Sized + 'p,
+        T: AsWritten<'p, R>,
+    {
+        let instances = grid.instances.iter().enumerate();
+        instances
+            .map(|(index, instance)| {
+                let own = (kind.of_line)(instance.line_index);
+                if own.is_some_and(|own| (kind.is_none)(&own.value)) {
+                    return None;
+                }
+                let identity = grid.identity(index);
+                let from = self.copied_from.get(&identity).unwrap_or(&identity);
+                let first = self.written.get(from)?;
+                if *from == identity && own.is_none() && is_repeated_back(grid, instance) {
+                    return None;
+                }
+                let as_written = || Cow::Borrowed(first.written.value.unresolved());
+                Some(resolved[from].clone().unwrap_or_else(as_written))
+            })
+            .collect()
+    }
+}
+
+trait AsWritten<'p, R: ?Sized> {
+    fn unresolved(self) -> &'p R;
+}
+
+impl<'p, R> AsWritten<'p, R> for &'p R {
+    fn unresolved(self) -> &'p R {
+        self
+    }
+}
+
+/// The call that supplies its script to a reuse of `call`'s script: `call`
+/// itself, or the call of the template that `call` reuses its own script from.
+fn through_template<'p>(
+    grid: &Grid<'_>,
+    targets: &Targets<'_>,
+    call: &'p CustomCall,
+    written: &dyn Fn(usize) -> Option<&'p CustomCall>,
+) -> &'p CustomCall {
+    let owner = match script_of(grid, targets, call) {
+        ScriptOf::Reused(Some(owner)) if grid.has_template(owner) => written(owner),
+        _ => None,
+    };
+    owner.unwrap_or(call)
+}
+
+fn with_script<'p>(
+    call: &'p CustomCall,
+    find: impl FnOnce(&Reuse) -> Lookup<Option<&'p CustomCall>>,
+) -> Lookup<Cow<'p, CustomCall>> {
+    let variables = last_of_each_name(call.variables());
+    let CustomScript::Reuse(reuse) = call.script() else {
+        return Lookup::Found(match variables {
+            Some(variables) => Cow::Owned(call.with_variables(variables)),
+            None => Cow::Borrowed(call),
+        });
+    };
+    find(reuse).and_then(|found| {
+        let has_block = |call: &&CustomCall| matches!(call.script(), CustomScript::Block(_));
+        match found.filter(has_block) {
+            Some(found) => {
+                let variables = variables.unwrap_or_else(|| call.variables().to_vec());
+                Lookup::Found(Cow::Owned(found.with_variables(variables)))
+            }
+            None => Lookup::Failed(ResolveExpected::TargetWithScript),
+        }
     })
 }
 
-fn with_script<'p, T>(
-    call: &'p CustomCall,
-    written: &Written<'p, T>,
-    merged: Lookup<CustomCall>,
-    week_index: usize,
-    reported: &mut [bool],
-    errors: &mut Vec<Diagnostic>,
-) -> Cow<'p, CustomCall> {
-    match merged {
-        Lookup::Found(merged) => return Cow::Owned(merged),
-        Lookup::Failed(expected) if !reported[written.line_index] => {
-            reported[written.line_index] = true;
-            errors.push(script_error(written.section, expected, week_index));
+fn last_of_each_name(variables: &[StateVariable]) -> Option<Vec<StateVariable>> {
+    let mut places = HashMap::new();
+    let mut kept: Vec<StateVariable> = Vec::with_capacity(variables.len());
+    for variable in variables {
+        match places.entry(variable.name()) {
+            Entry::Vacant(vacant) => {
+                vacant.insert(kept.len());
+                kept.push(variable.clone());
+            }
+            Entry::Occupied(place) => kept[*place.get()] = variable.clone(),
         }
-        _ => {}
     }
-    Cow::Borrowed(call)
-}
-
-fn merge(own: &CustomCall, found: &CustomCall) -> CustomCall {
-    if own.variables().is_empty() {
-        return found.clone();
-    }
-    let mut own_by_name = HashMap::new();
-    for variable in own.variables() {
-        own_by_name.entry(variable.name()).or_insert(variable);
-    }
-    let found_names: HashSet<_> = found.variables().iter().map(|v| v.name()).collect();
-    let replaced =
-        (found.variables().iter()).map(|v| own_by_name.get(v.name()).copied().unwrap_or(v));
-    let rest = (own.variables().iter()).filter(|v| !found_names.contains(v.name()));
-    found.with_variables(replaced.chain(rest).cloned().collect())
-}
-
-fn script_error(section: &Section, expected: ResolveExpected, week_index: usize) -> Diagnostic {
-    let text = section.text();
-    let open = text.find('{').map_or(0, |brace| brace + 1);
-    let reuse = text[open..].trim_start_matches(is_whitespace_or_continuation);
-    let before = &text[..text.len() - reuse.len()];
-    let found = reuse.find('}').map_or(reuse, |close| &reuse[..close]);
-    let start = section.span().start();
-    let found = first_line(found);
-    error_at(start, utf16_len(before), found, expected, Some(week_index))
+    (kept.len() < variables.len()).then_some(kept)
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::ResolveExpected::{
-        OneProgressionPerExercise, ReuseTarget, TargetOnOneDay, TargetWithScript,
-    };
-    use crate::resolve::tests::{error_in_week, errors_except_unknown_names, progress, updates};
+    use crate::testing::{check, resolved};
 
     #[test]
-    fn a_different_progression_on_another_day_is_an_error_and_the_first_is_used() {
-        let source = "# Base\n## Heavy\nKeg Load / progress: lp(5lb)\n## Light\nKeg Load / progress: lp(10lb)\n";
-        assert_eq!(
-            errors_except_unknown_names(source),
-            [error_in_week(
-                5,
-                11,
-                1,
-                "progress: lp(10lb)",
-                OneProgressionPerExercise
-            )]
-        );
-        assert_eq!(progress(source), [vec![vec!["lp(5lb)"], vec!["lp(5lb)"]]]);
-    }
-
-    #[test]
-    fn a_conflict_is_reported_once_for_each_line_for_the_first_week_across_weeks_and_repeats() {
-        let source = "# Base\n## Heavy\nKeg Load / progress: lp(5lb)\n## Light\n\
-                      # Build\n## Heavy\n## Light\nKeg Load [1-3] / progress: dp(5lb, 8, 12)\n\
-                      # Peak\n## Heavy\nKeg Load / progress: sum(10, 5kg)\n## Light\n";
-        assert_eq!(
-            errors_except_unknown_names(source),
-            [
-                error_in_week(
-                    8,
-                    17,
-                    1,
-                    "progress: dp(5lb, 8, 12)",
-                    OneProgressionPerExercise
+    fn the_first_written_progression_of_an_exercise_applies_to_every_instance() {
+        check(
+            resolved,
+            &[
+                (
+                    "# One\n## A\nSquat / 1x1\n## B\nSquat / 1x1 / progress: none\n# Two\n## A\nSquat / 1x1 / progress: lp(5lb)\n## B\nSquat / 1x1 / progress: lp( 5lb )\n",
+                    &[
+                        "1.1 Squat | 1x1 | progress lp(5lb)",
+                        "1.2 Squat | 1x1",
+                        "2.1 Squat | 1x1 | progress lp(5lb)",
+                        "2.2 Squat | 1x1 | progress lp(5lb)",
+                    ],
                 ),
-                error_in_week(
-                    11,
-                    11,
-                    3,
-                    "progress: sum(10, 5kg)",
-                    OneProgressionPerExercise
+                (
+                    "# One\n## A\nSquat[1-2] / 1x1 / progress: none\n# Two\n## A\n## B\nSquat / 1x1 / progress: dp(5lb, 3, 5)\n",
+                    &[
+                        "1.1 Squat[1-2] | 1x1",
+                        "2.1 Squat[1-2] | 1x1",
+                        "2.2 Squat | 1x1 | progress dp(5lb, 3, 5)",
+                    ],
                 ),
-            ]
-        );
-        assert_eq!(
-            progress(source),
-            [
-                vec![vec!["lp(5lb)"], vec!["lp(5lb)"]],
-                vec![vec![], vec!["lp(5lb)"]],
-                vec![vec!["lp(5lb)"], vec!["lp(5lb)"]],
-            ]
+                (
+                    "# Base\n## Heavy\nSquat / 1x1 / progress: custom(a: 1, b: 2, a: 3) {~ go ~}\n",
+                    &["1.1 Squat | 1x1 | progress custom(a: 3, b: 2) {~ go ~}"],
+                ),
+            ],
         );
     }
 
     #[test]
-    fn progressions_with_the_same_values_are_the_same_whatever_the_spacing() {
-        let source = "# Base\n## Heavy\nKeg Load / progress: lp(5lb, 3)\n## Light\nKeg Load / progress: lp( 5lb ,3 )\n# Build\n## Heavy\nKeg Load / progress:lp(5lb,3)\n";
-        assert_eq!(errors_except_unknown_names(source), []);
-        let lp = "lp(5lb, 3)";
-        assert_eq!(progress(source), [vec![vec![lp], vec![lp]], vec![vec![lp]]]);
-    }
-
-    #[test]
-    fn a_copied_progression_that_conflicts_is_an_error_at_the_reuse() {
-        let source = "# Base\n## Heavy\nKeg Load / progress: lp(5lb)\nLog Press / progress: dp(5lb, 8, 12)\n## Light\nLog Press / ...Keg Load\n";
-        assert_eq!(
-            errors_except_unknown_names(source),
-            [error_in_week(
-                6,
-                12,
-                1,
-                "...Keg Load",
-                OneProgressionPerExercise
-            )]
-        );
-        let dp = "dp(5lb, 8, 12)";
-        assert_eq!(progress(source), [vec![vec!["lp(5lb)", dp], vec![dp]]]);
-    }
-
-    #[test]
-    fn progress_none_turns_off_one_line_and_its_repeats_while_the_others_keep_it() {
-        let one_week = "# Base\n## Heavy\nKeg Load [1-3] / progress: lp(5lb)\n# Build\n## Heavy\nKeg Load / progress: none\n# Peak\n## Heavy\n";
-        assert_eq!(errors_except_unknown_names(one_week), []);
-        assert_eq!(
-            progress(one_week),
-            [vec![vec!["lp(5lb)"]], vec![vec![""]], vec![vec!["lp(5lb)"]]]
-        );
-        let repeated = "# Base\n## Heavy\nKeg Load / progress: lp(5lb)\n## Light\nKeg Load [1-2] / progress: none\n# Build\n## Heavy\nKeg Load\n## Light\n";
-        assert_eq!(errors_except_unknown_names(repeated), []);
-        assert_eq!(
-            progress(repeated),
-            [
-                vec![vec!["lp(5lb)"], vec![""]],
-                vec![vec!["lp(5lb)"], vec![""]]
-            ]
+    fn a_later_progression_that_differs_is_an_error_at_its_section() {
+        check(
+            resolved,
+            &[
+                (
+                    "# One\n## A\nSquat / 1x1 / progress: lp(5lb)\n## B\nSquat[1-2] / 1x1 /  progress: lp(10lb) \\\n  / 60s\n# Two\n## A\n## B\n",
+                    &[
+                        "1.1 Squat | 1x1 | progress lp(5lb)",
+                        "1.2 Squat[1-2] | 1x1 60s | progress lp(5lb)",
+                        "2.2 Squat[1-2] | 1x1 60s | progress lp(5lb)",
+                        "5:20 in week 1 \"progress: lp(10lb)\" => Resolve(OneProgressionPerExercise)",
+                    ],
+                ),
+                (
+                    "# Base\n## Heavy\nSquat / 1x1 / progress: custom() {~ a ~}\n## Light\nSquat / 1x1 / progress: custom() {~ a  ~}\n",
+                    &[
+                        "1.1 Squat | 1x1 | progress custom() {~ a ~}",
+                        "1.2 Squat | 1x1 | progress custom() {~ a ~}",
+                        "5:14 in week 1 \"progress: custom() {~ a  ~}\" => Resolve(OneProgressionPerExercise)",
+                    ],
+                ),
+                (
+                    "# Base\n## Heavy\nSquat / 1x1 / progress: lp(5lb)\nSquat, dumbbell / 1x1 / progress: lp(10lb)\n",
+                    &[
+                        "1.1 Squat | 1x1 | progress lp(5lb)",
+                        "1.1 Squat, dumbbell | 1x1 | progress lp(10lb)",
+                    ],
+                ),
+            ],
         );
     }
 
     #[test]
-    fn a_progression_written_only_in_a_later_week_applies_to_earlier_weeks_too() {
-        let source =
-            "# Base\n## Heavy\nKeg Load\n# Build\n## Heavy\nKeg Load / progress: lp(5lb)\n";
-        assert_eq!(
-            progress(source),
-            [vec![vec!["lp(5lb)"]], vec![vec!["lp(5lb)"]]]
+    fn set_reuse_copies_the_progression_of_the_target_for_an_exercise_that_writes_none() {
+        check(
+            resolved,
+            &[
+                (
+                    "# Base\n## Heavy\nSquat / 1x1 / progress: lp(5lb)\nLunge / ...Squat\nPlank / 2x2 / ...Squat\nDeadlift / ...Squat / progress: dp(5lb, 3, 5)\n",
+                    &[
+                        "1.1 Squat | 1x1 | progress lp(5lb)",
+                        "1.1 Lunge | 1x1 | from Squat | progress lp(5lb)",
+                        "1.1 Plank | 2x2 | from Squat | progress lp(5lb)",
+                        "1.1 Deadlift | 1x1 | from Squat | progress dp(5lb, 3, 5)",
+                    ],
+                ),
+                (
+                    "# Base\n## Heavy\nSquat / 1x1 / progress: lp(5lb)\nDeadlift / 1x1 / progress: sum(30, 5lb)\nLunge / ...Squat\n## Light\nLunge / ...Deadlift[1]\nLunge, dumbbell / ...Deadlift[1] / progress: none\n",
+                    &[
+                        "1.1 Squat | 1x1 | progress lp(5lb)",
+                        "1.1 Deadlift | 1x1 | progress sum(30, 5lb)",
+                        "1.1 Lunge | 1x1 | from Squat | progress lp(5lb)",
+                        "1.2 Lunge | 1x1 | from Deadlift | progress lp(5lb)",
+                        "1.2 Lunge, dumbbell | 1x1 | from Deadlift",
+                    ],
+                ),
+                (
+                    "# One\n## A\nSquat / 1x1 / progress: none\nLunge[1-2] / ...Squat\n# Two\n## A\nSquat / 1x1 / progress: lp(5lb)\n",
+                    &[
+                        "1.1 Squat | 1x1",
+                        "1.1 Lunge[1-2] | 1x1 | from Squat",
+                        "2.1 Squat | 1x1 | progress lp(5lb)",
+                        "2.1 Lunge[1-2] | 1x1 | from Squat",
+                    ],
+                ),
+                (
+                    "# Base\n## Heavy\nSquat / 1x1 / progress: lp(5lb) / update: custom() {~ a ~}\nLunge / ...Squat\n## Light\nLunge / 2x2\nPlank / ...Lunge[2] / 60s\n",
+                    &[
+                        "1.1 Squat | 1x1 | progress lp(5lb) | update custom() {~ a ~}",
+                        "1.1 Lunge | 1x1 | from Squat | progress lp(5lb) | update custom() {~ a ~}",
+                        "1.2 Lunge | 2x2 | progress lp(5lb) | update custom() {~ a ~}",
+                        "1.2 Plank | 2x2 60s | from Lunge",
+                        "7:8 in week 1 \"...Lunge[2]\" => Resolve(TargetWithOwnProgression)",
+                    ],
+                ),
+                (
+                    "# One\n## A\nSquat[1-2] / 1x1 / progress: lp(5lb)\nLunge[1-2] / ...Squat\n## B\nLunge[1-2] / 2x2\nPlank[1-2] / ...Lunge[2]\n# Two\n## A\n## B\n",
+                    &[
+                        "1.1 Squat[1-2] | 1x1 | progress lp(5lb)",
+                        "1.1 Lunge[1-2] | 1x1 | from Squat[1-2] | progress lp(5lb)",
+                        "1.2 Lunge[1-2] | 2x2 | progress lp(5lb)",
+                        "1.2 Plank[1-2] | 2x2 | from Lunge[1-2]",
+                        "2.1 Squat[1-2] | 1x1 | progress lp(5lb)",
+                        "2.1 Lunge[1-2] | 1x1 | from Squat[1-2] | progress lp(5lb)",
+                        "2.2 Lunge[1-2] | 2x2 | progress lp(5lb)",
+                        "2.2 Plank[1-2] | 2x2 | from Lunge[1-2]",
+                        "7:13 in week 1 \"...Lunge[2]\" => Resolve(TargetWithOwnProgression)",
+                    ],
+                ),
+            ],
         );
     }
 
     #[test]
-    fn a_template_passes_on_its_progression_and_conflicts_like_any_line() {
-        let source = "# Base\n## Heavy\nKeg Load / used: none / progress: lp(5lb)\n## Light\nKeg Load\n## Spare\nKeg Load / progress: lp(10lb)\n";
-        assert_eq!(
-            errors_except_unknown_names(source),
-            [error_in_week(
-                7,
-                11,
-                1,
-                "progress: lp(10lb)",
-                OneProgressionPerExercise
-            )]
-        );
-        assert_eq!(
-            progress(source),
-            [vec![vec![], vec!["lp(5lb)"], vec!["lp(5lb)"]]]
-        );
-    }
-
-    #[test]
-    fn an_update_belongs_to_its_line_and_does_not_spread_to_the_exercise() {
-        let source = "# Base\n## Heavy\nKeg Load [1-2] / update: custom() {~ a ~}\n## Light\nKeg Load\n# Build\n## Heavy\n## Light\n";
-        let update = "custom() {~ a ~}";
-        assert_eq!(
-            updates(source),
-            [vec![vec![update], vec![""]], vec![vec![update], vec![]]]
-        );
-    }
-
-    #[test]
-    fn a_reused_progression_script_merges_the_state_variables_of_both_calls() {
-        let source = "# Base\n## Heavy\n\
-                      Keg Load / progress: custom(step: 5lb, laps+: 3) {~ laps += 1 ~}\n\
-                      ## Light\n\
-                      Log Press / progress: custom(laps: 8, extra: 1) { ...Keg Load }\n\
-                      # Build\n## Light\nLog Press\n";
-        assert_eq!(errors_except_unknown_names(source), []);
-        let merged = "custom(step: 5lb, laps: 8, extra: 1) {~ laps += 1 ~}";
-        assert_eq!(
-            progress(source),
-            [
-                vec![
-                    vec!["custom(step: 5lb, laps+: 3) {~ laps += 1 ~}"],
-                    vec![merged]
+    fn an_update_script_belongs_to_its_exercise_like_a_progression() {
+        check(
+            resolved,
+            &[(
+                "# Base\n## Heavy\nSquat / 1x1\n## Light\nSquat / 1x1 / update: custom() {~ a ~}\nLunge / ...Squat[2]\n## Easy\nSquat / 1x1 / update: custom() {~ b ~}\n",
+                &[
+                    "1.1 Squat | 1x1 | update custom() {~ a ~}",
+                    "1.2 Squat | 1x1 | update custom() {~ a ~}",
+                    "1.2 Lunge | 1x1 | from Squat | update custom() {~ a ~}",
+                    "1.3 Squat | 1x1 | update custom() {~ a ~}",
+                    "8:14 in week 1 \"update: custom() {~ b ~}\" => Resolve(OneUpdatePerExercise)",
                 ],
-                vec![vec![merged]],
-            ]
+            )],
         );
     }
 
     #[test]
-    fn a_reused_update_script_is_looked_up_and_merged_in_the_week_of_each_instance() {
-        let source = "# Base\n## Heavy\n\
-                      Keg Load / update: custom(n: 1, m: 2) {~ n += m ~}\n\
-                      Log Press [1-2] / update: custom(n: 5) { ...Keg Load }\n\
-                      # Build\n## Heavy\n\
-                      Keg Load / update: custom(m: 3) {~ m += 1 ~}\n";
-        assert_eq!(errors_except_unknown_names(source), []);
-        assert_eq!(
-            updates(source),
-            [
-                vec![vec![
-                    "custom(n: 1, m: 2) {~ n += m ~}",
-                    "custom(n: 5, m: 2) {~ n += m ~}"
-                ]],
-                vec![vec![
-                    "custom(m: 3, n: 5) {~ m += 1 ~}",
-                    "custom(m: 3) {~ m += 1 ~}"
-                ]],
-            ]
+    fn a_script_reuse_takes_the_script_of_the_named_exercise() {
+        check(
+            resolved,
+            &[
+                (
+                    "# Base\n## Heavy\nSquat / 1x1 / progress: custom(a: 1, a: 2, b: 3lb) {...Lunge}\n# Peak\n## Heavy\nLunge / 1x1 / progress: custom(c: 1) {~ go ~} / update: custom() {~ up ~}\nPlank / 1x1 / update: custom() {...lunge, BARBELL}\n",
+                    &[
+                        "1.1 Squat | 1x1 | progress custom(a: 2, b: 3lb) {~ go ~}",
+                        "2.1 Lunge | 1x1 | progress custom(c: 1) {~ go ~} | update custom() {~ up ~}",
+                        "2.1 Plank | 1x1 | update custom() {~ up ~}",
+                    ],
+                ),
+                (
+                    "# Base\n## Heavy\nSquat / 1x1 / progress: custom() {...Keg Toss}\nPlank / 1x1 / update: custom() {...Squat}\nLunge / 1x1 / progress: lp(5lb)\nDeadlift / 1x1 / progress: custom() {...Lunge}\nChin Up / 1x1 / progress: custom() {...Squat}\nPush Up / 1x1 / progress: custom() {...Keg}\nKeg | / 1x1\n",
+                    &[
+                        "1.1 Squat | 1x1 | progress custom() { ...Keg Toss }",
+                        "1.1 Plank | 1x1 | update custom() { ...Squat }",
+                        "1.1 Lunge | 1x1 | progress lp(5lb)",
+                        "1.1 Deadlift | 1x1 | progress custom() { ...Lunge }",
+                        "1.1 Chin Up | 1x1 | progress custom() { ...Squat }",
+                        "1.1 Push Up | 1x1 | progress custom() { ...Keg }",
+                        "3:14 in week 1 \"progress: custom() {...Keg Toss}\" => Resolve(ReuseTarget)",
+                        "4:14 in week 1 \"update: custom() {...Squat}\" => Resolve(TargetWithScript)",
+                        "6:17 in week 1 \"progress: custom() {...Lunge}\" => Resolve(TargetWithScript)",
+                        "7:16 in week 1 \"progress: custom() {...Squat}\" => Resolve(TargetWithScript)",
+                        "9:5 \" \" => Header(ExerciseName)",
+                    ],
+                ),
+            ],
         );
     }
 
     #[test]
-    fn a_reused_script_must_be_found_and_be_a_script_block_of_its_own() {
-        let source = "# Base\n## Heavy\n\
-                      Keg Load / progress: lp(5lb)\n\
-                      Log Press / progress: custom(a: 1) { ...Keg Load }\n\
-                      Yoke Walk / progress: custom() { ...Sled Drag }\n\
-                      Sled Push / progress: custom() { ...Log Press }\n\
-                      Tyre Flip / progress: custom(b: 1)\n\
-                      Farmer Hold / progress: custom() { ...Tyre Flip }\n\
-                      Atlas Stone / progress: custom() { ...Bike Sprint }\n\
-                      Bike Sprint / 3x5\n";
-        assert_eq!(
-            errors_except_unknown_names(source),
-            [
-                error_in_week(4, 37, 1, "...Keg Load", TargetWithScript),
-                error_in_week(5, 33, 1, "...Sled Drag", ReuseTarget),
-                error_in_week(6, 33, 1, "...Log Press", TargetWithScript),
-                error_in_week(8, 35, 1, "...Tyre Flip", TargetWithScript),
-                error_in_week(9, 35, 1, "...Bike Sprint", TargetWithScript),
-            ]
-        );
-        assert_eq!(
-            progress(source),
-            [vec![vec![
-                "lp(5lb)",
-                "custom(a: 1) { ...Keg Load }",
-                "custom() { ...Sled Drag }",
-                "custom() { ...Log Press }",
-                "custom(b: 1)",
-                "custom() { ...Tyre Flip }",
-                "custom() { ...Bike Sprint }",
-                "",
-            ]]]
+    fn a_copy_repeated_into_an_earlier_week_takes_only_the_progression_of_its_own_line() {
+        check(
+            resolved,
+            &[
+                (
+                    "# Week 1\n## Day 1\nBench Press / 1x1\n# Week 2\n## Day 1\nSquat / 1x6 / progress: lp(5lb)\n# Week 3\n## Day 1\nSquat[1-4]\n",
+                    &[
+                        "1.1 Squat[1-4] | no sets",
+                        "1.1 Bench Press | 1x1",
+                        "2.1 Squat | 1x6 | progress lp(5lb)",
+                        "3.1 Squat[1-4] | no sets | progress lp(5lb)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nBench Press / 1x1\n# Week 2\n## Day 1\nSquat[1-3] / 1x6 / progress: lp(5lb)\n# Week 3\n## Day 1\n",
+                    &[
+                        "1.1 Squat[1-3] | 1x6 | progress lp(5lb)",
+                        "1.1 Bench Press | 1x1",
+                        "2.1 Squat[1-3] | 1x6 | progress lp(5lb)",
+                        "3.1 Squat[1-3] | 1x6 | progress lp(5lb)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nBench Press / 1x1\n# Week 2\n## Day 1\nBench Press / 1x1\n# Week 3\n## Day 1\nSquat[1-4] / 2x2\n# Week 4\n## Day 1\nSquat / 9x9 / progress: lp(5lb)\n",
+                    &[
+                        "1.1 Squat[1-4] | 2x2",
+                        "1.1 Bench Press | 1x1",
+                        "2.1 Squat[1-4] | 2x2",
+                        "2.1 Bench Press | 1x1",
+                        "3.1 Squat[1-4] | 2x2 | progress lp(5lb)",
+                        "4.1 Squat | 9x9 | progress lp(5lb)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nSquat / 1x1 / progress: lp(5lb)\n# Week 2\n## Day 1\n# Week 3\n## Day 1\nSquat[2-3] / 2x2\n",
+                    &[
+                        "1.1 Squat | 1x1 | progress lp(5lb)",
+                        "2.1 Squat[2-3] | 2x2",
+                        "3.1 Squat[2-3] | 2x2 | progress lp(5lb)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nSquat[1-2] / 1x1\n# Week 2\n## Day 1\n# Week 3\n## Day 1\nSquat / 2x2 / progress: lp(5lb)\n",
+                    &[
+                        "1.1 Squat[1-2] | 1x1 | progress lp(5lb)",
+                        "2.1 Squat[1-2] | 1x1 | progress lp(5lb)",
+                        "3.1 Squat | 2x2 | progress lp(5lb)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nBench Press / 1x1\n## Day 2\nSquat[1-3] / 2x2\n## Day 3\nSquat / 1x6 / progress: lp(5lb)\n# Week 2\n## Day 1\n## Day 2\n## Day 3\nSquat[1-2] / 3x3\n",
+                    &[
+                        "1.1 Bench Press | 1x1",
+                        "1.2 Squat[1-3] | 2x2 | progress lp(5lb)",
+                        "1.3 Squat | 1x6 | progress lp(5lb)",
+                        "2.2 Squat[1-3] | 2x2 | progress lp(5lb)",
+                        "2.3 Squat[1-2] | 3x3 | progress lp(5lb)",
+                    ],
+                ),
+            ],
         );
     }
 
     #[test]
-    fn a_progression_script_may_be_found_on_several_days_but_an_update_script_may_not() {
-        let source = "Sled Drag / 3x5\n# Base\n## Heavy\n\
-                      Keg Load / progress: custom(a: 1) {~ a ~} / update: custom(u: 1) {~ u ~}\n\
-                      Log Press [1-2] / progress: custom() { ...Keg Load } / update: custom() { ...Keg Load }\n\
-                      Yoke Walk / progress: custom(c: 1) { ...Sled Drag }\n\
-                      ## Light\n\
-                      Keg Load / update: custom(u: 2) {~ u ~}\n\
-                      # Build\n## Heavy\n";
-        assert_eq!(
-            errors_except_unknown_names(source),
-            [error_in_week(5, 74, 1, "...Keg Load", TargetOnOneDay)]
-        );
-        let found = "custom(a: 1) {~ a ~}";
-        assert_eq!(
-            progress(source),
-            [
-                vec![
-                    vec![found, found, "custom(c: 1) { ...Sled Drag }"],
-                    vec![found]
+    fn a_copy_repeated_into_an_earlier_week_takes_the_progression_its_line_copies() {
+        check(
+            resolved,
+            &[(
+                "# Week 1\n## Day 1\nBench Press / 3x5 / progress: lp(5lb)\n# Week 2\n## Day 1\nBench Press / 3x5\nSquat[1-2] / ...Bench Press\n",
+                &[
+                    "1.1 Bench Press | 3x5 | progress lp(5lb)",
+                    "1.1 Squat[1-2] | 3x5 | from Bench Press | progress lp(5lb)",
+                    "2.1 Bench Press | 3x5 | progress lp(5lb)",
+                    "2.1 Squat[1-2] | 3x5 | from Bench Press | progress lp(5lb)",
                 ],
-                vec![vec![found]],
-            ]
+            )],
         );
-        let kept = "custom() { ...Keg Load }";
-        assert_eq!(
-            updates(source),
-            [
-                vec![
-                    vec!["custom(u: 1) {~ u ~}", kept, ""],
-                    vec!["custom(u: 2) {~ u ~}"]
+    }
+
+    #[test]
+    fn a_reuse_of_a_copy_in_an_earlier_week_copies_no_progression() {
+        check(
+            resolved,
+            &[
+                (
+                    "# Week 1\n## Day 1\n## Day 2\nBench Press / ...Squat[_:1]\n# Week 2\n## Day 1\nSquat[1-2] / 2x2\n# Week 3\n## Day 1\nSquat / 3x3 / progress: lp(5lb)\n",
+                    &[
+                        "1.1 Squat[1-2] | 2x2",
+                        "1.2 Bench Press | 2x2 | from Squat[1-2]",
+                        "2.1 Squat[1-2] | 2x2 | progress lp(5lb)",
+                        "3.1 Squat | 3x3 | progress lp(5lb)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\n## Day 2\nBench Press / ...Squat[_:1]\n# Week 2\n## Day 1\nSquat[1-2] / 2x2\n## Day 2\nBench Press / ...Squat[_:1]\n# Week 3\n## Day 1\nSquat / 3x3 / progress: lp(5lb)\n",
+                    &[
+                        "1.1 Squat[1-2] | 2x2",
+                        "1.2 Bench Press | 2x2 | from Squat[1-2] | progress lp(5lb)",
+                        "2.1 Squat[1-2] | 2x2 | progress lp(5lb)",
+                        "2.2 Bench Press | 2x2 | from Squat[1-2] | progress lp(5lb)",
+                        "3.1 Squat | 3x3 | progress lp(5lb)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\n# Week 2\n## Day 1\nSquat[1-2] / 1x1\nBench Press[1-2] / ...Squat\n# Week 3\n## Day 1\nSquat / 2x2 / progress: lp(5lb)\n",
+                    &[
+                        "1.1 Squat[1-2] | 1x1",
+                        "1.1 Bench Press[1-2] | 1x1 | from Squat[1-2] | progress lp(5lb)",
+                        "2.1 Squat[1-2] | 1x1 | progress lp(5lb)",
+                        "2.1 Bench Press[1-2] | 1x1 | from Squat[1-2] | progress lp(5lb)",
+                        "3.1 Squat | 2x2 | progress lp(5lb)",
+                    ],
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn the_first_progression_is_the_one_of_the_first_line_in_its_own_week() {
+        check(
+            resolved,
+            &[(
+                "# Week 1\n## Day 1\nBench Press / 1x1\n## Day 2\nPull Up / 2x7 / progress: lp(10lb)\n# Week 2\n## Day 1\nPull Up[1-2] / 3x4 / progress: lp(5lb)\n## Day 2\n",
+                &[
+                    "1.1 Pull Up[1-2] | 3x4 | progress lp(10lb)",
+                    "1.1 Bench Press | 1x1",
+                    "1.2 Pull Up | 2x7 | progress lp(10lb)",
+                    "2.1 Pull Up[1-2] | 3x4 | progress lp(10lb)",
+                    "5:0 \"Pull Up\" => Resolve(KnownExercise)",
+                    "8:0 \"Pull Up[1-2]\" => Resolve(KnownExercise)",
+                    "8:21 in week 2 \"progress: lp(5lb)\" => Resolve(OneProgressionPerExercise)",
                 ],
-                vec![vec![kept]],
-            ]
+            )],
         );
     }
 
     #[test]
-    fn a_copied_script_is_looked_up_for_the_line_that_has_it_written() {
-        for (line, reuse) in [
-            ("Keg Load", "...Keg Load[1:1]"),
-            ("Keg Load [1-2]", "...Keg Load"),
-        ] {
-            let source = format!(
-                "# Base\n## Heavy\n\
-                 Log Press / progress: custom(a: 1) {{~ a ~}}\n\
-                 {line} / progress: custom(b: 2) {{ ...Log Press }}\n\
-                 # Build\n## Heavy\n\
-                 Sled Drag / {reuse}\n"
-            );
-            assert_eq!(errors_except_unknown_names(&source), [], "{source}");
-            let build = &progress(&source)[1][0];
-            assert!(
-                build.iter().all(|p| p == "custom(a: 1, b: 2) {~ a ~}"),
-                "{source}"
-            );
-        }
-        let later = "# Base\n## Heavy\nSled Drag / ...Keg Load[2:1]\n\
-                     # Build\n## Heavy\n\
-                     Log Press / progress: custom(a: 1) {~ a ~} / update: custom() {~ u ~}\n\
-                     Keg Load / progress: custom() { ...Log Press } / update: custom() { ...Log Press }\n";
-        assert_eq!(errors_except_unknown_names(later), []);
-        assert_eq!(progress(later)[0], [vec!["custom(a: 1) {~ a ~}"]]);
-        assert_eq!(updates(later)[0], [vec!["custom() {~ u ~}"]]);
-    }
-
-    #[test]
-    fn a_copied_update_has_the_script_that_the_line_found_has() {
-        let source = "# Base\n## Heavy\n\
-                      Log Press / update: custom() {~ one ~}\n\
-                      Keg Load / update: custom(n: 1) { ...Log Press }\n\
-                      # Build\n## Heavy\n\
-                      Log Press / update: custom() {~ two ~}\n\
-                      Sled Drag / ...Keg Load[1:1]\n";
-        assert_eq!(errors_except_unknown_names(source), []);
-        let (one, two) = ("custom() {~ one ~}", "custom() {~ two ~}");
-        let merged = "custom(n: 1) {~ one ~}";
-        assert_eq!(
-            updates(source),
-            [vec![vec![one, merged]], vec![vec![two, merged]]]
+    fn an_error_about_a_progression_is_at_the_first_section_of_its_kind() {
+        check(
+            resolved,
+            &[
+                (
+                    "# Week 1\n## Day 1\nPull Up / 2x7\n# Week 2\n## Day 1\nPull Up / 3x4 / progress: custom() { ...Pull Up }\n",
+                    &[
+                        "1.1 Pull Up | 2x7 | progress custom() { ...Pull Up }",
+                        "2.1 Pull Up | 3x4 | progress custom() { ...Pull Up }",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "3:0 in week 2 \"Pull Up\" => Resolve(TargetWithScript)",
+                        "6:0 \"Pull Up\" => Resolve(KnownExercise)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\n  Pull Up / 2x7\n# Week 2\n## Day 1\nPull Up / 3x4 / progress: custom() { ...Pull Up }\n",
+                    &[
+                        "1.1 Pull Up | 2x7 | progress custom() { ...Pull Up }",
+                        "2.1 Pull Up | 3x4 | progress custom() { ...Pull Up }",
+                        "3:2 \"Pull Up\" => Resolve(KnownExercise)",
+                        "3:2 in week 2 \"Pull Up\" => Resolve(TargetWithScript)",
+                        "6:0 \"Pull Up\" => Resolve(KnownExercise)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / 2x7 / warmup: none\n# Week 2\n## Day 1\nPull Up / 3x4 / progress: custom() { ...Deadlift }\n",
+                    &[
+                        "1.1 Pull Up | 2x7 | progress custom() { ...Deadlift } | warmup none",
+                        "2.1 Pull Up | 3x4 | progress custom() { ...Deadlift } | warmup none",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "3:0 in week 2 \"Pull Up\" => Resolve(ReuseTarget)",
+                        "6:0 \"Pull Up\" => Resolve(KnownExercise)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / 2x7\nDeadlift / 1x1\n# Week 2\n## Day 1\nPull Up / 3x4 / progress: custom() { ...Deadlift }\n",
+                    &[
+                        "1.1 Pull Up | 2x7 | progress custom() { ...Deadlift }",
+                        "1.1 Deadlift | 1x1",
+                        "2.1 Pull Up | 3x4 | progress custom() { ...Deadlift }",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "3:0 in week 2 \"Pull Up\" => Resolve(TargetWithScript)",
+                        "7:0 \"Pull Up\" => Resolve(KnownExercise)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nBench Press / 1x1\n# Week 2\n## Day 1\nPull Up[1-2] / 3x4 / progress: custom() { ...Deadlift }\n",
+                    &[
+                        "1.1 Pull Up[1-2] | 3x4 | progress custom() { ...Deadlift }",
+                        "1.1 Bench Press | 1x1",
+                        "2.1 Pull Up[1-2] | 3x4 | progress custom() { ...Deadlift }",
+                        "6:0 \"Pull Up[1-2]\" => Resolve(KnownExercise)",
+                        "6:21 in week 2 \"progress: custom() { ...Deadlift }\" => Resolve(ReuseTarget)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / 2x7 / update: custom() {~ ~} / update: custom() { ...Deadlift }\n",
+                    &[
+                        "1.1 Pull Up | 2x7 | update custom() { ...Deadlift }",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "3:16 in week 1 \"update: custom() {~ ~}\" => Resolve(ReuseTarget)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / 2x7\n# Week 2\n## Day 1\nPull Up / 3x4 / update: custom() { ...Deadlift }\n",
+                    &[
+                        "1.1 Pull Up | 2x7 | update custom() { ...Deadlift }",
+                        "2.1 Pull Up | 3x4 | update custom() { ...Deadlift }",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "3:0 in week 2 \"Pull Up\" => Resolve(ReuseTarget)",
+                        "6:0 \"Pull Up\" => Resolve(KnownExercise)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / 2x7 / update: custom() {~ a ~}\n# Week 2\n## Day 1\nPull Up / 3x4 / update: custom() {~ ~} / update: custom() {~ b ~}\n",
+                    &[
+                        "1.1 Pull Up | 2x7 | update custom() {~ a ~}",
+                        "2.1 Pull Up | 3x4 | update custom() {~ a ~}",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "6:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "6:16 in week 2 \"update: custom() {~ ~}\" => Resolve(OneUpdatePerExercise)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / 2x7 / progress: lp(5lb)\n## Day 2\nPull Up / 3x4 / progress: lp(5lb) / progress: lp(10lb)\n",
+                    &[
+                        "1.1 Pull Up | 2x7 | progress lp(5lb)",
+                        "1.2 Pull Up | 3x4 | progress lp(5lb)",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "5:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "5:16 in week 1 \"progress: lp(5lb)\" => Resolve(OneProgressionPerExercise)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / 2x7 / progress: lp(10lb)\n## Day 2\nPull Up / 3x4 / progress: lp(5lb) / progress: lp(10lb)\n",
+                    &[
+                        "1.1 Pull Up | 2x7 | progress lp(10lb)",
+                        "1.2 Pull Up | 3x4 | progress lp(10lb)",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "5:0 \"Pull Up\" => Resolve(KnownExercise)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / 2x7 / progress: none / progress: custom() { ...Deadlift }\n",
+                    &[
+                        "1.1 Pull Up | 2x7 | progress custom() { ...Deadlift }",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "3:16 in week 1 \"progress: none\" => Resolve(ReuseTarget)",
+                    ],
+                ),
+            ],
         );
     }
 
     #[test]
-    fn a_copied_progression_the_same_as_its_exercises_has_the_same_script() {
-        let source = "# Base\n## Heavy\n\
-                      Log Press / progress: custom() {~ one ~}\n\
-                      Keg Load / progress: custom() { ...Log Press }\n\
-                      # Build\n## Heavy\n\
-                      Log Press | Yoke Walk / progress: custom() {~ two ~}\n\
-                      Keg Load / progress: custom() { ...Log Press }\n\
-                      Sled Drag / ...Keg Load\n";
-        assert_eq!(errors_except_unknown_names(source), []);
-        let (one, two) = ("custom() {~ one ~}", "custom() {~ two ~}");
-        assert_eq!(
-            progress(source),
-            [vec![vec![one, one]], vec![vec![two, one, one]]]
+    fn a_copied_progression_or_update_that_reuses_a_script_is_an_error() {
+        check(
+            resolved,
+            &[
+                (
+                    "# Week 1\n## Day 1\nPull Up / ...Overhead Press\nOverhead Press / 1x4 / progress: custom() { ...Squat }\nSquat / 1x1 / progress: custom() {~ ~}\n",
+                    &[
+                        "1.1 Pull Up | 1x4 | from Overhead Press | progress custom() {~ ~}",
+                        "1.1 Overhead Press | 1x4 | progress custom() {~ ~}",
+                        "1.1 Squat | 1x1 | progress custom() {~ ~}",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "3:10 in week 1 \"...Overhead Press\" => Resolve(TargetWithOwnScript)",
+                        "4:0 \"Overhead Press\" => Resolve(KnownExercise)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / ...Overhead Press\nOverhead Press / 1x4 / used: none / progress: custom() { ...Squat }\nSquat / 1x1 / progress: custom() {~ ~}\n",
+                    &[
+                        "1.1 Pull Up | 1x4 | from Overhead Press | progress custom() {~ ~}",
+                        "1.1 Squat | 1x1 | progress custom() {~ ~}",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "3:0 in week 1 \"Pull Up\" => Resolve(TargetWithOwnScript)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / ...Overhead Press / progress: lp(5lb)\nOverhead Press / 1x4 / progress: custom() { ...Squat }\nSquat / 1x1 / progress: custom() {~ ~}\n",
+                    &[
+                        "1.1 Pull Up | 1x4 | from Overhead Press | progress lp(5lb)",
+                        "1.1 Overhead Press | 1x4 | progress custom() {~ ~}",
+                        "1.1 Squat | 1x1 | progress custom() {~ ~}",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "4:0 \"Overhead Press\" => Resolve(KnownExercise)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / ...Overhead Press / progress: none\nOverhead Press / 1x4 / progress: custom() { ...Squat }\nSquat / 1x1 / progress: custom() {~ ~}\n",
+                    &[
+                        "1.1 Pull Up | 1x4 | from Overhead Press",
+                        "1.1 Overhead Press | 1x4 | progress custom() {~ ~}",
+                        "1.1 Squat | 1x1 | progress custom() {~ ~}",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "4:0 \"Overhead Press\" => Resolve(KnownExercise)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / ...Overhead Press\nOverhead Press / 1x4 / progress: custom() { ...Squat }\nSquat / 1x1 / progress: custom() {~ ~}\n## Day 2\nPull Up / 1x1 / progress: lp(5lb)\n",
+                    &[
+                        "1.1 Pull Up | 1x4 | from Overhead Press | progress lp(5lb)",
+                        "1.1 Overhead Press | 1x4 | progress custom() {~ ~}",
+                        "1.1 Squat | 1x1 | progress custom() {~ ~}",
+                        "1.2 Pull Up | 1x1 | progress lp(5lb)",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "4:0 \"Overhead Press\" => Resolve(KnownExercise)",
+                        "7:0 \"Pull Up\" => Resolve(KnownExercise)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up[1-2] / ...Overhead Press\nOverhead Press[1-2] / 1x4 / progress: custom() { ...Squat }\nSquat / 1x1 / progress: custom() {~ ~}\n# Week 2\n## Day 1\n",
+                    &[
+                        "1.1 Pull Up[1-2] | 1x4 | from Overhead Press[1-2] | progress custom() {~ ~}",
+                        "1.1 Overhead Press[1-2] | 1x4 | progress custom() {~ ~}",
+                        "1.1 Squat | 1x1 | progress custom() {~ ~}",
+                        "2.1 Pull Up[1-2] | 1x4 | from Overhead Press[1-2] | progress custom() {~ ~}",
+                        "2.1 Overhead Press[1-2] | 1x4 | progress custom() {~ ~}",
+                        "3:0 \"Pull Up[1-2]\" => Resolve(KnownExercise)",
+                        "3:15 in week 1 \"...Overhead Press\" => Resolve(TargetWithOwnScript)",
+                        "4:0 \"Overhead Press[1-2]\" => Resolve(KnownExercise)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / ...Overhead Press\nOverhead Press / 1x4 / progress: custom() {~ ~} / update: custom() { ...Squat }\nSquat / 1x1 / update: custom() {~ ~}\n",
+                    &[
+                        "1.1 Pull Up | 1x4 | from Overhead Press | progress custom() {~ ~} | update custom() {~ ~}",
+                        "1.1 Overhead Press | 1x4 | progress custom() {~ ~} | update custom() {~ ~}",
+                        "1.1 Squat | 1x1 | update custom() {~ ~}",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "3:10 in week 1 \"...Overhead Press\" => Resolve(TargetWithOwnScript)",
+                        "4:0 \"Overhead Press\" => Resolve(KnownExercise)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / ...Overhead Press\nOverhead Press / 1x4 / progress: custom() { ...Overhead Press }\n",
+                    &[
+                        "1.1 Pull Up | 1x4 | from Overhead Press | progress custom() { ...Overhead Press }",
+                        "1.1 Overhead Press | 1x4 | progress custom() { ...Overhead Press }",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "3:10 in week 1 \"...Overhead Press\" => Resolve(TargetWithOwnScript)",
+                        "4:0 \"Overhead Press\" => Resolve(KnownExercise)",
+                        "4:23 in week 1 \"progress: custom() { ...Overhead Press }\" => Resolve(TargetWithScript)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / ...Overhead Press[1:1]\nOverhead Press / 1x4\nSquat / 1x1 / progress: custom() {~ ~}\n## Day 2\nOverhead Press / 1x4 / progress: custom() { ...Squat }\n",
+                    &[
+                        "1.1 Pull Up | 1x4 | from Overhead Press | progress custom() {~ ~}",
+                        "1.1 Overhead Press | 1x4 | progress custom() {~ ~}",
+                        "1.1 Squat | 1x1 | progress custom() {~ ~}",
+                        "1.2 Overhead Press | 1x4 | progress custom() {~ ~}",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "3:10 in week 1 \"...Overhead Press[1:1]\" => Resolve(TargetWithOwnScript)",
+                        "4:0 \"Overhead Press\" => Resolve(KnownExercise)",
+                        "7:0 \"Overhead Press\" => Resolve(KnownExercise)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / ...Overhead Press[1:1]\nOverhead Press / 1x4\nSquat / 1x1 / progress: custom() {~ ~}\n## Day 2\nOverhead Press / 1x4 / used: none / progress: custom() { ...Squat }\n",
+                    &[
+                        "1.1 Pull Up | 1x4 | from Overhead Press | progress custom() {~ ~}",
+                        "1.1 Squat | 1x1 | progress custom() {~ ~}",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "3:0 in week 1 \"Pull Up\" => Resolve(TargetWithOwnScript)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / ...Overhead Press\nOverhead Press / 1x4 / used: none / progress: custom() {~ ~} / update: custom() { ...Squat }\nSquat / 1x1 / update: custom() {~ ~}\n",
+                    &[
+                        "1.1 Pull Up | 1x4 | from Overhead Press | progress custom() {~ ~} | update custom() {~ ~}",
+                        "1.1 Squat | 1x1 | update custom() {~ ~}",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "3:0 in week 1 \"Pull Up\" => Resolve(TargetWithOwnScript)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / ...Overhead Press / update: custom() {~ ~}\nOverhead Press / 1x4 / progress: custom() {~ ~} / update: custom() { ...Squat }\nSquat / 1x1 / update: custom() {~ ~}\n",
+                    &[
+                        "1.1 Pull Up | 1x4 | from Overhead Press | progress custom() {~ ~} | update custom() {~ ~}",
+                        "1.1 Overhead Press | 1x4 | progress custom() {~ ~} | update custom() {~ ~}",
+                        "1.1 Squat | 1x1 | update custom() {~ ~}",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "4:0 \"Overhead Press\" => Resolve(KnownExercise)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / 2x2\nOverhead Press / 1x4 / progress: custom() { ...Squat }\nSquat / 1x1 / progress: custom() {~ ~}\n## Day 2\nPull Up / ...Overhead Press\n",
+                    &[
+                        "1.1 Pull Up | 2x2 | progress custom() {~ ~}",
+                        "1.1 Overhead Press | 1x4 | progress custom() {~ ~}",
+                        "1.1 Squat | 1x1 | progress custom() {~ ~}",
+                        "1.2 Pull Up | 1x4 | from Overhead Press | progress custom() {~ ~}",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "4:0 \"Overhead Press\" => Resolve(KnownExercise)",
+                        "7:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "7:10 in week 1 \"...Overhead Press\" => Resolve(TargetWithOwnScript)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / ...Overhead Press\nOverhead Press / 1x4 / progress: custom() {~ ~}\n## Day 2\nPull Up / ...Squat\nSquat / 1x1 / progress: custom() { ...Overhead Press }\n",
+                    &[
+                        "1.1 Pull Up | 1x4 | from Overhead Press | progress custom() {~ ~}",
+                        "1.1 Overhead Press | 1x4 | progress custom() {~ ~}",
+                        "1.2 Pull Up | 1x1 | from Squat | progress custom() {~ ~}",
+                        "1.2 Squat | 1x1 | progress custom() {~ ~}",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "4:0 \"Overhead Press\" => Resolve(KnownExercise)",
+                        "6:0 \"Pull Up\" => Resolve(KnownExercise)",
+                    ],
+                ),
+            ],
         );
     }
 
     #[test]
-    fn a_chain_of_copied_progressions_has_one_script() {
-        let chain = "# Base\n## Heavy\n\
-                     Log Press / progress: custom() {~ one ~}\n\
-                     Keg Load / progress: custom() { ...Log Press }\n\
-                     # Build\n## Heavy\n\
-                     Log Press | Yoke Walk / progress: custom() {~ two ~}\n\
-                     Keg Load / progress: custom() { ...Log Press }\n\
-                     Sled Drag / ...Keg Load\n\
-                     # Peak\n## Heavy\n\
-                     Sled Drag / progress: custom() { ...Log Press }\n\
-                     Tyre Flip / ...Sled Drag\n";
-        assert_eq!(errors_except_unknown_names(chain), []);
-        let (one, two) = ("custom() {~ one ~}", "custom() {~ two ~}");
-        assert_eq!(
-            progress(chain),
-            [
-                vec![vec![one, one]],
-                vec![vec![two, one, one]],
-                vec![vec![one, one]]
-            ]
-        );
-        let through_a_later_week = "# Base\n## Heavy\n\
-                                    Keg Load / ...Atlas Stone[3:1]\n\
-                                    # Build\n## Heavy\n\
-                                    Keg Load / progress: custom() { ...Log Press }\n\
-                                    Sled Drag / ...Keg Load\n\
-                                    # Peak\n## Heavy\n\
-                                    Log Press / progress: custom() {~ one ~}\n\
-                                    Atlas Stone / progress: custom() { ...Log Press }\n";
-        assert_eq!(errors_except_unknown_names(through_a_later_week), []);
-        assert_eq!(
-            progress(through_a_later_week),
-            [vec![vec![one]], vec![vec![one, one]], vec![vec![one, one]]]
+    fn a_script_reuse_error_is_on_the_line_of_an_earlier_week_copy_that_writes_the_same_call() {
+        check(
+            resolved,
+            &[
+                (
+                    "# Week 1\n## Day 1\nBench Press / 1x1\n## Day 2\nPull Up / 1x1 / progress: custom() { ...Deadlift }\n# Week 2\n## Day 1\nPull Up[1-2] / 1x1 / progress: custom() { ...Deadlift }\n",
+                    &[
+                        "1.1 Pull Up[1-2] | 1x1 | progress custom() { ...Deadlift }",
+                        "1.1 Bench Press | 1x1",
+                        "1.2 Pull Up | 1x1 | progress custom() { ...Deadlift }",
+                        "2.1 Pull Up[1-2] | 1x1 | progress custom() { ...Deadlift }",
+                        "5:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "8:0 \"Pull Up[1-2]\" => Resolve(KnownExercise)",
+                        "8:21 in week 1 \"progress: custom() { ...Deadlift }\" => Resolve(ReuseTarget)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nBench Press / 1x1\n## Day 2\nPull Up / 1x1 / progress: custom() { ...Deadlift }\n# Week 2\n## Day 1\nPull Up[1-2] / 1x1\n",
+                    &[
+                        "1.1 Pull Up[1-2] | 1x1",
+                        "1.1 Bench Press | 1x1",
+                        "1.2 Pull Up | 1x1 | progress custom() { ...Deadlift }",
+                        "2.1 Pull Up[1-2] | 1x1 | progress custom() { ...Deadlift }",
+                        "5:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "5:16 in week 1 \"progress: custom() { ...Deadlift }\" => Resolve(ReuseTarget)",
+                        "8:0 \"Pull Up[1-2]\" => Resolve(KnownExercise)",
+                    ],
+                ),
+            ],
         );
     }
 
     #[test]
-    fn exercises_that_copy_their_progression_from_each_other_have_one_script() {
-        let source = "# Base\n## Heavy\n\
-                      Tyre Flip / ...Keg Load[2:1]\n\
-                      Keg Load / ...Sled Drag[3:1]\n\
-                      Sled Drag / ...Keg Load[2:1]\n\
-                      # Build\n## Heavy\n\
-                      Log Press | Yoke Walk / progress: custom() {~ two ~}\n\
-                      Keg Load / progress: custom() { ...Log Press }\n\
-                      # Peak\n## Heavy\n\
-                      Log Press / progress: custom() {~ three ~}\n\
-                      Sled Drag / progress: custom() { ...Log Press }\n";
-        assert_eq!(errors_except_unknown_names(source), []);
-        let (two, three) = ("custom() {~ two ~}", "custom() {~ three ~}");
-        assert_eq!(
-            progress(source),
-            [
-                vec![vec![three, three, three]],
-                vec![vec![two, three]],
-                vec![vec![three, three]]
-            ]
+    fn a_script_reuse_error_is_at_its_own_call_when_an_earlier_week_copy_writes_another() {
+        check(
+            resolved,
+            &[(
+                "# Week 1\n## Day 1\nBench Press / 1x1\n## Day 2\nPull Up / 1x1 / progress: custom() { ...Deadlift }\n# Week 2\n## Day 1\nPull Up[1-2] / 1x1 / progress: lp(5lb)\n",
+                &[
+                    "1.1 Pull Up[1-2] | 1x1 | progress custom() { ...Deadlift }",
+                    "1.1 Bench Press | 1x1",
+                    "1.2 Pull Up | 1x1 | progress custom() { ...Deadlift }",
+                    "2.1 Pull Up[1-2] | 1x1 | progress custom() { ...Deadlift }",
+                    "5:0 \"Pull Up\" => Resolve(KnownExercise)",
+                    "5:16 in week 1 \"progress: custom() { ...Deadlift }\" => Resolve(ReuseTarget)",
+                    "8:0 \"Pull Up[1-2]\" => Resolve(KnownExercise)",
+                    "8:21 in week 2 \"progress: lp(5lb)\" => Resolve(OneProgressionPerExercise)",
+                ],
+            )],
         );
     }
 
     #[test]
-    fn a_copied_progression_its_exercise_does_not_use_keeps_the_script_its_line_names() {
-        let source = "# Base\n## Heavy\n\
-                      Keg Load / progress: lp(5lb)\n\
-                      # Build\n## Heavy\n\
-                      Log Press / progress: custom() {~ a ~}\n\
-                      Keg Load / progress: custom() { ...Log Press }\n\
-                      # Peak\n## Heavy\n\
-                      Sled Drag / ...Keg Load[2:1]\n";
-        let written = "progress: custom() { ...Log Press }";
-        assert_eq!(
-            errors_except_unknown_names(source),
-            [error_in_week(7, 11, 2, written, OneProgressionPerExercise)]
-        );
-        let script = "custom() {~ a ~}";
-        assert_eq!(
-            progress(source),
-            [
-                vec![vec!["lp(5lb)"]],
-                vec![vec![script, "lp(5lb)"]],
-                vec![vec![script]]
-            ]
-        );
-    }
-
-    #[test]
-    fn a_script_that_reuses_its_own_copy_is_the_same_error_in_either_order() {
-        for key in ["progress", "update"] {
-            let keg = format!("Keg Load / {key}: custom() {{ ...Sled Drag }}\n");
-            let sled = "Sled Drag / ...Keg Load\n";
-            let column = "Keg Load / : custom() { ".len() + key.len();
-            for (line, source) in [
-                (3, format!("# Base\n## Heavy\n{keg}{sled}")),
-                (4, format!("# Base\n## Heavy\n{sled}{keg}")),
-            ] {
-                assert_eq!(
-                    errors_except_unknown_names(&source),
-                    [error_in_week(
-                        line,
-                        column,
-                        1,
-                        "...Sled Drag",
-                        TargetWithScript
-                    )],
-                    "{source}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn a_copied_script_that_fails_is_one_error_in_the_first_week_its_own_line_fails() {
-        let source = "# Base\n## Heavy\n\
-                      Sled Drag / ...Keg Load[3:1]\n\
-                      Log Press / update: custom() {~ u ~}\n\
-                      Keg Load [1-3] / update: custom() { ...Log Press }\n\
-                      # Build\n## Heavy\n# Peak\n## Heavy\n";
-        assert_eq!(
-            errors_except_unknown_names(source),
-            [error_in_week(5, 36, 2, "...Log Press", ReuseTarget)]
-        );
-        let kept = "custom() { ...Log Press }";
-        let own = "custom() {~ u ~}";
-        assert_eq!(
-            updates(source),
-            [
-                vec![vec![kept, own, own]],
-                vec![vec![kept]],
-                vec![vec![kept]]
-            ]
+    fn a_script_reuse_error_is_on_the_first_line_that_takes_the_progression() {
+        check(
+            resolved,
+            &[
+                (
+                    "# Week 1\n## Day 1\nPull Up / 2x7 / progress: none\n# Week 2\n## Day 1\nPull Up / 3x4 / progress: custom() { ...Deadlift }\n",
+                    &[
+                        "1.1 Pull Up | 2x7",
+                        "2.1 Pull Up | 3x4 | progress custom() { ...Deadlift }",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "6:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "6:16 in week 2 \"progress: custom() { ...Deadlift }\" => Resolve(ReuseTarget)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nBench Press / 1x1\n## Day 2\n# Week 2\n## Day 1\nPull Up / 3x4 / progress: custom() { ...Deadlift }\n## Day 2\n# Week 3\n## Day 1\n## Day 2\nPull Up[1-3] / 2x2\n",
+                    &[
+                        "1.1 Bench Press | 1x1",
+                        "1.2 Pull Up[1-3] | 2x2",
+                        "2.1 Pull Up | 3x4 | progress custom() { ...Deadlift }",
+                        "2.2 Pull Up[1-3] | 2x2",
+                        "3.2 Pull Up[1-3] | 2x2 | progress custom() { ...Deadlift }",
+                        "7:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "7:16 in week 2 \"progress: custom() { ...Deadlift }\" => Resolve(ReuseTarget)",
+                        "12:0 \"Pull Up[1-3]\" => Resolve(KnownExercise)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nBench Press / 1x1\n## Day 2\n# Week 2\n## Day 1\nPull Up / 3x4 / progress: custom() { ...Deadlift }\n## Day 2\n# Week 3\n## Day 1\n## Day 2\nPull Up[1-3] / 2x2 / progress: none\n",
+                    &[
+                        "1.1 Bench Press | 1x1",
+                        "1.2 Pull Up[1-3] | 2x2",
+                        "2.1 Pull Up | 3x4 | progress custom() { ...Deadlift }",
+                        "2.2 Pull Up[1-3] | 2x2",
+                        "3.2 Pull Up[1-3] | 2x2",
+                        "7:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "7:16 in week 2 \"progress: custom() { ...Deadlift }\" => Resolve(ReuseTarget)",
+                        "12:0 \"Pull Up[1-3]\" => Resolve(KnownExercise)",
+                    ],
+                ),
+            ],
         );
     }
 
     #[test]
-    fn a_line_on_one_of_the_several_days_does_not_count_for_its_own_reused_script() {
-        let own = "Log Press | Yoke Walk / progress: custom() { ...Log Press }";
-        let script = "Log Press / progress: custom() {~ a ~}";
-        let other = "Log Press | Sled Drag / progress: custom() {~ b ~}";
-        let source = |days: &[&str]| {
-            let days: String = days.iter().map(|day| format!("## Day\n{day}\n")).collect();
-            format!("# Base\n{days}")
-        };
-        let both = format!("{own}\n{other}");
-        for (days, line) in [
-            (vec![own, script, script], None),
-            (vec![script, own, script], None),
-            (vec![script, script, own], None),
-            (vec![other, own, script], Some(5)),
-            (vec![script, own, other], Some(5)),
-            (vec![own, script, script, other], Some(3)),
-            (vec![other, script, script, own], Some(9)),
-            (vec![script, &both, script], Some(5)),
-        ] {
-            let source = source(&days);
-            let errors =
-                line.map(|line| error_in_week(line, 45, 1, "...Log Press", TargetOnOneDay));
-            assert_eq!(
-                errors_except_unknown_names(&source),
-                errors.into_iter().collect::<Vec<_>>(),
-                "{source}"
-            );
-        }
+    fn a_progression_copied_from_a_template_may_have_a_template_script() {
+        check(
+            resolved,
+            &[
+                (
+                    "# Week 1\n## Day 1\nPull Up / ...Overhead Press\nOverhead Press / 1x4 / used: none / progress: custom() { ...Squat }\nSquat / 1x1 / progress: custom() {~ ~}\n",
+                    &[
+                        "1.1 Pull Up | 1x4 | from Overhead Press | progress custom() {~ ~}",
+                        "1.1 Squat | 1x1 | progress custom() {~ ~}",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "3:0 in week 1 \"Pull Up\" => Resolve(TargetWithOwnScript)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / ...Overhead Press\nOverhead Press / 1x4 / progress: custom() { ...Squat }\nSquat / 1x1 / used: none / progress: custom() {~ ~}\n",
+                    &[
+                        "1.1 Pull Up | 1x4 | from Overhead Press | progress custom() {~ ~}",
+                        "1.1 Overhead Press | 1x4 | progress custom() {~ ~}",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "3:10 in week 1 \"...Overhead Press\" => Resolve(TargetWithOwnScript)",
+                        "4:0 \"Overhead Press\" => Resolve(KnownExercise)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / ...Overhead Press\nOverhead Press / 1x4 / used: none / progress: custom() { ...Squat }\nSquat / 1x1 / used: none / progress: custom() {~ ~}\n",
+                    &[
+                        "1.1 Pull Up | 1x4 | from Overhead Press | progress custom() {~ ~}",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / ...Overhead Press\nOverhead Press / 1x4 / used: none / progress: custom(a: 1) { ...Squat }\nSquat / 1x1 / used: none / progress: custom(a: 1) {~ ~}\n",
+                    &[
+                        "1.1 Pull Up | 1x4 | from Overhead Press | progress custom(a: 1) {~ ~}",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / ...Overhead Press\nOverhead Press / 1x4 / used: none / progress: custom() { ...Deadlift }\n",
+                    &[
+                        "1.1 Pull Up | 1x4 | from Overhead Press | progress custom() { ...Deadlift }",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "3:0 in week 1 \"Pull Up\" => Resolve(TargetWithOwnScript)",
+                        "4:36 in week 1 \"progress: custom() { ...Deadlift }\" => Resolve(ReuseTarget)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / ...Overhead Press\nOverhead Press / 1x4 / used: none / progress: custom() {~ ~} / update: custom() { ...Squat }\nSquat / 1x1 / used: none / update: custom() {~ ~}\n",
+                    &[
+                        "1.1 Pull Up | 1x4 | from Overhead Press | progress custom() {~ ~} | update custom() {~ ~}",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / ...Overhead Press\nOverhead Press / 1x4 / used: none / progress: custom() { ...Squat }\nSquat / 1x1 / used: none / progress: custom() { ...Deadlift }\nDeadlift / 1x1 / used: none / progress: custom() {~ ~}\n",
+                    &[
+                        "1.1 Pull Up | 1x4 | from Overhead Press | progress custom() {~ ~}",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "3:0 in week 1 \"Pull Up\" => Resolve(TargetWithOwnScript)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / ...Overhead Press\nOverhead Press / 1x4 / used: none / progress: custom() { ...Squat }\nSquat / 1x1 / used: none / progress: lp(5lb)\n",
+                    &[
+                        "1.1 Pull Up | 1x4 | from Overhead Press | progress custom() { ...Squat }",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "3:0 in week 1 \"Pull Up\" => Resolve(TargetWithOwnScript)",
+                        "4:36 in week 1 \"progress: custom() { ...Squat }\" => Resolve(TargetWithScript)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / ...Overhead Press\nOverhead Press / 1x4 / used: none / progress: custom() { ...Squat }\nSquat / 1x1 / progress: custom() {~ ~}\n## Day 2\nSquat / 1x1 / used: none\n",
+                    &[
+                        "1.1 Pull Up | 1x4 | from Overhead Press | progress custom() {~ ~}",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / ...Overhead Press\nOverhead Press / 1x4 / used: none / progress: custom() { ...Squat }\nSquat / 1x1 / used: none\n",
+                    &[
+                        "1.1 Pull Up | 1x4 | from Overhead Press | progress custom() { ...Squat }",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "3:0 in week 1 \"Pull Up\" => Resolve(TargetWithOwnScript)",
+                        "4:36 in week 1 \"progress: custom() { ...Squat }\" => Resolve(TargetWithScript)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nSquat, dumbbell / ...Bench Press\n## Day 2\nBench Press\nBent Over Row / used: none\n# Week 2\n## Day 1\nBench Press / used: none / progress: custom() { ...Bent Over Row }\n",
+                    &[
+                        "1.1 Squat, dumbbell | no sets | from Bench Press | progress custom() { ...Bent Over Row }",
+                        "3:0 in week 1 \"Squat, dumbbell\" => Resolve(TargetWithOwnScript)",
+                        "5:0 in week 2 \"Bench Press\" => Resolve(TargetWithScript)",
+                    ],
+                ),
+            ],
+        );
     }
 
     #[test]
-    fn a_progression_script_found_on_several_days_must_be_of_one_exercise() {
-        let source = |heavy: &str, light: &str| {
-            format!(
-                "# Base\n## Heavy\n{heavy}\n## Light\n{light}\n## Spare\n\
-                 Keg Load / progress: custom() {{ ...Log Press }}\n"
-            )
-        };
-        let script = "Log Press / progress: custom() {~ own ~}";
-        for variants in [
-            "Log Press | Yoke Walk / progress: lp(5lb)",
-            "Log Press | Yoke Walk / progress: custom() {~ other ~}",
-        ] {
-            for source in [source(variants, script), source(script, variants)] {
-                assert_eq!(
-                    errors_except_unknown_names(&source),
-                    [error_in_week(7, 32, 1, "...Log Press", TargetOnOneDay)],
-                    "{source}"
-                );
-                assert_eq!(progress(&source)[0][2], ["custom() { ...Log Press }"]);
-            }
-        }
-        let both = "Log Press | Yoke Walk / progress: custom() {~ both ~}";
-        let source = source(both, "log press | yoke walk");
-        assert_eq!(errors_except_unknown_names(&source), []);
-        assert_eq!(progress(&source)[0][2], ["custom() {~ both ~}"]);
+    fn a_reuse_of_a_script_that_a_template_writes_takes_the_template_script() {
+        check(
+            resolved,
+            &[
+                (
+                    "# Week 1\n## Day 1\nPull Up / 1x1 / progress: custom() { ...Overhead Press }\nOverhead Press / 1x1 / progress: custom() { ...Squat }\nSquat / 1x1 / progress: custom() {~ ~}\n",
+                    &[
+                        "1.1 Pull Up | 1x1 | progress custom() { ...Overhead Press }",
+                        "1.1 Overhead Press | 1x1 | progress custom() {~ ~}",
+                        "1.1 Squat | 1x1 | progress custom() {~ ~}",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "3:16 in week 1 \"progress: custom() { ...Overhead Press }\" => Resolve(TargetWithScript)",
+                        "4:0 \"Overhead Press\" => Resolve(KnownExercise)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / 1x1 / progress: custom() { ...Overhead Press }\nOverhead Press / 1x1 / progress: custom() { ...Squat }\nSquat / 1x1 / used: none / progress: custom() {~ ~}\n",
+                    &[
+                        "1.1 Pull Up | 1x1 | progress custom() {~ ~}",
+                        "1.1 Overhead Press | 1x1 | progress custom() {~ ~}",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "4:0 \"Overhead Press\" => Resolve(KnownExercise)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / 1x1 / progress: custom() { ...Overhead Press }\nOverhead Press / 1x1 / used: none / progress: custom() { ...Squat }\nSquat / 1x1 / progress: custom() {~ ~}\n",
+                    &[
+                        "1.1 Pull Up | 1x1 | progress custom() { ...Overhead Press }",
+                        "1.1 Squat | 1x1 | progress custom() {~ ~}",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "3:16 in week 1 \"progress: custom() { ...Overhead Press }\" => Resolve(TargetWithScript)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / 1x1 / progress: custom() { ...Overhead Press }\nOverhead Press / 1x1 / used: none / progress: custom() { ...Squat }\nSquat / 1x1 / used: none / progress: custom() {~ ~}\n",
+                    &[
+                        "1.1 Pull Up | 1x1 | progress custom() {~ ~}",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nSquat / 1x1 / used: none / progress: custom() {~ ~}\nOverhead Press / 1x1 / progress: custom() { ...Squat }\nPull Up / 1x1 / progress: custom() { ...Overhead Press }\n",
+                    &[
+                        "1.1 Overhead Press | 1x1 | progress custom() {~ ~}",
+                        "1.1 Pull Up | 1x1 | progress custom() {~ ~}",
+                        "4:0 \"Overhead Press\" => Resolve(KnownExercise)",
+                        "5:0 \"Pull Up\" => Resolve(KnownExercise)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nPull Up / 1x1 / progress: custom() { ...Overhead Press }\nOverhead Press / 1x1 / progress: custom() { ...Squat }\nSquat / 1x1 / used: none / progress: custom() { ...Deadlift }\nDeadlift / 1x1 / used: none / progress: custom() {~ ~}\n",
+                    &[
+                        "1.1 Pull Up | 1x1 | progress custom() { ...Overhead Press }",
+                        "1.1 Overhead Press | 1x1 | progress custom() {~ ~}",
+                        "3:0 \"Pull Up\" => Resolve(KnownExercise)",
+                        "3:16 in week 1 \"progress: custom() { ...Overhead Press }\" => Resolve(TargetWithScript)",
+                        "4:0 \"Overhead Press\" => Resolve(KnownExercise)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nSquat / ...Deadlift / progress: custom() {~ ~}\nDeadlift / 1x1\nBench Press / 1x1 / progress: custom() { ...Squat }\n",
+                    &[
+                        "1.1 Squat | 1x1 | from Deadlift | progress custom() {~ ~}",
+                        "1.1 Deadlift | 1x1",
+                        "1.1 Bench Press | 1x1 | progress custom() {~ ~}",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nDeadlift / ...Bench Press / progress: custom() { ...Bent Over Row }\nBench Press, barbell\nBench Press, dumbbell / progress: custom() { ...Deadlift }\nBent Over Row, barbell / used: none / progress: custom(a: 1) {~ ~}\n",
+                    &[
+                        "1.1 Deadlift | no sets | from Bench Press, barbell | progress custom() { ...Bent Over Row }",
+                        "1.1 Bench Press, barbell | no sets",
+                        "1.1 Bench Press, dumbbell | no sets | progress custom() { ...Deadlift }",
+                        "3:28 in week 1 \"progress: custom() { ...Bent Over Row }\" => Resolve(ReuseTarget)",
+                        "5:24 in week 1 \"progress: custom() { ...Deadlift }\" => Resolve(TargetWithScript)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nDeadlift / 1x1 / progress: custom() { ...Bent Over Row }\nBench Press, dumbbell / progress: custom() { ...Deadlift }\nBent Over Row, barbell / used: none / progress: custom(a: 1) {~ ~}\n",
+                    &[
+                        "1.1 Deadlift | 1x1 | progress custom() { ...Bent Over Row }",
+                        "1.1 Bench Press, dumbbell | no sets | progress custom() { ...Deadlift }",
+                        "3:17 in week 1 \"progress: custom() { ...Bent Over Row }\" => Resolve(ReuseTarget)",
+                        "4:24 in week 1 \"progress: custom() { ...Deadlift }\" => Resolve(TargetWithScript)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nDeadlift / 1x1\n## Day 2\nDeadlift / ...Bench Press / progress: custom() { ...Bent Over Row }\nBench Press, barbell\nBench Press, dumbbell / progress: custom() { ...Deadlift }\nBent Over Row, barbell / used: none / progress: custom(a: 1) {~ ~}\n",
+                    &[
+                        "1.1 Deadlift | 1x1 | progress custom() { ...Bent Over Row }",
+                        "1.2 Deadlift | no sets | from Bench Press, barbell | progress custom() { ...Bent Over Row }",
+                        "1.2 Bench Press, barbell | no sets",
+                        "1.2 Bench Press, dumbbell | no sets | progress custom() { ...Deadlift }",
+                        "3:0 in week 1 \"Deadlift\" => Resolve(ReuseTarget)",
+                        "7:24 in week 1 \"progress: custom() { ...Deadlift }\" => Resolve(TargetWithScript)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nDeadlift / ...Bench Press / update: custom() { ...Bent Over Row }\nBench Press, barbell\nBench Press, dumbbell / update: custom() { ...Deadlift }\nBent Over Row, barbell / used: none / update: custom(a: 1) {~ ~}\n",
+                    &[
+                        "1.1 Deadlift | no sets | from Bench Press, barbell | update custom() { ...Bent Over Row }",
+                        "1.1 Bench Press, barbell | no sets",
+                        "1.1 Bench Press, dumbbell | no sets | update custom() { ...Deadlift }",
+                        "3:28 in week 1 \"update: custom() { ...Bent Over Row }\" => Resolve(ReuseTarget)",
+                        "5:24 in week 1 \"update: custom() { ...Deadlift }\" => Resolve(TargetWithScript)",
+                        "6:46 \"custom\" => Property(NoStateVariables)",
+                    ],
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_failed_set_reuse_is_reported_where_it_fails() {
+        check(
+            resolved,
+            &[
+                (
+                    "# Week 1\n## Day 1\nBench Press[3-4]\n# Week 2\n## Day 1\nDeadlift / update: custom() {~ ~}\nBench Press / ...Bent Over Row / update: custom() { ...Deadlift }\n# Week 3\n## Day 1\n",
+                    &[
+                        "1.1 Bench Press[3-4] | no sets | update custom() {~ ~}",
+                        "2.1 Deadlift | no sets | update custom() {~ ~}",
+                        "2.1 Bench Press | no sets | update custom() {~ ~}",
+                        "3.1 Bench Press[3-4] | no sets | update custom() {~ ~}",
+                        "7:14 in week 2 \"...Bent Over Row\" => Resolve(ReuseTarget)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nBench Press, dumbbell / progress: custom() { ...Deadlift }\n## Day 2\nDeadlift / ...Overhead Press / progress: custom(a: 1) {~ ~}\n## Day 3\nBench Press, dumbbell\n",
+                    &[
+                        "1.1 Bench Press, dumbbell | no sets | progress custom() {~ ~}",
+                        "1.2 Deadlift | no sets | progress custom(a: 1) {~ ~}",
+                        "1.3 Bench Press, dumbbell | no sets | progress custom() {~ ~}",
+                        "5:11 in week 1 \"...Overhead Press\" => Resolve(ReuseTarget)",
+                    ],
+                ),
+                (
+                    "# Week 1\n## Day 1\nBent Over Row / progress: none\nOverhead Press / update: custom() {~ ~}\n## Day 2\nBent Over Row, barbell / ...Overhead Press[_:1]\n## Day 3\nBent Over Row, barbell / progress: custom() { ...Bent Over Row }\n",
+                    &[
+                        "1.1 Bent Over Row | no sets",
+                        "1.1 Overhead Press | no sets | update custom() {~ ~}",
+                        "1.2 Bent Over Row, barbell | no sets | from Overhead Press | progress custom() { ...Bent Over Row } | update custom() {~ ~}",
+                        "1.3 Bent Over Row, barbell | no sets | progress custom() { ...Bent Over Row } | update custom() {~ ~}",
+                        "3:0 \"Bent Over Row\" => Resolve(KnownExercise)",
+                        "4:0 \"Overhead Press\" => Resolve(KnownExercise)",
+                        "6:0 \"Bent Over Row, barbell\" => Resolve(KnownExercise)",
+                        "6:0 in week 1 \"Bent Over Row, barbell\" => Resolve(TargetWithScript)",
+                        "8:0 \"Bent Over Row, barbell\" => Resolve(KnownExercise)",
+                    ],
+                ),
+            ],
+        );
     }
 }

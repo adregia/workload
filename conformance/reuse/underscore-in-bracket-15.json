@@ -1,0 +1,6 @@
+{
+  "rules": ["reuse.underscore"],
+  "diagnostics": [
+    { "line": 3, "column": 49, "expected": "property.script-reuse-end" }
+  ]
+}

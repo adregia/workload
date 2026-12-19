@@ -201,7 +201,7 @@ fn a_malformed_expectation_is_reported() {
         (
             "unknown-key",
             r#"{"rules": ["lines.blank"], "diagnostics": [], "three": {}}"#,
-            "unknown key `three`; a case has `rules` and `diagnostics`, and may have `tree`, `structure`, `model`, `exercises`, `resolution`, `resolved`, and `note`",
+            "unknown key `three`; a case has `rules` and `diagnostics`, and may have `tree`, `structure`, `model`, `exercises`, `equipment`, `resolution`, `resolved`, and `note`",
         ),
         (
             "resolved-without-exercises",
@@ -221,12 +221,27 @@ fn a_malformed_expectation_is_reported() {
         (
             "exercises-not-an-array",
             r#"{"rules": ["lines.blank"], "diagnostics": [], "exercises": "Plank", "resolution": []}"#,
-            "exercises: expected an array of exercise names, found \"Plank\"",
+            "exercises: expected an array whose items are each an exercise name or an object with `name` and `equipment`, found \"Plank\"",
         ),
         (
             "exercises-not-names",
             r#"{"rules": ["lines.blank"], "diagnostics": [], "exercises": ["Plank", 2], "resolution": []}"#,
-            "exercises: expected an array of exercise names, found [\"Plank\",2]",
+            "exercises: expected an array whose items are each an exercise name or an object with `name` and `equipment`, found [\"Plank\",2]",
+        ),
+        (
+            "exercise-object-with-a-third-key",
+            r#"{"rules": ["lines.blank"], "diagnostics": [], "exercises": [{"name": "Plank", "equipment": null, "kind": 1}], "resolution": []}"#,
+            "exercises: expected an array whose items are each an exercise name or an object with `name` and `equipment`, found [{\"name\":\"Plank\",\"equipment\":null,\"kind\":1}]",
+        ),
+        (
+            "exercise-object-without-a-name",
+            r#"{"rules": ["lines.blank"], "diagnostics": [], "exercises": [{"equipment": "sled", "kind": 1}], "resolution": []}"#,
+            "exercises: expected an array whose items are each an exercise name or an object with `name` and `equipment`, found [{\"equipment\":\"sled\",\"kind\":1}]",
+        ),
+        (
+            "exercise-object-with-a-numeric-equipment",
+            r#"{"rules": ["lines.blank"], "diagnostics": [], "exercises": [{"name": "Plank", "equipment": 2}], "resolution": []}"#,
+            "exercises: expected an array whose items are each an exercise name or an object with `name` and `equipment`, found [{\"name\":\"Plank\",\"equipment\":2}]",
         ),
         (
             "note-not-a-string",
@@ -337,7 +352,7 @@ fn a_structure_expectation_is_matched_against_the_structure_errors_of_the_progra
         "diagnostics": [],
         "structure": [
             {"line": 1, "column": 0, "found": "Plank", "expected": "program.day-line"},
-            {"line": 3, "found": "  Hollow Hold"}
+            {"line": 3, "found": "Hollow Hold"}
         ]
     }"#;
     assert_eq!(case_failures("structure-passes", input, passes), [""; 0]);
@@ -347,7 +362,7 @@ fn a_structure_expectation_is_matched_against_the_structure_errors_of_the_progra
         "structure": [{"line": 2, "expected": "program.day-line"}]
     }"#;
     let expected = [
-        "conformance/lines/case.json: structure: expected length 1, actual length 2\n  expected: [{\"line\":2,\"expected\":\"program.day-line\"}]\n  actual:   [{\"line\":1,\"column\":0,\"found\":\"Plank\",\"expected\":\"program.day-line\",\"week\":null},{\"line\":3,\"column\":0,\"found\":\"  Hollow Hold\",\"expected\":\"program.day-line\",\"week\":null}]",
+        "conformance/lines/case.json: structure: expected length 1, actual length 2\n  expected: [{\"line\":2,\"expected\":\"program.day-line\"}]\n  actual:   [{\"line\":1,\"column\":0,\"found\":\"Plank\",\"expected\":\"program.day-line\",\"week\":null},{\"line\":3,\"column\":2,\"found\":\"Hollow Hold\",\"expected\":\"program.day-line\",\"week\":null}]",
     ];
     assert_eq!(case_failures("structure-differs", input, differs), expected);
 }
@@ -365,7 +380,7 @@ fn a_resolution_and_a_resolved_expectation_are_matched_against_the_resolver_give
         ],
         "resolved": {"weeks": [{"week": 1, "days": [{"day": 1, "exercises": [
             {"exercise": {"label": null, "names": ["plank"]}, "setVariations": [{"sets": [{}, {}, {}]}]},
-            {"setVariations": []},
+            {"setVariations": [{"sets": []}]},
             {"variants": [{"name": "Bird Dog", "current": true}]}
         ]}]}], "progressions": []}
     }"#;
@@ -382,6 +397,28 @@ fn a_resolution_and_a_resolved_expectation_are_matched_against_the_resolver_give
         "conformance/lines/case.json: resolved.weeks[0].name: values differ\n  expected: \"Peak\"\n  actual:   \"Base\"",
     ];
     assert_eq!(case_failures("resolved-differs", input, differs), expected);
+}
+
+#[test]
+fn an_exercise_object_takes_its_keys_in_either_order_and_a_null_equipment() {
+    let input = "# Base\n## Mon\nPlank / 3x30\nHollow Hold / 2x20\n";
+    let expectation = r#"{
+        "rules": ["lines.blank"],
+        "diagnostics": [],
+        "exercises": [
+            {"equipment": "mat", "name": "Plank"},
+            {"name": "Hollow Hold", "equipment": null}
+        ],
+        "resolution": [],
+        "resolved": {"weeks": [{"days": [{"exercises": [
+            {"exercise": {"names": ["plank"], "equipment": ["mat"]}},
+            {"exercise": {"names": ["hollow hold"], "equipment": [null]}}
+        ]}]}]}
+    }"#;
+    assert_eq!(
+        case_failures("exercise-objects", input, expectation),
+        [""; 0]
+    );
 }
 
 #[test]

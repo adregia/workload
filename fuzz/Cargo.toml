@@ -39,3 +39,10 @@ path = "fuzz_targets/resolve.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "evaluate"
+path = "fuzz_targets/evaluate.rs"
+test = false
+doc = false
+bench = false

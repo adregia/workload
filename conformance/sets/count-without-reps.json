@@ -1,0 +1,6 @@
+{
+  "rules": ["sets.count-needs-reps"],
+  "diagnostics": [
+    { "line": 3, "column": 14, "expected": "number.whole-number" }
+  ]
+}

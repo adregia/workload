@@ -1,0 +1,212 @@
+{
+  "rules": ["descriptions.reuse-of-copy-without-day"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Bench Press", "equipment": "barbell" },
+    { "name": "Deadlift", "equipment": "barbell" },
+    { "name": "Overhead Press", "equipment": "barbell" },
+    { "name": "Pull Up", "equipment": "bodyweight" },
+    { "name": "Squat", "equipment": "barbell" }
+  ],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "name": "Week 1",
+        "description": null,
+        "days": [
+          {
+            "day": 1,
+            "name": "Day 1",
+            "description": null,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["squat"],
+                  "equipment": ["barbell"]
+                },
+                "variants": [
+                  { "name": "Squat", "equipment": null, "current": true }
+                ],
+                "description": "about",
+                "superset": null,
+                "warmup": { "kind": "default" },
+                "setVariations": [
+                  {
+                    "variation": 1,
+                    "current": true,
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 1, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      }
+                    ]
+                  }
+                ],
+                "progression": null,
+                "update": null
+              },
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["bench press"],
+                  "equipment": ["barbell"]
+                },
+                "variants": [
+                  { "name": "Bench Press", "equipment": null, "current": true }
+                ],
+                "description": null,
+                "superset": null,
+                "warmup": { "kind": "default" },
+                "setVariations": [
+                  {
+                    "variation": 1,
+                    "current": true,
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 1, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      }
+                    ]
+                  }
+                ],
+                "progression": null,
+                "update": null
+              }
+            ]
+          },
+          {
+            "day": 2,
+            "name": "Day 2",
+            "description": null,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["deadlift"],
+                  "equipment": ["barbell"]
+                },
+                "variants": [
+                  { "name": "Deadlift", "equipment": null, "current": true }
+                ],
+                "description": "about",
+                "superset": null,
+                "warmup": { "kind": "default" },
+                "setVariations": [
+                  {
+                    "variation": 1,
+                    "current": true,
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 1, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      }
+                    ]
+                  }
+                ],
+                "progression": null,
+                "update": null
+              },
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["pull up"],
+                  "equipment": ["bodyweight"]
+                },
+                "variants": [
+                  { "name": "Pull Up", "equipment": null, "current": true }
+                ],
+                "description": "...Squat[4:1]",
+                "superset": null,
+                "warmup": { "kind": "default" },
+                "setVariations": [
+                  {
+                    "variation": 1,
+                    "current": true,
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 1, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      }
+                    ]
+                  }
+                ],
+                "progression": null,
+                "update": null
+              },
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["overhead press"],
+                  "equipment": ["barbell"]
+                },
+                "variants": [
+                  {
+                    "name": "Overhead Press",
+                    "equipment": null,
+                    "current": true
+                  }
+                ],
+                "description": "about",
+                "superset": null,
+                "warmup": { "kind": "default" },
+                "setVariations": [
+                  {
+                    "variation": 1,
+                    "current": true,
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 1, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      }
+                    ]
+                  }
+                ],
+                "progression": null,
+                "update": null
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "progressions": []
+  }
+}

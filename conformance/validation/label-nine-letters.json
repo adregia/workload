@@ -1,0 +1,13 @@
+{
+  "rules": ["validation.label-length"],
+  "diagnostics": [],
+  "exercises": [{ "name": "Squat", "equipment": "barbell" }],
+  "resolution": [
+    {
+      "line": 3,
+      "column": 12,
+      "expected": "resolve.shorter-set-label",
+      "week": null
+    }
+  ]
+}

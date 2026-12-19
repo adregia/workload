@@ -1,0 +1,6 @@
+{
+  "rules": ["properties.warmup-word"],
+  "diagnostics": [
+    { "line": 3, "column": 28, "expected": "exercise.section-end" }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "rules": ["inheritance.progress"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Bench Press", "equipment": "barbell" },
+    { "name": "Bent Over Row", "equipment": "barbell" },
+    { "name": "Squat", "equipment": "barbell" }
+  ],
+  "equipment": ["dumbbell"],
+  "resolution": [
+    {
+      "line": 3,
+      "column": 0,
+      "expected": "resolve.target-with-own-script",
+      "week": 1
+    },
+    {
+      "line": 5,
+      "column": 0,
+      "expected": "resolve.target-with-script",
+      "week": 2
+    }
+  ]
+}

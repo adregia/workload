@@ -1,0 +1,6 @@
+{
+  "rules": ["sets.second-count-and-reps"],
+  "diagnostics": [
+    { "line": 3, "column": 13, "expected": "sets.count-or-unit" }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "rules": ["lines.script-block-unclosed"],
+  "diagnostics": [
+    { "line": 3, "column": 9, "expected": "header.position" },
+    { "line": 3, "column": 12, "expected": "line.script-block-close" }
+  ]
+}

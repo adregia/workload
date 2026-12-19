@@ -13,25 +13,12 @@
             "exercises": [
               {
                 "span": { "start": { "line": 3, "column": 0 } },
-                "equipment": null,
                 "setVariations": [
                   {
                     "sets": [
-                      {
-                        "set": 1,
-                        "reps": { "min": 8 },
-                        "rest": 90
-                      },
-                      {
-                        "set": 2,
-                        "reps": { "min": 8 },
-                        "rest": 90
-                      },
-                      {
-                        "set": 3,
-                        "reps": { "min": 8 },
-                        "rest": 90
-                      }
+                      { "set": 1, "reps": { "min": 8 }, "rest": 90 },
+                      { "set": 2, "reps": { "min": 8 }, "rest": 90 },
+                      { "set": 3, "reps": { "min": 8 }, "rest": 90 }
                     ]
                   }
                 ]
@@ -48,7 +35,9 @@
             "exercises": [
               {
                 "span": { "start": { "line": 6, "column": 0 } },
-                "setVariations": []
+                "setVariations": [
+                  { "variation": 1, "current": true, "sets": [] }
+                ]
               }
             ]
           }
@@ -62,20 +51,11 @@
             "exercises": [
               {
                 "span": { "start": { "line": 9, "column": 0 } },
-                "equipment": "band",
                 "setVariations": [
                   {
                     "sets": [
-                      {
-                        "set": 1,
-                        "reps": { "min": 5 },
-                        "rest": null
-                      },
-                      {
-                        "set": 2,
-                        "reps": { "min": 5 },
-                        "rest": null
-                      }
+                      { "set": 1, "reps": { "min": 5 }, "rest": null },
+                      { "set": 2, "reps": { "min": 5 }, "rest": null }
                     ]
                   }
                 ]

@@ -1,0 +1,56 @@
+{
+  "rules": ["properties.named-arguments"],
+  "diagnostics": [],
+  "exercises": [{ "name": "Squat", "equipment": "barbell" }],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "name": "Week 1",
+        "description": null,
+        "days": [
+          {
+            "day": 1,
+            "name": "Day 1",
+            "description": null,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["squat"],
+                  "equipment": ["barbell"]
+                },
+                "variants": [
+                  { "name": "Squat", "equipment": null, "current": true }
+                ],
+                "description": null,
+                "superset": null,
+                "warmup": { "kind": "default" },
+                "setVariations": [
+                  { "variation": 1, "current": true, "sets": [] }
+                ],
+                "progression": 0,
+                "update": null
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "progressions": [
+      {
+        "exercise": {
+          "label": null,
+          "names": ["squat"],
+          "equipment": ["barbell"]
+        },
+        "progression": {
+          "kind": "sum",
+          "repsThreshold": 1,
+          "increase": { "amount": "5", "unit": "lb" }
+        }
+      }
+    ]
+  }
+}

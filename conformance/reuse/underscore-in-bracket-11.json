@@ -1,0 +1,11 @@
+{
+  "rules": ["reuse.underscore"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Bench Press", "equipment": "barbell" },
+    { "name": "Squat", "equipment": "barbell" }
+  ],
+  "resolution": [
+    { "line": 5, "column": 14, "expected": "resolve.day-in-week", "week": 1 }
+  ]
+}

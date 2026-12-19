@@ -1,0 +1,4 @@
+{
+  "rules": ["sets.rpe-plus-alone"],
+  "diagnostics": [{ "line": 3, "column": 14, "expected": "sets.set-item" }]
+}

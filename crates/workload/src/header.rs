@@ -2,57 +2,71 @@
 //!
 //! # Rules
 //!
-//! - **(doc)** A header consists of an optional label terminated by `:`, one or
-//!   more exercise variants separated by `|`, optional equipment after `,`, and
-//!   an optional position bracket `[`…`]`.
-//! - Components are located in a fixed order: the position bracket begins at
-//!   the first `[`, the label ends at the first `:` before it, and the variant
-//!   list ends at the first `,` after the label. (Our own choice.)
-//!   **(pending)** Whether upstream treats a `,` inside an exercise name as
-//!   part of the name or as the start of the equipment specification.
-//! - **(doc)** A variant may be prefixed with `!` to mark it as current, with
-//!   optional whitespace between `!` and the name. Leading and trailing
-//!   whitespace around a name is trimmed. (Our own choice for whitespace around
-//!   names.)
-//! - **(observed)** Exercise names cannot contain `/`, `{`, `}`, `(`, `)`, `#`,
-//!   `[`, `]`, `|`, `!`, or `:`, aside from the leading `!` marker noted above.
-//!   All other characters (including digits, `-`, `'`, and non-ASCII letters)
-//!   are valid name text. Labels and equipment follow the same restriction. (Our
-//!   own choice for labels and equipment.)
-//!   **(observed)** A `|` appearing before the label's `:` is rejected as an
-//!   error.
+//! - **(doc)** A header consists of one or more exercise variants separated
+//!   by `|` and an optional position bracket `[`…`]`. A variant is an optional
+//!   label terminated by `:`, an exercise name, and optional equipment after
+//!   `,`.
+//! - The position bracket begins at the first `[`, and the variants are split
+//!   at each `|` before it. Within a variant, the label ends at the first `:`
+//!   and the name ends at the first `,` after the label. (Our own choice.)
+//! - **(observed)** Each variant may have its own equipment. The equipment is
+//!   everything after the name's `,`, kept as written with surrounding
+//!   whitespace trimmed, so it may be empty or contain another `,`. The
+//!   resolver decides whether the name and equipment are known.
+//! - **(observed)** The label of the first variant is the line's label. A
+//!   label on a later variant is accepted and dropped. A `|` appearing before
+//!   the first label's `:` splits the variants there, so the text before it is
+//!   a variant of its own.
+//! - **(doc)** A variant may be prefixed with `!` to mark it as current.
+//!   **(observed)** The `!` comes first in the variant, before any label, with
+//!   optional whitespace around it. A `!` after the label's `:` is rejected as
+//!   an error at the `!`.
+//! - **(observed)** A label, name, or equipment is trimmed as a name is (see
+//!   the scan module), so a no-break space at either end is dropped. A name
+//!   consisting only of such characters is an empty name, which no exercise
+//!   has. A label consisting only of such characters is no label, so
+//!   `\u{a0}: Row` is `Row`.
+//! - **(observed)** A label may be empty (`: Row` is `Row` with an empty
+//!   label), and so may the name after a label (`heavy:`). A variant with
+//!   neither is an error: at a `|` that starts the header, immediately after
+//!   a `|` or `!` not followed by a name, and at the `/` or the end of the
+//!   line when the header is empty.
+//! - **(observed)** Labels, names, and equipment cannot contain `/`, `{`, `}`,
+//!   `(`, `)`, `#`, `[`, `]`, `|`, or `!`, aside from the leading `!` marker
+//!   noted above. A label cannot contain `:`, while a `:` after the label's own
+//!   is name text. All other characters (including digits, `-`, `'`, and
+//!   non-ASCII letters) are valid. (Our own choice for equipment.) A `\`
+//!   immediately after other text is text too (see the exercise module).
 //! - **(doc)** The position bracket specifies an order number, a week range
-//!   (`first-last`), or both (`order, first-last`).
-//!   **(observed)** A second week range following the first (with or without
-//!   an order number) is accepted and ignored. Whitespace inside the bracket is
-//!   ignored, and only whitespace may follow the closing `]`.
-//!   **(pending)** A third week range is rejected as an error.
-//! - **(observed)** Order and week numbers must be whole numbers. Values
-//!   exceeding 4294967295 (`u32::MAX`) are rejected as errors. (Our own
-//!   choice.)
-//!   **(pending)** How upstream handles very large numbers.
+//!   (`first-last`), or both (`order, first-last`). **(observed)** The bracket
+//!   contains one or more items separated by `,`, each a whole number or a week
+//!   range. The first whole number anywhere in the bracket is the order number
+//!   and the first week range anywhere is the week range, so `[1-2, 3]` is
+//!   order 3 in weeks 1 to 2. Every other item is accepted and ignored.
+//!   Whitespace inside the bracket is ignored, and only whitespace may follow
+//!   the closing `]`. Text after the `]` is an error where it starts when it
+//!   starts with `!`, `(`, `)`, `[`, `]`, `{`, `|`, `}`, or `\`, and
+//!   immediately after the `]` otherwise.
+//! - **(observed)** Order and week numbers must be whole numbers, with no
+//!   limit. Values exceeding 4294967295 (`u32::MAX`) are stored as that. (Our
+//!   own choice for the stored value. **(pending)** How upstream handles
+//!   them is open question 85.)
 
 use crate::diagnostic::Expected;
-use crate::scan::{Cursor, NumberExpected, SyntaxError};
+use crate::scan::{Cursor, NumberExpected, STANDALONE, SyntaxError, Trimmed};
 use std::fmt;
 
 /// Syntax elements expected by the header parser when an error occurs.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HeaderExpected {
-    /// A label preceding the `:` in an exercise header.
-    Label,
     /// An exercise name.
     ExerciseName,
-    /// Equipment following the `,` in an exercise header.
-    Equipment,
     /// Valid name text (excluding `/`, `{`, `}`, `(`, `)`, `#`, `[`, `]`, `|`,
-    /// `!`, and `:`).
+    /// and `!`).
     NameText,
     /// An order number or week range inside `[`…`]`.
     Position,
-    /// A `-` separating the first and last week of a range.
-    LastWeek,
     /// A closing `]` for the position bracket.
     PositionEnd,
     /// End of the header following its position bracket.
@@ -62,14 +76,9 @@ pub enum HeaderExpected {
 impl fmt::Display for HeaderExpected {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Label => "a label before `:`",
             Self::ExerciseName => "an exercise name",
-            Self::Equipment => "equipment after `,`",
-            Self::NameText => {
-                "a name without `/`, `{`, `}`, `(`, `)`, `#`, `[`, `]`, `|`, `!` or `:`"
-            }
+            Self::NameText => "a name without `/`, `{`, `}`, `(`, `)`, `#`, `[`, `]`, `|`, or `!`",
             Self::Position => "an order number or a week range",
-            Self::LastWeek => "`-` between the first and last week",
             Self::PositionEnd => "`]`",
             Self::HeaderEnd => "`/` or the end of the line after `]`",
         })
@@ -82,13 +91,12 @@ impl fmt::Display for HeaderExpected {
 pub struct Header {
     label: Option<String>,
     variants: Vec<Variant>,
-    equipment: Option<String>,
     position: Option<Position>,
 }
 
 impl Header {
-    /// The optional label before `:`, used to disambiguate multiple lines for
-    /// the same exercise.
+    /// The optional label before the first variant's `:`, used to
+    /// disambiguate multiple lines for the same exercise.
     pub fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }
@@ -96,11 +104,6 @@ impl Header {
     /// The exercise variants in written order (guaranteed non-empty).
     pub fn variants(&self) -> &[Variant] {
         &self.variants
-    }
-
-    /// The optional equipment specifier following `,`.
-    pub fn equipment(&self) -> Option<&str> {
-        self.equipment.as_deref()
     }
 
     /// The optional order and week range enclosed in `[`…`]`.
@@ -113,6 +116,7 @@ impl Header {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Variant {
     name: String,
+    equipment: Option<String>,
     current: bool,
 }
 
@@ -120,6 +124,12 @@ impl Variant {
     /// The exercise name with surrounding whitespace trimmed.
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// The equipment written after the name's `,`, with surrounding
+    /// whitespace trimmed.
+    pub fn equipment(&self) -> Option<&str> {
+        self.equipment.as_deref()
     }
 
     /// Whether a leading `!` marks this as the current variant.
@@ -169,39 +179,17 @@ impl WeekRange {
 
 pub(crate) fn parse(text: &str, end: usize) -> Result<Header, SyntaxError> {
     let bracket = text[..end].find('[').unwrap_or(end);
-    let (label, names) = match text[..bracket].find(':') {
-        Some(colon) => (
-            Some(name(
-                text,
-                0,
-                colon,
-                HeaderExpected::Label,
-                HeaderExpected::NameText,
-            )?),
-            colon + 1,
-        ),
-        None => (None, 0),
-    };
-    let comma = text[names..bracket]
-        .find(',')
-        .map_or(bracket, |at| names + at);
+    let mut label = None;
     let mut variants = Vec::new();
-    let mut start = names;
-    for piece in text[names..comma].split('|') {
-        variants.push(variant(text, start, start + piece.len())?);
+    let mut start = 0;
+    for piece in text[..bracket].split('|') {
+        let (variant_label, variant) = variant(text, start, start + piece.len())?;
+        if variants.is_empty() {
+            label = variant_label;
+        }
+        variants.push(variant);
         start += piece.len() + 1;
     }
-    let equipment = if comma < bracket {
-        Some(name(
-            text,
-            comma + 1,
-            bracket,
-            HeaderExpected::Equipment,
-            HeaderExpected::NameText,
-        )?)
-    } else {
-        None
-    };
     let position = if bracket < end {
         Some(position(&mut Cursor::new(text, bracket + 1, end))?)
     } else {
@@ -210,390 +198,597 @@ pub(crate) fn parse(text: &str, end: usize) -> Result<Header, SyntaxError> {
     Ok(Header {
         label,
         variants,
-        equipment,
         position,
     })
 }
 
-fn variant(text: &str, start: usize, end: usize) -> Result<Variant, SyntaxError> {
+fn variant(text: &str, start: usize, end: usize) -> Result<(Option<String>, Variant), SyntaxError> {
     let raw = &text[start..end];
-    let indent = raw.len() - raw.trim_start().len();
+    let indent = raw.len() - raw.after_spaces().len();
     let current = raw[indent..].starts_with('!');
-    let from = start + indent + usize::from(current);
-    Ok(Variant {
-        name: name(
-            text,
-            from,
-            end,
-            HeaderExpected::ExerciseName,
-            HeaderExpected::NameText,
-        )?,
+    let mut from = start + indent + usize::from(current);
+    let label = match text[from..end].find(':') {
+        Some(colon) => {
+            let colon = from + colon;
+            let label = label(text, from, colon, HeaderExpected::NameText)?;
+            from = colon + 1;
+            (label, true)
+        }
+        None => (None, false),
+    };
+    let (label, labeled) = label;
+    let marked_at = current.then_some(from);
+    let comma = text[from..end].find(',').map(|at| from + at);
+    let invalid = HeaderExpected::NameText;
+    let name_end = comma.unwrap_or(end);
+    let name = match named(
+        text,
+        from,
+        name_end,
+        HeaderExpected::ExerciseName,
+        invalid,
+        &NOT_IN_NAME,
+    ) {
+        Err(error) if error.expected == HeaderExpected::ExerciseName.into() => match marked_at {
+            _ if labeled => String::new(),
+            Some(after_mark) => {
+                return Err(SyntaxError::at(
+                    text,
+                    after_mark,
+                    HeaderExpected::ExerciseName,
+                ));
+            }
+            None if start > 0 => {
+                return Err(SyntaxError::at(text, start, HeaderExpected::ExerciseName));
+            }
+            None => return Err(error),
+        },
+        name => name?,
+    };
+    let equipment = match comma {
+        Some(comma) => Some(equipment(text, comma + 1, end, invalid)?),
+        None => None,
+    };
+    let variant = Variant {
+        name,
+        equipment,
         current,
-    })
+    };
+    Ok((label, variant))
 }
 
-pub(crate) const NOT_IN_NAME: [char; 11] = ['/', '{', '}', '(', ')', '#', '[', ']', '|', '!', ':'];
+pub(crate) const NOT_IN_NAME: [char; 10] = ['/', '{', '}', '(', ')', '#', '[', ']', '|', '!'];
 
-pub(crate) fn name(
+pub(crate) const NOT_IN_LABEL: [char; 11] = ['/', '{', '}', '(', ')', '#', '[', ']', '|', '!', ':'];
+
+/// The label written between `start` and `end`, or none when only padding is
+/// written there.
+pub(crate) fn label(
     text: &str,
     start: usize,
     end: usize,
-    missing: impl Into<Expected>,
+    invalid: impl Into<Expected>,
+) -> Result<Option<String>, SyntaxError> {
+    let raw = &text[start..end];
+    if let Some(at) = raw.find(NOT_IN_LABEL) {
+        return Err(SyntaxError::at(text, start + at, invalid));
+    }
+    let label = raw.unpadded();
+    Ok((!label.is_empty()).then(|| label.to_owned()))
+}
+
+pub(crate) fn equipment(
+    text: &str,
+    start: usize,
+    end: usize,
     invalid: impl Into<Expected>,
 ) -> Result<String, SyntaxError> {
     let raw = &text[start..end];
     if let Some(at) = raw.find(NOT_IN_NAME) {
         return Err(SyntaxError::at(text, start + at, invalid));
     }
-    let name = raw.trim();
-    if name.is_empty() {
+    Ok(raw.unpadded().to_owned())
+}
+
+fn named(
+    text: &str,
+    start: usize,
+    end: usize,
+    missing: impl Into<Expected>,
+    invalid: impl Into<Expected>,
+    forbidden: &[char],
+) -> Result<String, SyntaxError> {
+    let raw = &text[start..end];
+    if let Some(at) = raw.find(forbidden) {
+        return Err(SyntaxError::at(text, start + at, invalid));
+    }
+    if raw.between_spaces().is_empty() {
         return Err(SyntaxError::at(text, end, missing));
     }
-    Ok(name.to_owned())
+    Ok(raw.unpadded().to_owned())
 }
 
 fn position(c: &mut Cursor<'_>) -> Result<Position, SyntaxError> {
-    c.skip_space();
-    let first = c.whole(HeaderExpected::Position)?;
-    c.skip_space();
-    let position = if c.eat("-") {
-        Position {
-            order: None,
-            weeks: Some(WeekRange {
-                first,
-                last: last_week(c)?,
-            }),
-        }
-    } else if c.eat(",") {
-        Position {
-            order: Some(first),
-            weeks: Some(week_range(c)?),
-        }
-    } else {
-        Position {
-            order: Some(first),
-            weeks: None,
-        }
+    let mut position = Position {
+        order: None,
+        weeks: None,
     };
-    c.skip_space();
-    if position.weeks.is_some() && c.eat(",") {
-        week_range(c)?;
+    loop {
+        c.skip_space();
+        let first = saturating(c, HeaderExpected::Position)?;
+        c.skip_space();
+        let weeks = if c.eat("-") {
+            c.skip_space();
+            let last = saturating(c, NumberExpected::WholeNumber)?;
+            Some(WeekRange { first, last })
+        } else {
+            None
+        };
+        match weeks {
+            Some(_) => position.weeks = position.weeks.or(weeks),
+            None => position.order = position.order.or(Some(first)),
+        }
+        c.skip_space();
+        if !c.eat(",") {
+            break;
+        }
     }
-    c.skip_space();
     if !c.eat("]") {
         return Err(c.error(HeaderExpected::PositionEnd));
     }
+    let after_bracket = c.pos();
     c.skip_space();
-    if c.rest().is_empty() {
-        Ok(position)
-    } else {
-        Err(c.error(HeaderExpected::HeaderEnd))
+    match c.peek() {
+        None => Ok(position),
+        Some(found) if found == '\\' || STANDALONE.contains(&found) => {
+            Err(c.error(HeaderExpected::HeaderEnd))
+        }
+        Some(_) => Err(c.error_at(after_bracket, HeaderExpected::HeaderEnd)),
     }
 }
 
-fn week_range(c: &mut Cursor<'_>) -> Result<WeekRange, SyntaxError> {
-    c.skip_space();
-    let first = c.whole(NumberExpected::WholeNumber)?;
-    c.skip_space();
-    if !c.eat("-") {
-        return Err(c.error(HeaderExpected::LastWeek));
+fn saturating(c: &mut Cursor<'_>, missing: impl Into<Expected>) -> Result<u32, SyntaxError> {
+    let start = c.pos();
+    let Some(number) = c.number() else {
+        return Err(c.error(missing));
+    };
+    let digits = number.as_str();
+    if !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(c.error_at(start, NumberExpected::WholeNumber));
     }
-    Ok(WeekRange {
-        first,
-        last: last_week(c)?,
-    })
-}
-
-fn last_week(c: &mut Cursor<'_>) -> Result<u32, SyntaxError> {
-    c.skip_space();
-    c.whole(NumberExpected::WholeNumber)
+    Ok(digits.parse().unwrap_or(u32::MAX))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::exercise::tests::{error, exercise};
-    use crate::{ExerciseExpected, Expected};
-
-    fn header(source: &str) -> Header {
-        exercise(source).header().unwrap().clone()
-    }
-
-    fn weeks(first: u32, last: u32) -> Option<WeekRange> {
-        Some(WeekRange { first, last })
-    }
+    use crate::testing::{check, parsed};
 
     #[test]
-    fn header_parses_label_variants_equipment_and_position() {
-        let header = header("heavy: Zercher Squat | !Box Squat , safety bar [2, 3-6] / 2x9");
-        assert_eq!(header.label(), Some("heavy"));
-        let variants: Vec<_> = header
-            .variants()
-            .iter()
-            .map(|variant| (variant.name(), variant.is_current()))
-            .collect();
-        assert_eq!(variants, [("Zercher Squat", false), ("Box Squat", true)]);
-        assert_eq!(header.equipment(), Some("safety bar"));
-        let position = header.position().unwrap();
-        assert_eq!(position.order(), Some(2));
-        assert_eq!(position.weeks(), weeks(3, 6));
-        assert_eq!(
-            (weeks(3, 6).unwrap().first(), weeks(3, 6).unwrap().last()),
-            (3, 6)
-        );
-    }
-
-    #[test]
-    fn whitespace_may_follow_the_bang_of_a_current_variant() {
-        let header = header("Zercher Squat |  ! Box Squat / 2x9");
-        let variant = &header.variants()[1];
-        assert_eq!((variant.name(), variant.is_current()), ("Box Squat", true));
-    }
-
-    #[test]
-    fn parts_are_found_bracket_first_then_label_then_equipment() {
-        let two_commas = header("Row, band, extra / 2x9");
-        assert_eq!(two_commas.variants()[0].name(), "Row");
-        assert_eq!(two_commas.equipment(), Some("band, extra"));
-        let colon_after_comma = header("top, set: Row | Curl, band");
-        assert_eq!(colon_after_comma.label(), Some("top, set"));
-        assert_eq!(colon_after_comma.variants().len(), 2);
-        assert_eq!(colon_after_comma.equipment(), Some("band"));
-        assert_eq!(
-            error("Row [1]: Curl"),
-            (
-                1,
-                7,
-                ":".to_owned(),
-                Expected::Header(HeaderExpected::HeaderEnd)
-            )
-        );
-        assert_eq!(
-            error("Row [1], band"),
-            (
-                1,
-                7,
-                ",".to_owned(),
-                Expected::Header(HeaderExpected::HeaderEnd)
-            )
-        );
-    }
-
-    #[test]
-    fn every_header_part_but_one_variant_is_optional() {
-        let header = header("Hip Thrust");
-        assert_eq!(header.label(), None);
-        assert_eq!(header.equipment(), None);
-        assert_eq!(header.position(), None);
-    }
-
-    #[test]
-    fn position_holds_an_order_a_week_range_or_both() {
-        let order = *header("Hip Thrust [4]").position().unwrap();
-        assert_eq!((order.order(), order.weeks()), (Some(4), None));
-        let range = *header("Hip Thrust [ 1 - 3 ]  ").position().unwrap();
-        assert_eq!((range.order(), range.weeks()), (None, weeks(1, 3)));
-        let both = *header("Hip Thrust[ 2 , 5 - 7 ]").position().unwrap();
-        assert_eq!((both.order(), both.weeks()), (Some(2), weeks(5, 7)));
-    }
-
-    #[test]
-    fn a_second_week_range_is_ignored() {
-        let position = *header("Hip Thrust [2-3, 5-5]").position().unwrap();
-        assert_eq!((position.order(), position.weeks()), (None, weeks(2, 3)));
-        let position = *header("Hip Thrust [1, 2-3, 4-5]").position().unwrap();
-        assert_eq!((position.order(), position.weeks()), (Some(1), weeks(2, 3)));
-    }
-
-    #[test]
-    fn names_accept_digits_hyphens_apostrophes_and_non_ascii_letters() {
-        let header = header("Farmer's Carry 2-Arm Épaulé / 2x9");
-        assert_eq!(header.variants()[0].name(), "Farmer's Carry 2-Arm Épaulé");
-    }
-
-    #[test]
-    fn names_reject_reserved_characters() {
-        for reserved in ['{', '}', ')', '#', ']', '!', ':'] {
-            let source = format!("Hip {reserved}Thrust");
-            assert_eq!(
-                error(&format!("top: {source}")),
+    fn a_header_is_variants_separated_by_bars_and_an_optional_position() {
+        check(
+            parsed,
+            &[
+                ("Hip Thrust", &["Hip Thrust"]),
                 (
-                    1,
-                    9,
-                    reserved.to_string(),
-                    Expected::Header(HeaderExpected::NameText)
+                    "heavy: Zercher Squat | Box Squat , safety bar [2, 3-6] / 2x9",
+                    &["heavy: Zercher Squat | Box Squat, safety bar [2, 3-6] / sets 2x9"],
                 ),
-                "{source}"
-            );
-        }
-    }
-
-    #[test]
-    fn names_reject_bar_bracket_and_parenthesis() {
-        let rejected = (
-            1,
-            11,
-            "(".to_owned(),
-            Expected::Header(HeaderExpected::NameText),
-        );
-        assert_eq!(error("Hip Thrust (band) / 2x9"), rejected);
-        assert_eq!(
-            error("top|set: Hip Thrust"),
-            (
-                1,
-                3,
-                "|".to_owned(),
-                Expected::Header(HeaderExpected::NameText)
-            )
-        );
-        assert_eq!(
-            error("Hip Thrust, band|bar"),
-            (
-                1,
-                16,
-                "|".to_owned(),
-                Expected::Header(HeaderExpected::NameText)
-            )
-        );
-        assert_eq!(
-            error("Hip Thrust [1] [2]"),
-            (
-                1,
-                15,
-                "[".to_owned(),
-                Expected::Header(HeaderExpected::HeaderEnd)
-            )
+                (
+                    "Hip Thrust |",
+                    &["invalid", "1:12 \"\" => Header(ExerciseName)"],
+                ),
+                ("|", &["invalid", "1:0 \"|\" => Header(ExerciseName)"]),
+                (
+                    "/",
+                    &["invalid / empty", "1:0 \"/\" => Header(ExerciseName)"],
+                ),
+                (
+                    "Row | | Curl",
+                    &["invalid", "1:5 \" \" => Header(ExerciseName)"],
+                ),
+            ],
         );
     }
 
     #[test]
-    fn a_backslash_in_the_header_is_an_error_at_the_backslash() {
-        let expected = (
-            1,
-            12,
-            "\\".to_owned(),
-            Expected::Exercise(ExerciseExpected::SectionBeforeContinuation),
-        );
-        assert_eq!(error("Pendlay Row \\\n/ 2x9"), expected);
-        assert_eq!(error("Pendlay Row \\\n\n# Base"), expected);
-        assert_eq!(error("Pendlay Row \\"), expected);
-        assert_eq!(
-            error("Pendlay Row [2] \\"),
-            (
-                1,
-                16,
-                "\\".to_owned(),
-                Expected::Exercise(ExerciseExpected::SectionBeforeContinuation)
-            )
+    fn each_variant_may_have_its_own_equipment_kept_as_written() {
+        check(
+            parsed,
+            &[
+                (
+                    "Row, band | Curl,  EZ  bar  | Dip",
+                    &["Row, band | Curl, EZ  bar | Dip"],
+                ),
+                ("Row, band, extra / 2x9", &["Row, band, extra / sets 2x9"]),
+                ("Hip Thrust , [2]", &["Hip Thrust,  [2]"]),
+                (",", &["invalid", "1:0 \",\" => Header(ExerciseName)"]),
+                ("Row, (band)", &["invalid", "1:5 \"(\" => Header(NameText)"]),
+            ],
         );
     }
 
     #[test]
-    fn empty_header_parts_are_errors_at_their_end() {
-        assert_eq!(
-            error(": Hip Thrust"),
-            (
-                1,
-                0,
-                ":".to_owned(),
-                Expected::Header(HeaderExpected::Label)
-            )
+    fn the_label_of_the_first_variant_is_the_label_of_the_line() {
+        check(
+            parsed,
+            &[
+                ("top: Row | low: Curl", &["top: Row | Curl"]),
+                ("top|set: Hip Thrust", &["top | Hip Thrust"]),
+                (
+                    "top, set: Row | Curl, band",
+                    &["top, set: Row | Curl, band"],
+                ),
+                (": Hip Thrust", &["Hip Thrust"]),
+                (":", &[""]),
+                ("a: b: Row", &["a: b: Row"]),
+                (
+                    "Row [1]: Curl",
+                    &["invalid", "1:7 \":\" => Header(HeaderEnd)"],
+                ),
+            ],
         );
-        assert_eq!(
-            error("Hip Thrust |"),
-            (
-                1,
-                12,
-                String::new(),
-                Expected::Header(HeaderExpected::ExerciseName)
-            )
+    }
+
+    #[test]
+    fn a_bang_comes_first_in_a_variant() {
+        check(
+            parsed,
+            &[
+                (
+                    "Zercher Squat |  ! Box Squat / 2x9",
+                    &["Zercher Squat | !Box Squat / sets 2x9"],
+                ),
+                (" ! top: Row | !Curl", &["!top: Row | !Curl"]),
+                ("top: !Row", &["invalid", "1:5 \"!\" => Header(NameText)"]),
+                ("Row!", &["invalid", "1:3 \"!\" => Header(NameText)"]),
+                (
+                    "Hip Thrust | ! / 2x9",
+                    &["invalid / sets 2x9", "1:14 \" \" => Header(ExerciseName)"],
+                ),
+            ],
         );
-        assert_eq!(
-            error("Hip Thrust | ! / 2x9"),
-            (
-                1,
-                15,
-                "/".to_owned(),
-                Expected::Header(HeaderExpected::ExerciseName)
-            )
+    }
+
+    #[test]
+    fn labels_names_and_equipment_reject_reserved_characters() {
+        check(
+            parsed,
+            &[
+                (
+                    "Farmer's Carry 2-Arm Épaulé: Farmer's Carry 2-Arm Épaulé, 2-arm d'été / 2x9",
+                    &[
+                        "Farmer's Carry 2-Arm Épaulé: Farmer's Carry 2-Arm Épaulé, 2-arm d'été / sets 2x9",
+                    ],
+                ),
+                (
+                    "Hip {reserved}Thrust",
+                    &["invalid", "1:4 \"{\" => Header(NameText)"],
+                ),
+                (
+                    "top: {source}",
+                    &["invalid", "1:5 \"{\" => Header(NameText)"],
+                ),
+                ("to}p: Row", &["invalid", "1:2 \"}\" => Header(NameText)"]),
+                (
+                    "Hip Thrust (band) / 2x9",
+                    &["invalid / sets 2x9", "1:11 \"(\" => Header(NameText)"],
+                ),
+                (
+                    "Hip # Thrust",
+                    &["invalid", "1:4 \"#\" => Header(NameText)"],
+                ),
+                (
+                    "Hip ] Thrust",
+                    &["invalid", "1:4 \"]\" => Header(NameText)"],
+                ),
+                ("Row, ba#nd", &["invalid", "1:7 \"#\" => Header(NameText)"]),
+            ],
         );
-        assert_eq!(
-            error("Hip Thrust , [2]"),
-            (
-                1,
-                13,
-                "[".to_owned(),
-                Expected::Header(HeaderExpected::Equipment)
-            )
+    }
+
+    #[test]
+    fn a_position_keeps_the_first_order_number_and_the_first_week_range() {
+        check(
+            parsed,
+            &[
+                ("Hip Thrust [4]", &["Hip Thrust [4]"]),
+                ("Hip Thrust [ 1 - 3 ]  ", &["Hip Thrust [1-3]"]),
+                ("Hip Thrust[ 2 , 5 - 7 ]", &["Hip Thrust [2, 5-7]"]),
+                ("Hip Thrust [2-3, 5-5]", &["Hip Thrust [2-3]"]),
+                ("Hip Thrust [1, 2-3, 4-5]", &["Hip Thrust [1, 2-3]"]),
+                ("Drag [1, 2]", &["Drag [1]"]),
+                ("Drag [1-2, 3]", &["Drag [3, 1-2]"]),
+                ("Drag [2-3, 1-2, 1, 7]", &["Drag [1, 2-3]"]),
+                ("Drag [0]", &["Drag [0]"]),
+            ],
         );
     }
 
     #[test]
     fn a_malformed_position_is_an_error() {
-        let cases = [
-            (
-                "Drag []",
-                6,
-                "]",
-                Expected::Header(HeaderExpected::Position),
-            ),
-            (
-                "Drag [2-]",
-                8,
-                "]",
-                Expected::Number(NumberExpected::WholeNumber),
-            ),
-            (
-                "Drag [1, 2]",
-                10,
-                "]",
-                Expected::Header(HeaderExpected::LastWeek),
-            ),
-            (
-                "Drag [1-2, 3]",
-                12,
-                "]",
-                Expected::Header(HeaderExpected::LastWeek),
-            ),
-            (
-                "Drag [1-2, 3-4, 5-6]",
-                14,
-                ",",
-                Expected::Header(HeaderExpected::PositionEnd),
-            ),
-            (
-                "Drag [1, 2-]",
-                11,
-                "]",
-                Expected::Number(NumberExpected::WholeNumber),
-            ),
-            (
-                "Drag [1",
-                7,
-                "",
-                Expected::Header(HeaderExpected::PositionEnd),
-            ),
-            (
-                "Drag [1] x",
-                9,
-                "x",
-                Expected::Header(HeaderExpected::HeaderEnd),
-            ),
-            (
-                "Drag [1.5]",
-                6,
-                "1.5",
-                Expected::Number(NumberExpected::WholeNumber),
-            ),
-            (
-                "Drag [4294967296]",
-                6,
-                "4294967296",
-                Expected::Number(NumberExpected::SmallerNumber),
-            ),
-        ];
-        for (source, column, found, expected) in cases {
-            assert_eq!(error(source), (1, column, found.to_owned(), expected));
-        }
+        check(
+            parsed,
+            &[
+                ("Drag []", &["invalid", "1:6 \"]\" => Header(Position)"]),
+                ("]", &["invalid", "1:0 \"]\" => Header(NameText)"]),
+                (
+                    "Drag [2-]",
+                    &["invalid", "1:8 \"]\" => Number(WholeNumber)"],
+                ),
+                (
+                    "Drag [1, 2-]",
+                    &["invalid", "1:11 \"]\" => Number(WholeNumber)"],
+                ),
+                ("Drag [1,]", &["invalid", "1:8 \"]\" => Header(Position)"]),
+                ("Drag [1", &["invalid", "1:7 \"\" => Header(PositionEnd)"]),
+                ("Drag [1] x", &["invalid", "1:8 \" \" => Header(HeaderEnd)"]),
+                (
+                    "Hip Thrust [1] [2]",
+                    &["invalid", "1:15 \"[\" => Header(HeaderEnd)"],
+                ),
+                (
+                    "Row [1], band",
+                    &["invalid", "1:7 \",\" => Header(HeaderEnd)"],
+                ),
+                ("[", &["invalid", "1:0 \"[\" => Header(ExerciseName)"]),
+                (
+                    "Drag [1.5]",
+                    &["invalid", "1:6 \"1.5\" => Number(WholeNumber)"],
+                ),
+                ("Drag [-1]", &["invalid", "1:6 \"-\" => Header(Position)"]),
+                (
+                    "Drag [4294967296, 4294967296-99999999999]",
+                    &["Drag [4294967295, 4294967295-4294967295]"],
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_backslash_in_the_header_is_an_error_at_the_backslash() {
+        check(
+            parsed,
+            &[
+                (
+                    "\\",
+                    &[
+                        "invalid",
+                        "1:0 \"\\\\\" => Exercise(SectionBeforeContinuation)",
+                    ],
+                ),
+                (
+                    "Pendlay Row \\\n/ 2x9",
+                    &[
+                        "invalid / sets 2x9",
+                        "1:12 \"\\\\\" => Exercise(SectionBeforeContinuation)",
+                    ],
+                ),
+                (
+                    "Pendlay Row \\\n\n# Base",
+                    &[
+                        "invalid",
+                        "1:12 \"\\\\\" => Exercise(SectionBeforeContinuation)",
+                    ],
+                ),
+                (
+                    "Pendlay Row [2] \\",
+                    &[
+                        "invalid",
+                        "1:16 \"\\\\\" => Exercise(SectionBeforeContinuation)",
+                    ],
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn text_after_the_bracket_is_an_error_at_it_or_immediately_after_the_bracket() {
+        check(
+            parsed,
+            &[
+                (
+                    "Drag [1]  slow",
+                    &["invalid", "1:8 \" \" => Header(HeaderEnd)"],
+                ),
+                (
+                    "Drag [1]slow",
+                    &["invalid", "1:8 \"slow\" => Header(HeaderEnd)"],
+                ),
+                (
+                    "Drag [1]  2",
+                    &["invalid", "1:8 \" \" => Header(HeaderEnd)"],
+                ),
+                (
+                    "Drag [1]  , sled",
+                    &["invalid", "1:8 \" \" => Header(HeaderEnd)"],
+                ),
+                (
+                    "Drag [1]  :",
+                    &["invalid", "1:8 \" \" => Header(HeaderEnd)"],
+                ),
+                (
+                    "Drag [1]  ü",
+                    &["invalid", "1:8 \" \" => Header(HeaderEnd)"],
+                ),
+                (
+                    "Drag [1]  (",
+                    &["invalid", "1:10 \"(\" => Header(HeaderEnd)"],
+                ),
+                (
+                    "Drag [1]  )",
+                    &["invalid", "1:10 \")\" => Header(HeaderEnd)"],
+                ),
+                (
+                    "Drag [1]  {",
+                    &["invalid", "1:10 \"{\" => Header(HeaderEnd)"],
+                ),
+                (
+                    "Drag [1]  }",
+                    &["invalid", "1:10 \"}\" => Header(HeaderEnd)"],
+                ),
+                (
+                    "Drag [1]  !",
+                    &["invalid", "1:10 \"!\" => Header(HeaderEnd)"],
+                ),
+                (
+                    "Drag [1]  |",
+                    &["invalid", "1:10 \"|\" => Header(HeaderEnd)"],
+                ),
+                (
+                    "Drag [1]  [2]",
+                    &["invalid", "1:10 \"[\" => Header(HeaderEnd)"],
+                ),
+                (
+                    "Drag [1]  ]",
+                    &["invalid", "1:10 \"]\" => Header(HeaderEnd)"],
+                ),
+                (
+                    "Drag [1]  \\\n/ 2x9",
+                    &[
+                        "invalid / sets 2x9",
+                        "1:10 \"\\\\\" => Exercise(SectionBeforeContinuation)",
+                    ],
+                ),
+                ("Drag [1] \t / 2x9", &["Drag [1] / sets 2x9"]),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_name_is_trimmed_of_what_javascript_trims() {
+        check(
+            parsed,
+            &[
+                (
+                    "\u{a0}top\u{feff}:\u{b}Drag\u{2003},\u{a0}sled\u{feff}| Push\u{a0}[2] / 2x9",
+                    &["top: Drag, sled | Push [2] / sets 2x9"],
+                ),
+                ("\u{a0}", &[""]),
+                ("\u{a0} / 2x9", &[" / sets 2x9"]),
+                ("\u{85}Drag\u{85} / 2x9", &["\u{85}Drag\u{85} / sets 2x9"]),
+                (
+                    "Drag [\u{a0}1] / 2x9",
+                    &["invalid / sets 2x9", "1:6 \"\\u{a0}\" => Header(Position)"],
+                ),
+                (
+                    "Drag [1]\u{a0}/ 2x9",
+                    &["invalid / sets 2x9", "1:8 \"\\u{a0}\" => Header(HeaderEnd)"],
+                ),
+                (
+                    "\u{a0}!Drag / 2x9",
+                    &["invalid / sets 2x9", "1:1 \"!\" => Header(NameText)"],
+                ),
+                ("!\u{a0}Drag / 2x9", &["!Drag / sets 2x9"]),
+            ],
+        );
+    }
+
+    #[test]
+    fn an_empty_label_is_no_label_and_a_label_may_come_before_an_empty_name() {
+        check(
+            parsed,
+            &[
+                (": Drag / 2x9", &["Drag / sets 2x9"]),
+                (" :Drag", &["Drag"]),
+                ("top: : Drag", &["top: : Drag"]),
+                ("top: / 2x9", &["top:  / sets 2x9"]),
+                ("top:", &["top: "]),
+                (":", &[""]),
+                ("Drag | : Sled / 2x9", &["Drag | Sled / sets 2x9"]),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_missing_name_after_a_bar_or_a_bang_is_an_error_immediately_after_it() {
+        check(
+            parsed,
+            &[
+                (
+                    "Drag | / 2x9",
+                    &["invalid / sets 2x9", "1:6 \" \" => Header(ExerciseName)"],
+                ),
+                ("Drag |", &["invalid", "1:6 \"\" => Header(ExerciseName)"]),
+                (
+                    "Drag |  | Sled",
+                    &["invalid", "1:6 \" \" => Header(ExerciseName)"],
+                ),
+                (
+                    "Drag | ! / 2x9",
+                    &["invalid / sets 2x9", "1:8 \" \" => Header(ExerciseName)"],
+                ),
+                (
+                    "! / 2x9",
+                    &["invalid / sets 2x9", "1:1 \" \" => Header(ExerciseName)"],
+                ),
+                ("!", &["invalid", "1:1 \"\" => Header(ExerciseName)"]),
+                (
+                    "Drag |Sled|",
+                    &["invalid", "1:11 \"\" => Header(ExerciseName)"],
+                ),
+                (
+                    " / 2x9",
+                    &["invalid / sets 2x9", "1:1 \"/\" => Header(ExerciseName)"],
+                ),
+                ("Drag |\u{a0}", &["Drag | "]),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_backslash_immediately_after_text_in_a_header_is_text() {
+        check(
+            parsed,
+            &[
+                ("Drag\\ / 2x9", &["Drag\\ / sets 2x9"]),
+                ("Dr\\ag / 2x9", &["Dr\\ag / sets 2x9"]),
+                ("top\\: Drag", &["top\\: Drag"]),
+                ("Drag, sl\\ed", &["Drag, sl\\ed"]),
+                ("Drag\\", &["Drag\\"]),
+                (
+                    "Drag\\\n/ 2x9",
+                    &[
+                        "Drag\\",
+                        "invalid / sets 2x9",
+                        "2:0 \"/\" => Header(ExerciseName)",
+                    ],
+                ),
+                ("Drag\\\n", &["Drag\\"]),
+                (
+                    "\\Drag / 2x9",
+                    &[
+                        "invalid / sets 2x9",
+                        "1:0 \"\\\\\" => Exercise(SectionBeforeContinuation)",
+                    ],
+                ),
+                (
+                    "Drag \\ / 2x9",
+                    &[
+                        "invalid / sets 2x9",
+                        "1:5 \"\\\\\" => Exercise(SectionBeforeContinuation)",
+                    ],
+                ),
+                (
+                    "Drag \\\n/ 2x9",
+                    &[
+                        "invalid / sets 2x9",
+                        "1:5 \"\\\\\" => Exercise(SectionBeforeContinuation)",
+                    ],
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_label_of_only_padding_is_no_label() {
+        check(
+            parsed,
+            &[
+                ("\u{a0}: Drag / 1x1", &["Drag / sets 1x1"]),
+                (" \u{a0} : Drag / 1x1", &["Drag / sets 1x1"]),
+                ("\u{3000}: Drag / 1x1", &["Drag / sets 1x1"]),
+                ("a\u{a0}: Drag / 1x1", &["a: Drag / sets 1x1"]),
+            ],
+        );
     }
 }

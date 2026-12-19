@@ -1,0 +1,6 @@
+{
+  "rules": ["properties.custom-needs-script"],
+  "diagnostics": [
+    { "line": 3, "column": 33, "expected": "property.variable-separator" }
+  ]
+}

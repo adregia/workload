@@ -1,0 +1,4 @@
+{
+  "rules": ["reuse.name-forms"],
+  "diagnostics": [{ "line": 5, "column": 21, "expected": "reuse.day" }]
+}

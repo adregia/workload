@@ -1,0 +1,13 @@
+{
+  "rules": ["exercises.equipment-with-name"],
+  "diagnostics": [],
+  "exercises": [{ "name": "Squat", "equipment": "barbell" }],
+  "resolution": [
+    {
+      "line": 3,
+      "column": 0,
+      "expected": "resolve.known-exercise",
+      "week": null
+    }
+  ]
+}

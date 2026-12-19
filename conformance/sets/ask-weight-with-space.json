@@ -1,0 +1,4 @@
+{
+  "rules": ["sets.ask-weight-and-point"],
+  "diagnostics": [{ "line": 3, "column": 12, "expected": "sets.ask-load" }]
+}

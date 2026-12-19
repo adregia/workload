@@ -1,0 +1,4 @@
+{
+  "rules": ["lines.continuation-misplaced"],
+  "diagnostics": [{ "line": 3, "column": 13, "expected": "sets.rpe-value" }]
+}

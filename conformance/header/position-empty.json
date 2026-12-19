@@ -1,0 +1,4 @@
+{
+  "rules": ["header.second-week-range-ignored"],
+  "diagnostics": [{ "line": 3, "column": 7, "expected": "header.position" }]
+}

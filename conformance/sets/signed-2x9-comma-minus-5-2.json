@@ -1,0 +1,4 @@
+{
+  "rules": ["sets.signed-weight"],
+  "diagnostics": [{ "line": 3, "column": 12, "expected": "sets.set-item" }]
+}

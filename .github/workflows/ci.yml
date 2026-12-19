@@ -28,6 +28,7 @@ jobs:
       - run: just lint
       - run: just test
       - run: just core-deps
+      - run: just upstream-names
 
   coverage:
     runs-on: ubuntu-latest

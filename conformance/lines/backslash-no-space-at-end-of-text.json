@@ -1,0 +1,10 @@
+{
+  "rules": ["lines.continuation-misplaced"],
+  "diagnostics": [
+    {
+      "line": 3,
+      "column": 12,
+      "expected": "exercise.line-break-after-continuation"
+    }
+  ]
+}

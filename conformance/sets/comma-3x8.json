@@ -1,0 +1,6 @@
+{
+  "rules": ["sets.empty-group"],
+  "diagnostics": [
+    { "line": 3, "column": 8, "expected": "sets.count-and-reps" }
+  ]
+}

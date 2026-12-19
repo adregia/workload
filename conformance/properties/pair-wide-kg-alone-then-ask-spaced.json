@@ -1,0 +1,6 @@
+{
+  "rules": ["properties.word-then-ask-weight"],
+  "diagnostics": [
+    { "line": 3, "column": 11, "expected": "property.key-colon" }
+  ]
+}

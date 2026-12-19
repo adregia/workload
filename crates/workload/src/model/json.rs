@@ -6,7 +6,7 @@
 //! conformance suite's tree JSON, so set groups, modifiers, and reuse
 //! references use identical object structures in both.
 
-mod decode;
+pub(crate) mod decode;
 
 pub use decode::JsonError;
 
@@ -39,33 +39,34 @@ impl Program {
     /// Location     { line, column }
     /// Entry        { span: Span, header: Header | null, headerText, headerSpan: Span,
     ///                sections: [Section], descriptions: [Description], notes: [Note] }
-    /// Header       { label, variants: [{ name, current }], equipment, order,
+    /// Header       { label, variants: [{ name, equipment, current }], order,
     ///                weeks: { first, last } | null }
     /// Section      { kind, span: Span, text } and, by kind:
-    ///                "sets"       current, groups: [SetGroup]
-    ///                "overrides"  modifiers: [Modifier]
-    ///                "reuse"      label, name, week, day
+    ///                "sets"       current, groups: [SetGroup], wide: [[Modifier]]
+    ///                "overrides"  groups: [[Modifier]]
+    ///                "reuse"      label, name, equipment, week, day
     ///                "property"   key, value: Value
+    ///                "empty"      nothing more
     ///                "invalid"    nothing more
-    /// SetGroup     { count, reps: Reps, second: { count, reps: Reps } | null,
+    /// SetGroup     { count, reps: Reps, second: { count, marked, reps: Reps } | null,
     ///                modifiers: [Modifier] }
     /// Reps         { min, max, amrap }
     /// Modifier     { kind } and, by kind:
     ///                "load"       amount, unit: "lb" | "kg" | "%", asks
     ///                "ask-load"   nothing more
-    ///                "rpe"        value, logs
+    ///                "rpe"        value: Decimal | null, logs
     ///                "rest"       seconds
     ///                "timer"      seconds, countsUp, rest
     ///                "auto"       nothing more
     ///                "label"      text
     /// Value        { kind } and, by kind:
     ///                "progress"   progression: Progression
-    ///                "update"     variables: [Variable], script: Script | null
-    ///                "warmup"     sets: { current, groups: [SetGroup] } | null
+    ///                "update"     variables: [Variable], script: Script
+    ///                "warmup"     sets: { current, groups: [SetGroup],
+    ///                             wide: [[Modifier]] } | null
     ///                "superset"   name
     ///                "unused"     nothing more
     ///                "tags"       numbers
-    ///                "unknown"    text
     /// Progression  { kind } and, by kind:
     ///                "none"       nothing more
     ///                "lp"         increase: Amount, attemptsNeeded, currentAttempt,
@@ -73,18 +74,17 @@ impl Program {
     ///                             currentFailedAttempt
     ///                "dp"         increase: Amount, minReps, maxReps
     ///                "sum"        repsThreshold, increase: Amount
-    ///                "custom"     variables: [Variable], script: Script | null
+    ///                "custom"     variables: [Variable], script: Script
     /// Amount       { amount, unit }
     /// Variable     { name, prompts, value: { amount, unit: "lb" | "kg" | "%" | null } }
     /// Script       { kind } and, by kind:
     ///                "block"      text
-    ///                "reuse"      label, name, week, day
+    ///                "reuse"      label, name, equipment, week, day
     /// Description  { span: Span, current, content: Content }
     /// Content      { kind } and, by kind:
     ///                "text"       text
-    ///                "reuse"      column, text, label, name, week, day
+    ///                "reuse"      column, text, label, name, equipment, week, day
     ///                "empty"      nothing more
-    ///                "invalid"    nothing more
     /// Note         { span: Span, text }
     /// ```
     ///
@@ -92,7 +92,12 @@ impl Program {
     /// columns in UTF-16 code units; a span's `end` is exclusive (immediately
     /// after its last character). Every `text` and `headerText` field preserves
     /// the raw source text including whitespace. Each `amount` field and RPE
-    /// `value` is encoded as a decimal string.
+    /// `value` is encoded as a decimal string. A load's `amount` may be
+    /// negative, and so may a tag and the counts of a progression. A set list's
+    /// `wide` contains the modifiers of its groups that have no count and reps,
+    /// which are section-wide values, one inner list for each such group. An
+    /// `overrides` section's `groups` contains one inner list for each part
+    /// between its commas. An RPE's `value` is `null` for `@+`.
     pub fn to_json(&self) -> Value {
         object(vec![("weeks", array(self.weeks(), week))])
     }
@@ -158,7 +163,6 @@ fn header(header: &Header) -> Value {
     object(vec![
         ("label", header.label().into()),
         ("variants", array(header.variants(), variant)),
-        ("equipment", header.equipment().into()),
         ("order", position.and_then(Position::order).into()),
         ("weeks", weeks.into()),
     ])
@@ -167,6 +171,7 @@ fn header(header: &Header) -> Value {
 fn variant(variant: &Variant) -> Value {
     object(vec![
         ("name", variant.name().into()),
+        ("equipment", variant.equipment().into()),
         ("current", variant.is_current().into()),
     ])
 }
@@ -176,7 +181,10 @@ fn section(section: &Section) -> Value {
         SectionKind::Sets(sets) => ("sets", set_list_fields(sets)),
         SectionKind::Overrides(overrides) => (
             "overrides",
-            vec![("modifiers", array(overrides.modifiers(), modifier))],
+            vec![(
+                "groups",
+                array(overrides.groups(), |group| array(group, modifier)),
+            )],
         ),
         SectionKind::Reuse(reuse) => ("reuse", reuse_fields(reuse)),
         SectionKind::Property(property) => (
@@ -186,6 +194,7 @@ fn section(section: &Section) -> Value {
                 ("value", property_value(property.value())),
             ],
         ),
+        SectionKind::Empty => ("empty", vec![]),
         SectionKind::Invalid => ("invalid", vec![]),
     };
     let mut all = vec![
@@ -200,12 +209,20 @@ fn set_list_fields(sets: &SetList) -> Fields {
     vec![
         ("current", sets.is_current().into()),
         ("groups", array(sets.groups(), set_group)),
+        (
+            "wide",
+            array(sets.section_wide(), |group| array(group, modifier)),
+        ),
     ]
 }
 
 fn set_group(group: &SetGroup) -> Value {
     let second = group.second_count_and_reps().map(|(count, second_reps)| {
-        object(vec![("count", count.into()), ("reps", reps(second_reps))])
+        object(vec![
+            ("count", count.into()),
+            ("marked", group.second_count_is_marked().into()),
+            ("reps", reps(second_reps)),
+        ])
     });
     object(vec![
         ("count", group.count().into()),
@@ -236,7 +253,10 @@ fn modifier(modifier: &Modifier) -> Value {
         Modifier::AskLoad => tagged("ask-load", vec![]),
         Modifier::Rpe(rpe) => tagged(
             "rpe",
-            vec![("value", decimal(rpe.value())), ("logs", rpe.logs().into())],
+            vec![
+                ("value", rpe.value().map(decimal).into()),
+                ("logs", rpe.logs().into()),
+            ],
         ),
         Modifier::Rest(seconds) => tagged("rest", vec![("seconds", (*seconds).into())]),
         Modifier::Timer(timer) => tagged(
@@ -256,6 +276,7 @@ fn reuse_fields(reuse: &Reuse) -> Fields {
     vec![
         ("label", reuse.label().into()),
         ("name", reuse.name().into()),
+        ("equipment", reuse.equipment().into()),
         ("week", reuse.week().into()),
         ("day", reuse.day().into()),
     ]
@@ -277,7 +298,6 @@ fn property_value(value: &PropertyValue) -> Value {
             let numbers = array(tags.numbers(), |number| (*number).into());
             tagged("tags", vec![("numbers", numbers)])
         }
-        PropertyValue::Unknown(text) => tagged("unknown", vec![("text", text.as_str().into())]),
     }
 }
 
@@ -324,7 +344,7 @@ fn increment(increment: &Increment) -> Value {
 pub(crate) fn custom_fields(call: &CustomCall) -> Fields {
     vec![
         ("variables", array(call.variables(), state_variable)),
-        ("script", call.script().map(script).into()),
+        ("script", script(call.script())),
     ]
 }
 
@@ -370,7 +390,6 @@ fn content(content: &DescriptionContent) -> Value {
             tagged("reuse", fields)
         }
         DescriptionContent::Empty => tagged("empty", vec![]),
-        DescriptionContent::Invalid => tagged("invalid", vec![]),
     }
 }
 
@@ -407,7 +426,7 @@ pub(crate) fn array<T>(items: &[T], item: impl Fn(&T) -> Value) -> Value {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
 
@@ -434,7 +453,7 @@ mod tests {
 
     #[test]
     fn every_key_of_the_program_shape_is_present() {
-        let source = "// Base block.\n/// Coach's pick.\n# Base\n//! Upper.\n## Push\n/// Felt slow.\n// Brace.\nmain: !Bench Press | Floor Press, barbell [1, 2-3] / 3x5 100kg";
+        let source = "// Base block.\n/// Coach's pick.\n# Base\n//! Upper.\n## Push\n/// Felt slow.\n// Brace.\n!main: Bench Press | Floor Press, barbell [1, 2-3] / 3x5 100kg";
         let json = r#"{"weeks": [{
             "heading": {
                 "name": "Base",
@@ -455,8 +474,8 @@ mod tests {
                     "span": {"start": {"line": 5, "column": 0}, "end": {"line": 5, "column": 7}},
                     "descriptions": [{
                         "span": {"start": {"line": 4, "column": 0}, "end": {"line": 4, "column": 10}},
-                        "current": true,
-                        "content": {"kind": "text", "text": "Upper."}
+                        "current": false,
+                        "content": {"kind": "text", "text": "! Upper."}
                     }],
                     "notes": []
                 },
@@ -465,14 +484,13 @@ mod tests {
                     "header": {
                         "label": "main",
                         "variants": [
-                            {"name": "Bench Press", "current": true},
-                            {"name": "Floor Press", "current": false}
+                            {"name": "Bench Press", "equipment": null, "current": true},
+                            {"name": "Floor Press", "equipment": "barbell", "current": false}
                         ],
-                        "equipment": "barbell",
                         "order": 1,
                         "weeks": {"first": 2, "last": 3}
                     },
-                    "headerText": "main: !Bench Press | Floor Press, barbell [1, 2-3] ",
+                    "headerText": "!main: Bench Press | Floor Press, barbell [1, 2-3] ",
                     "headerSpan": {"start": {"line": 8, "column": 0}, "end": {"line": 8, "column": 51}},
                     "sections": [{
                         "kind": "sets",
@@ -484,7 +502,7 @@ mod tests {
                             "reps": {"min": 5, "max": null, "amrap": false},
                             "second": null,
                             "modifiers": [{"kind": "load", "amount": "100", "unit": "kg", "asks": false}]
-                        }]
+                        }], "wide": []
                     }],
                     "descriptions": [{
                         "span": {"start": {"line": 7, "column": 0}, "end": {"line": 7, "column": 9}},
@@ -508,8 +526,7 @@ mod tests {
             "span": {"start": {"line": 1, "column": 0}, "end": {"line": 1, "column": 5}},
             "header": {
                 "label": null,
-                "variants": [{"name": "Plank", "current": false}],
-                "equipment": null,
+                "variants": [{"name": "Plank", "equipment": null, "current": false}],
                 "order": null,
                 "weeks": null
             },
@@ -544,7 +561,8 @@ mod tests {
 
     #[test]
     fn every_section_kind_has_its_span_text_and_fields() {
-        let parse = parse("Lunge / 2x9 / 45s / ...legs: Front Squat[2:3] / superset: legs / 2X9");
+        let parse =
+            parse("Lunge / 2x9 / 45s / ...legs: Front Squat, dumbbell[2:3] / superset: legs / 2X9");
         assert_eq!(parse.errors.len(), 1);
         let json = r#"[
             {
@@ -557,33 +575,34 @@ mod tests {
                     "reps": {"min": 9, "max": null, "amrap": false},
                     "second": null,
                     "modifiers": []
-                }]
+                }], "wide": []
             },
             {
                 "kind": "overrides",
                 "span": {"start": {"line": 1, "column": 13}, "end": {"line": 1, "column": 18}},
                 "text": " 45s ",
-                "modifiers": [{"kind": "rest", "seconds": 45}]
+                "groups": [[{"kind": "rest", "seconds": 45}]]
             },
             {
                 "kind": "reuse",
-                "span": {"start": {"line": 1, "column": 19}, "end": {"line": 1, "column": 46}},
-                "text": " ...legs: Front Squat[2:3] ",
+                "span": {"start": {"line": 1, "column": 19}, "end": {"line": 1, "column": 56}},
+                "text": " ...legs: Front Squat, dumbbell[2:3] ",
                 "label": "legs",
                 "name": "Front Squat",
+                "equipment": "dumbbell",
                 "week": 2,
                 "day": 3
             },
             {
                 "kind": "property",
-                "span": {"start": {"line": 1, "column": 47}, "end": {"line": 1, "column": 63}},
+                "span": {"start": {"line": 1, "column": 57}, "end": {"line": 1, "column": 73}},
                 "text": " superset: legs ",
                 "key": "superset",
                 "value": {"kind": "superset", "name": "legs"}
             },
             {
                 "kind": "invalid",
-                "span": {"start": {"line": 1, "column": 64}, "end": {"line": 1, "column": 68}},
+                "span": {"start": {"line": 1, "column": 74}, "end": {"line": 1, "column": 78}},
                 "text": " 2X9"
             }
         ]"#;
@@ -591,11 +610,11 @@ mod tests {
     }
 
     #[test]
-    fn a_set_list_has_its_groups_and_a_second_count_and_reps() {
+    fn a_set_list_has_its_groups_a_second_count_and_reps_and_its_section_wide_values() {
         let json = r#"[{
             "kind": "sets",
-            "span": {"start": {"line": 1, "column": 10}, "end": {"line": 1, "column": 24}},
-            "text": " !2x3, 3x2 1x5",
+            "span": {"start": {"line": 1, "column": 10}, "end": {"line": 1, "column": 29}},
+            "text": " !2x3, 3x2 1x5, 40s",
             "current": true,
             "groups": [
                 {
@@ -607,13 +626,13 @@ mod tests {
                 {
                     "count": 3,
                     "reps": {"min": 2, "max": null, "amrap": false},
-                    "second": {"count": 1, "reps": {"min": 5, "max": null, "amrap": false}},
+                    "second": {"count": 1, "marked": false, "reps": {"min": 5, "max": null, "amrap": false}},
                     "modifiers": []
                 }
-            ]
+            ], "wide": [[{"kind": "rest", "seconds": 40}]]
         }]"#;
         assert_eq!(
-            sections(&program("Box Jump / !2x3, 3x2 1x5")),
+            sections(&program("Box Jump / !2x3, 3x2 1x5, 40s")),
             expected(json)
         );
     }
@@ -641,16 +660,16 @@ mod tests {
                         {"kind": "auto"},
                         {"kind": "label", "text": "heavy"}
                     ]
-                }]
+                }], "wide": []
             },
             {
                 "kind": "overrides",
                 "span": {"start": {"line": 1, "column": 64}, "end": {"line": 1, "column": 78}},
                 "text": " 15s|30s 62.5%",
-                "modifiers": [
+                "groups": [[
                     {"kind": "timer", "seconds": 15, "countsUp": false, "rest": 30},
                     {"kind": "load", "amount": "62.5", "unit": "%", "asks": false}
-                ]
+                ]]
             }
         ]"#;
         assert_eq!(sections(&program(source)), expected(json));
@@ -658,7 +677,7 @@ mod tests {
 
     #[test]
     fn every_property_value_has_its_kind_and_fields() {
-        let source = "Curl / warmup: none / warmup: 1x10 40%, 1x5 60% / superset: arms / used: none / id: tags(7, 31) / cue: elbows in";
+        let source = "Curl / warmup: none / warmup: 1x10 40%, 1x5 60% / superset: arms / used: none / id: tags(7, 31)";
         let json = r#"[
             {
                 "kind": "property",
@@ -685,7 +704,7 @@ mod tests {
                         "second": null,
                         "modifiers": [{"kind": "load", "amount": "60", "unit": "%", "asks": false}]
                     }
-                ]}}
+                ], "wide": []}}
             },
             {
                 "kind": "property",
@@ -703,17 +722,10 @@ mod tests {
             },
             {
                 "kind": "property",
-                "span": {"start": {"line": 1, "column": 79}, "end": {"line": 1, "column": 96}},
-                "text": " id: tags(7, 31) ",
+                "span": {"start": {"line": 1, "column": 79}, "end": {"line": 1, "column": 95}},
+                "text": " id: tags(7, 31)",
                 "key": "id",
                 "value": {"kind": "tags", "numbers": [7, 31]}
-            },
-            {
-                "kind": "property",
-                "span": {"start": {"line": 1, "column": 97}, "end": {"line": 1, "column": 112}},
-                "text": " cue: elbows in",
-                "key": "cue",
-                "value": {"kind": "unknown", "text": "elbows in"}
             }
         ]"#;
         assert_eq!(sections(&program(source)), expected(json));
@@ -789,7 +801,7 @@ mod tests {
 
     #[test]
     fn a_custom_call_has_its_variables_and_a_script_of_either_kind() {
-        let source = "Press / progress: custom(bump: 2.5kg, misses+: 0, pct: 10%) {~ state.misses = 0 ~} / update: custom() {...hinge: Deadlift[1:2]} / progress: custom(goal: 12)";
+        let source = "Press / progress: custom(bump: 2.5kg, misses+: 0, pct: 10%) {~ state.misses = 0 ~} / update: custom() {...hinge: Deadlift, trap bar} / progress: custom(goal: 12) {~~}";
         let json = r#"[
             {
                 "kind": "property",
@@ -808,24 +820,24 @@ mod tests {
             },
             {
                 "kind": "property",
-                "span": {"start": {"line": 1, "column": 84}, "end": {"line": 1, "column": 128}},
-                "text": " update: custom() {...hinge: Deadlift[1:2]} ",
+                "span": {"start": {"line": 1, "column": 84}, "end": {"line": 1, "column": 133}},
+                "text": " update: custom() {...hinge: Deadlift, trap bar} ",
                 "key": "update",
                 "value": {
                     "kind": "update",
                     "variables": [],
-                    "script": {"kind": "reuse", "label": "hinge", "name": "Deadlift", "week": 1, "day": 2}
+                    "script": {"kind": "reuse", "label": "hinge", "name": "Deadlift", "equipment": "trap bar", "week": null, "day": null}
                 }
             },
             {
                 "kind": "property",
-                "span": {"start": {"line": 1, "column": 129}, "end": {"line": 1, "column": 156}},
-                "text": " progress: custom(goal: 12)",
+                "span": {"start": {"line": 1, "column": 134}, "end": {"line": 1, "column": 166}},
+                "text": " progress: custom(goal: 12) {~~}",
                 "key": "progress",
                 "value": {"kind": "progress", "progression": {
                     "kind": "custom",
                     "variables": [{"name": "goal", "prompts": false, "value": {"amount": "12", "unit": null}}],
-                    "script": null
+                    "script": {"kind": "block", "text": ""}
                 }}
             }
         ]"#;
@@ -836,7 +848,7 @@ mod tests {
     fn every_description_content_has_its_kind_and_a_description_spans_its_lines() {
         let source = "//\n  \n// ...Front Squat\n\n//! Stay upright.\n//   Elbows high.\n\n// ...Squat[2:1] twice\nPause Squat / 3x3";
         let parse = parse(source);
-        assert_eq!(parse.errors.len(), 1);
+        assert_eq!(parse.errors, []);
         let json = r#"[
             {
                 "span": {"start": {"line": 1, "column": 0}, "end": {"line": 1, "column": 2}},
@@ -846,7 +858,7 @@ mod tests {
             {
                 "span": {"start": {"line": 3, "column": 0}, "end": {"line": 3, "column": 17}},
                 "current": false,
-                "content": {"kind": "reuse", "column": 3, "text": "...Front Squat", "label": null, "name": "Front Squat", "week": null, "day": null}
+                "content": {"kind": "reuse", "column": 3, "text": "...Front Squat", "label": null, "name": "Front Squat", "equipment": null, "week": null, "day": null}
             },
             {
                 "span": {"start": {"line": 5, "column": 0}, "end": {"line": 6, "column": 17}},
@@ -856,7 +868,7 @@ mod tests {
             {
                 "span": {"start": {"line": 8, "column": 0}, "end": {"line": 8, "column": 22}},
                 "current": false,
-                "content": {"kind": "invalid"}
+                "content": {"kind": "text", "text": "...Squat[2:1] twice"}
             }
         ]"#;
         let program = Program::from_tree(&parse.tree);
@@ -864,7 +876,7 @@ mod tests {
         assert_eq!(descriptions, expected(json));
     }
 
-    pub(super) fn inputs(folder: &Path, found: &mut Vec<PathBuf>) {
+    pub(crate) fn inputs(folder: &Path, found: &mut Vec<PathBuf>) {
         for item in fs::read_dir(folder).expect("the folder can be read") {
             let path = item.expect("the folder entry can be read").path();
             if path.is_dir() {

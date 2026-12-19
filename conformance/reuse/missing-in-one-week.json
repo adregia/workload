@@ -20,17 +20,9 @@
           {
             "day": 1,
             "exercises": [
+              { "exercise": { "label": null, "names": ["jefferson curl"] } },
               {
-                "exercise": {
-                  "label": null,
-                  "names": ["jefferson curl"]
-                }
-              },
-              {
-                "exercise": {
-                  "label": null,
-                  "names": ["tibialis raise"]
-                },
+                "exercise": { "label": null, "names": ["tibialis raise"] },
                 "setVariations": [
                   {
                     "sets": [
@@ -52,10 +44,7 @@
             "day": 1,
             "exercises": [
               {
-                "exercise": {
-                  "label": null,
-                  "names": ["tibialis raise"]
-                },
+                "exercise": { "label": null, "names": ["jefferson curl"] },
                 "setVariations": [
                   {
                     "sets": [
@@ -65,12 +54,7 @@
                   }
                 ]
               },
-              {
-                "exercise": {
-                  "label": null,
-                  "names": ["jefferson curl"]
-                }
-              }
+              { "exercise": { "label": null, "names": ["tibialis raise"] } }
             ]
           }
         ]
@@ -82,11 +66,10 @@
             "day": 1,
             "exercises": [
               {
-                "exercise": {
-                  "label": null,
-                  "names": ["tibialis raise"]
-                },
-                "setVariations": []
+                "exercise": { "label": null, "names": ["tibialis raise"] },
+                "setVariations": [
+                  { "variation": 1, "current": true, "sets": [] }
+                ]
               }
             ]
           }

@@ -1,0 +1,315 @@
+{
+  "rules": ["inheritance.progress"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Squat", "equipment": "barbell" },
+    { "name": "Bench Press", "equipment": "barbell" }
+  ],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "name": "Week 1",
+        "description": null,
+        "days": [
+          {
+            "day": 1,
+            "name": "Day 1",
+            "description": null,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["bench press"],
+                  "equipment": ["barbell"]
+                },
+                "span": {
+                  "start": { "line": 3, "column": 0 },
+                  "end": { "line": 3, "column": 37 }
+                },
+                "variants": [
+                  { "name": "Bench Press", "equipment": null, "current": true }
+                ],
+                "description": null,
+                "superset": null,
+                "warmup": { "kind": "default" },
+                "setVariations": [
+                  {
+                    "variation": 1,
+                    "current": true,
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 5, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      },
+                      {
+                        "set": 2,
+                        "reps": { "min": 5, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      },
+                      {
+                        "set": 3,
+                        "reps": { "min": 5, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      }
+                    ]
+                  }
+                ],
+                "progression": 0,
+                "update": null
+              },
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["squat"],
+                  "equipment": ["barbell"]
+                },
+                "span": {
+                  "start": { "line": 7, "column": 0 },
+                  "end": { "line": 7, "column": 27 }
+                },
+                "variants": [
+                  { "name": "Squat", "equipment": null, "current": true }
+                ],
+                "description": null,
+                "superset": null,
+                "warmup": { "kind": "default" },
+                "setVariations": [
+                  {
+                    "variation": 1,
+                    "current": true,
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 5, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      },
+                      {
+                        "set": 2,
+                        "reps": { "min": 5, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      },
+                      {
+                        "set": 3,
+                        "reps": { "min": 5, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      }
+                    ]
+                  }
+                ],
+                "progression": 1,
+                "update": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "week": 2,
+        "name": "Week 2",
+        "description": null,
+        "days": [
+          {
+            "day": 1,
+            "name": "Day 1",
+            "description": null,
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["bench press"],
+                  "equipment": ["barbell"]
+                },
+                "span": {
+                  "start": { "line": 6, "column": 0 },
+                  "end": { "line": 6, "column": 17 }
+                },
+                "variants": [
+                  { "name": "Bench Press", "equipment": null, "current": true }
+                ],
+                "description": null,
+                "superset": null,
+                "warmup": { "kind": "default" },
+                "setVariations": [
+                  {
+                    "variation": 1,
+                    "current": true,
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 5, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      },
+                      {
+                        "set": 2,
+                        "reps": { "min": 5, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      },
+                      {
+                        "set": 3,
+                        "reps": { "min": 5, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      }
+                    ]
+                  }
+                ],
+                "progression": 0,
+                "update": null
+              },
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["squat"],
+                  "equipment": ["barbell"]
+                },
+                "span": {
+                  "start": { "line": 7, "column": 0 },
+                  "end": { "line": 7, "column": 27 }
+                },
+                "variants": [
+                  { "name": "Squat", "equipment": null, "current": true }
+                ],
+                "description": null,
+                "superset": null,
+                "warmup": { "kind": "default" },
+                "setVariations": [
+                  {
+                    "variation": 1,
+                    "current": true,
+                    "sets": [
+                      {
+                        "set": 1,
+                        "reps": { "min": 5, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      },
+                      {
+                        "set": 2,
+                        "reps": { "min": 5, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      },
+                      {
+                        "set": 3,
+                        "reps": { "min": 5, "max": null, "amrap": false },
+                        "load": null,
+                        "asksLoad": false,
+                        "rpe": null,
+                        "timer": null,
+                        "rest": null,
+                        "auto": false,
+                        "label": null
+                      }
+                    ]
+                  }
+                ],
+                "progression": 1,
+                "update": null
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "progressions": [
+      {
+        "exercise": {
+          "label": null,
+          "names": ["bench press"],
+          "equipment": ["barbell"]
+        },
+        "progression": {
+          "kind": "lp",
+          "increase": { "amount": "5", "unit": "lb" },
+          "attemptsNeeded": null,
+          "currentAttempt": null,
+          "decrease": null,
+          "failedAttemptsNeeded": null,
+          "currentFailedAttempt": null
+        }
+      },
+      {
+        "exercise": {
+          "label": null,
+          "names": ["squat"],
+          "equipment": ["barbell"]
+        },
+        "progression": {
+          "kind": "lp",
+          "increase": { "amount": "5", "unit": "lb" },
+          "attemptsNeeded": null,
+          "currentAttempt": null,
+          "decrease": null,
+          "failedAttemptsNeeded": null,
+          "currentFailedAttempt": null
+        }
+      }
+    ]
+  }
+}

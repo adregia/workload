@@ -1,0 +1,7 @@
+{
+  "rules": ["descriptions.line-text"],
+  "diagnostics": [],
+  "exercises": [{ "name": "Squat", "equipment": "barbell" }],
+  "resolution": [],
+  "resolved": { "weeks": [], "progressions": [] }
+}

@@ -1,0 +1,13 @@
+{
+  "rules": ["descriptions.heading-text"],
+  "diagnostics": [],
+  "exercises": [{ "name": "Squat", "equipment": "barbell" }],
+  "resolution": [
+    {
+      "line": 4,
+      "column": 0,
+      "expected": "resolve.target-other-than-self",
+      "week": 1
+    }
+  ]
+}

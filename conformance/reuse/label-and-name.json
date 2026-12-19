@@ -20,12 +20,7 @@
           {
             "day": 1,
             "exercises": [
-              {
-                "exercise": {
-                  "label": "top",
-                  "names": ["meadows pull"]
-                }
-              },
+              { "exercise": { "label": "top", "names": ["meadows pull"] } },
               {
                 "setVariations": [
                   {
@@ -38,7 +33,11 @@
                   }
                 ]
               },
-              { "setVariations": [] }
+              {
+                "setVariations": [
+                  { "variation": 1, "current": true, "sets": [] }
+                ]
+              }
             ]
           }
         ]

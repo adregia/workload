@@ -1,6 +1,12 @@
 {
   "rules": ["lines.continuation"],
-  "diagnostics": [],
+  "diagnostics": [
+    {
+      "line": 7,
+      "column": 19,
+      "expected": "exercise.line-break-after-continuation"
+    }
+  ],
   "tree": {
     "lines": [
       {
@@ -23,7 +29,7 @@
         "kind": "exercise",
         "text": "Calf Raise / 4x15 \\",
         "ending": "eof",
-        "sections": [{ "kind": "sets" }]
+        "sections": [{ "kind": "invalid" }]
       }
     ]
   }

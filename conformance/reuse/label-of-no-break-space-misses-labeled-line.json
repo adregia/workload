@@ -1,0 +1,11 @@
+{
+  "rules": ["header.empty-label-and-name"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Deadlift", "equipment": "barbell" },
+    { "name": "Squat", "equipment": "barbell" }
+  ],
+  "resolution": [
+    { "line": 4, "column": 11, "expected": "resolve.reuse-target", "week": 1 }
+  ]
+}

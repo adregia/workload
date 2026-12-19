@@ -1,0 +1,19 @@
+{
+  "rules": ["exercises.unknown-name"],
+  "diagnostics": [],
+  "exercises": [],
+  "resolution": [
+    {
+      "line": 3,
+      "column": 0,
+      "expected": "resolve.known-exercise",
+      "week": null
+    },
+    {
+      "line": 4,
+      "column": 0,
+      "expected": "resolve.known-exercise",
+      "week": null
+    }
+  ]
+}

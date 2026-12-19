@@ -1,0 +1,17 @@
+{
+  "rules": ["inheritance.script-through-template"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Overhead Press", "equipment": "barbell" },
+    { "name": "Pull Up", "equipment": "bodyweight" },
+    { "name": "Squat", "equipment": "barbell" }
+  ],
+  "resolution": [
+    {
+      "line": 3,
+      "column": 29,
+      "expected": "resolve.target-with-script",
+      "week": 1
+    }
+  ]
+}

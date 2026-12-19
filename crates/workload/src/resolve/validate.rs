@@ -1,45 +1,47 @@
-//! Validates written values across a program: RPE bounds, set label lengths,
-//! linear progression attempts needed, and set list and warmup sizes.
+//! Validates written values across a program: set label lengths, and set
+//! list and warmup sizes.
 //!
 //! # Rules
 //!
-//! - Valid RPE values fall between 0 and 10 inclusive. Any larger value is
-//!   reported as an error at its `@`, quoting from `@` through the end of the
-//!   number; negative values are already rejected by the parser. (Our own
-//!   choice for the bounds.)
-//!   **(pending)** Which RPE values upstream accepts.
+//! - **(observed)** An RPE has no upper bound: `@11` is accepted. A negative
+//!   one is already rejected by the parser.
 //! - **(doc)** A set label may contain at most 8 characters. Longer labels are
 //!   reported as errors at their opening `(`, quoting the parenthesized label
-//!   as written. Length is measured in Unicode scalar values between the
-//!   parentheses as written. (Our own choice for how to count.)
-//!   **(pending)** How upstream measures label length.
-//! - **(doc)** The attempts count in `lp` must be at least 1; specifying 0 is
-//!   reported as an error at the written number.
+//!   as written.
+//!   **(observed)** Length is measured in UTF-16 code units, after the
+//!   whitespace just inside the parentheses is dropped, so four emoji fit and
+//!   five don't.
+//! - **(observed)** `lp` accepts 0 for its attempts needed, although the
+//!   documentation asks for 1 or more.
 //! - A set list or warmup may contain at most 1000 sets: the sum of its group
 //!   counts can't exceed 1000 (ignoring any second `count x reps`). Exceeding
 //!   this limit is reported as an error at the section's first character that
 //!   isn't whitespace or a line continuation, quoting the section's first line
 //!   as written. (Our own choice, so that counts such as `4294967295x8` remain
 //!   bounded when expanded.)
-//!   **(pending)** How many sets upstream accepts.
-//! - Labels are validated in set lists, section-wide overrides, and warmups,
-//!   while RPEs are validated in set lists and section-wide overrides. Invalid
-//!   values are reported even when overridden by a section-wide value. (Our
-//!   own choice.)
+//!   **(observed)** Upstream has no limit: it accepts `1001x1`, and a count
+//!   such as `4294967296x8` makes it run out of memory.
+//! - **(observed)** Labels are validated in set lists, section-wide
+//!   sections, and warmups. Only the first label of each comma-separated part
+//!   is checked, so a second label in a set group may be any length. A label
+//!   that is too long is an error even where it has no effect, as on a
+//!   template.
 //! - Every exercise line is validated regardless of whether it's placed or
 //!   marked as a template. Each diagnostic is reported once at its written
 //!   location without a week number, since it reflects a literal value rather
 //!   than a week-specific resolution error. A diagnostic's `found` snippet is
 //!   truncated at the end of its physical line. (Our own choice.)
 
+use std::mem;
+
 use super::sets::MAX_SETS;
-use super::{ResolveExpected, first_line, section_error, widen};
-use crate::diagnostic::{Diagnostic, Locator};
+use super::{ResolveExpected, error_at, section_error};
+use crate::diagnostic::Diagnostic;
 use crate::model::{Day, Entry, Program, Section, Week};
-use crate::scan::{Nesting, is_whitespace_or_continuation};
-use crate::{
-    LinearProgression, Modifier, Progress, PropertyValue, Rpe, SectionKind, SetGroup, SetList,
-};
+use crate::scan::{Trimmed, utf16_len};
+use crate::{PropertyValue, SectionKind, SetList};
+
+const MAX_LABEL_UTF16_UNITS: usize = 8;
 
 pub(super) fn written_values(program: &Program, errors: &mut Vec<Diagnostic>) {
     let entries = program
@@ -50,14 +52,12 @@ pub(super) fn written_values(program: &Program, errors: &mut Vec<Diagnostic>) {
     for section in entries.flat_map(Entry::sections) {
         match section.kind() {
             SectionKind::Sets(list) => set_list(section, list, errors),
-            SectionKind::Overrides(values) => modifiers(section, values.modifiers().iter(), errors),
-            SectionKind::Property(property) => match property.value() {
-                PropertyValue::Warmup(Some(list)) => set_list(section, list, errors),
-                PropertyValue::Progress(Progress::Linear(lp)) => {
-                    attempts_needed(section, lp, errors);
+            SectionKind::Overrides(_) => labels(section, errors),
+            SectionKind::Property(property) => {
+                if let PropertyValue::Warmup(Some(list)) = property.value() {
+                    set_list(section, list, errors);
                 }
-                _ => {}
-            },
+            }
             _ => {}
         }
     }
@@ -69,215 +69,231 @@ fn set_list(section: &Section, list: &SetList, errors: &mut Vec<Diagnostic>) {
     if count > u64::from(MAX_SETS) {
         errors.push(section_error(section, ResolveExpected::FewerSets, None));
     }
-    modifiers(
-        section,
-        list.groups().iter().flat_map(SetGroup::modifiers),
-        errors,
-    );
+    labels(section, errors);
 }
 
-fn modifiers<'a>(
-    section: &Section,
-    modifiers: impl Iterator<Item = &'a Modifier> + Clone,
-    errors: &mut Vec<Diagnostic>,
-) {
-    let mut rpes = modifiers.clone().filter_map(|modifier| match modifier {
-        Modifier::Rpe(rpe) => Some(rpe),
-        _ => None,
-    });
-    let mut labels = modifiers.filter_map(|modifier| match modifier {
-        Modifier::Label(label) => Some(label),
-        _ => None,
-    });
+/// Checks the first label of each comma-separated part of a parsed section.
+/// Parentheses contain only labels there, and a label contains no
+/// parenthesis.
+fn labels(section: &Section, errors: &mut Vec<Diagnostic>) {
+    // A section's content is on its first physical line: only whitespace may
+    // follow a line continuation.
     let text = section.text();
-    let mut locator = Locator::new(text);
-    let outside = Nesting::new(text, 0, text.len()).filter(|nested| nested.depth_before == 0);
-    for nested in outside {
-        let at = nested.at;
-        let (end, expected) = match nested.byte {
-            b'@' => match rpes.next() {
-                Some(rpe) if !is_in_range(rpe) => {
-                    (rpe_end(text, at, rpe), ResolveExpected::RpeInRange)
-                }
-                _ => continue,
-            },
-            b'(' => match labels.next() {
-                Some(label) if label.chars().count() > 8 => {
-                    (at + label.len() + 2, ResolveExpected::ShorterSetLabel)
-                }
-                _ => continue,
-            },
-            _ => continue,
-        };
-        errors.push(error(section, &mut locator, at, &text[at..end], expected));
-    }
-}
-
-fn is_in_range(rpe: &Rpe) -> bool {
-    let value = rpe.value().as_str();
-    let (whole, fraction) = value.split_once('.').unwrap_or((value, ""));
-    let whole = whole.trim_start_matches('0');
-    whole.len() < 2 || whole == "10" && fraction.bytes().all(|digit| digit == b'0')
-}
-
-fn rpe_end(text: &str, at: usize, rpe: &Rpe) -> usize {
-    let number = text[at + 1..].trim_start_matches(is_whitespace_or_continuation);
-    text.len() - number.len() + rpe.value().as_str().len()
-}
-
-fn attempts_needed(section: &Section, lp: &LinearProgression, errors: &mut Vec<Diagnostic>) {
-    if lp.attempts_needed() != Some(0) {
-        return;
-    }
-    let text = section.text();
-    let after_comma = text.find(',').map_or(text.len(), |comma| comma + 1);
-    let number = text[after_comma..].trim_start_matches(is_whitespace_or_continuation);
-    let digits = number
-        .find(|c: char| !c.is_ascii_digit())
-        .unwrap_or(number.len());
-    let at = text.len() - number.len();
-    let expected = ResolveExpected::AttemptsNeeded;
-    let mut locator = Locator::new(text);
-    errors.push(error(
-        section,
-        &mut locator,
-        at,
-        &number[..digits],
-        expected,
-    ));
-}
-
-fn error(
-    section: &Section,
-    locator: &mut Locator<'_>,
-    at: usize,
-    found: &str,
-    expected: ResolveExpected,
-) -> Diagnostic {
-    let (line, column) = locator.position(at);
     let start = section.span().start();
-    let column = if line == 1 {
-        widen(start.column()).saturating_add(column)
-    } else {
-        column
-    };
-    Diagnostic {
-        line: widen(start.line()).saturating_add(line - 1),
-        column,
-        found: first_line(found).to_owned(),
-        expected: expected.into(),
-        week: None,
+    let mut part_has_label = false;
+    let mut from = 0;
+    while let Some(found) = text[from..].find(['(', ',']) {
+        let open = from + found;
+        if text[open..].starts_with(',') {
+            part_has_label = false;
+            from = open + 1;
+            continue;
+        }
+        let written = text[open..].split_inclusive(')').next().unwrap_or_default();
+        from = open + written.len();
+        let label = written.trim_matches(['(', ')']).between_spaces();
+        let counts = !mem::replace(&mut part_has_label, true);
+        if !counts || label.encode_utf16().count() <= MAX_LABEL_UTF16_UNITS {
+            continue;
+        }
+        let column = utf16_len(&text[..open]);
+        let expected = ResolveExpected::ShorterSetLabel;
+        errors.push(error_at(start, column, written, expected, None));
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::ResolveExpected::{AttemptsNeeded, FewerSets, RpeInRange, ShorterSetLabel};
-    use crate::resolve::tests::{error_as_written, errors_except_unknown_names};
+    use crate::testing::{check, resolved};
 
     #[test]
-    fn an_rpe_above_10_is_an_error_at_its_at_sign_with_the_text_to_the_end_of_its_number() {
-        let source = "# Base\n## Heavy\n\
-                      Keg Load / 3x5 @10 / 2x2 @ 10.5+ / 1x1@11, 1x2 @0 / @00010.000\n\
-                      Log Press / 1x1 @9.99 / @010.01 / 1x1 @ 7 @99\n";
-        assert_eq!(
-            errors_except_unknown_names(source),
-            [
-                error_as_written(3, 25, "@ 10.5", RpeInRange),
-                error_as_written(3, 38, "@11", RpeInRange),
-                error_as_written(4, 24, "@010.01", RpeInRange),
-                error_as_written(4, 42, "@99", RpeInRange),
-            ]
+    fn an_rpe_has_no_upper_bound() {
+        check(
+            resolved,
+            &[(
+                "# Base\n## Heavy\nSquat / 3x5 @10 / 2x2 @10.5+ / 1x1 @11, 1x2 @0 / 1x1 @99\n",
+                &["1.1 Squat | *3x5 @10 / 2x2 @10.5+ / 1x1 @11, 1x2 @0 / 1x1 @99"],
+            )],
         );
     }
 
     #[test]
-    fn a_set_label_longer_than_8_characters_is_an_error_at_its_parenthesis() {
-        let source = "# Base\n## Heavy\n\
-                      Keg Load / 3x5 (12345678) / 1x1 (123456789) / (ÉÉÉÉÉÉÉÉ)\n\
-                      Log Press / 1x1 (🛷🛷🛷🛷🛷🛷🛷🛷🛷) (ab(cd)efgh) / warmup: 1x5 (warmup set)\n";
-        assert_eq!(
-            errors_except_unknown_names(source),
-            [
-                error_as_written(3, 32, "(123456789)", ShorterSetLabel),
-                error_as_written(4, 16, "(🛷🛷🛷🛷🛷🛷🛷🛷🛷)", ShorterSetLabel),
-                error_as_written(4, 37, "(ab(cd)efgh)", ShorterSetLabel),
-                error_as_written(4, 64, "(warmup set)", ShorterSetLabel),
-            ]
+    fn a_set_label_longer_than_8_utf16_code_units_is_an_error_at_its_parenthesis() {
+        check(
+            resolved,
+            &[
+                (
+                    "# Base\n## Heavy\nSquat / 3x5 (12345678) / 1x1 (123456789)\n",
+                    &[
+                        "1.1 Squat | *3x5 (12345678) / 1x1 (123456789)",
+                        "3:29 \"(123456789)\" => Resolve(ShorterSetLabel)",
+                    ],
+                ),
+                (
+                    "# Base\n## Heavy\nSquat / 3x5 (ÉÉÉÉÉÉÉÉ) / 1x1 (  123456789  )\n",
+                    &[
+                        "1.1 Squat | *3x5 (ÉÉÉÉÉÉÉÉ) / 1x1 (123456789)",
+                        "3:29 \"(  123456789  )\" => Resolve(ShorterSetLabel)",
+                    ],
+                ),
+                (
+                    "# Base\n## Heavy\nSquat / 3x5 (🛷🛷🛷🛷) / 1x1 (🛷🛷🛷🛷🛷)\n",
+                    &[
+                        "1.1 Squat | *3x5 (🛷🛷🛷🛷) / 1x1 (🛷🛷🛷🛷🛷)",
+                        "3:29 \"(🛷🛷🛷🛷🛷)\" => Resolve(ShorterSetLabel)",
+                    ],
+                ),
+                (
+                    "# Base\n## Heavy\nSquat / 3x5 / (far too long)\n",
+                    &[
+                        "1.1 Squat | 3x5",
+                        "3:14 \"(far too long)\" => Resolve(ShorterSetLabel)",
+                    ],
+                ),
+                (
+                    "# Base\n## Heavy\nSquat / used: none / 3x5 (far too long)\nLunge / 1x1\n",
+                    &[
+                        "1.1 Lunge | 1x1",
+                        "3:25 \"(far too long)\" => Resolve(ShorterSetLabel)",
+                    ],
+                ),
+            ],
         );
     }
 
     #[test]
-    fn a_label_across_physical_lines_is_found_on_its_own_line_and_cut_there() {
-        let source = "# Base\n## Heavy\n\
-                      Keg Load / 3x5 (long label{~\n~}) (a{~\n~}) (123456789)\n";
-        assert_eq!(
-            errors_except_unknown_names(source),
-            [
-                error_as_written(3, 15, "(long label{~", ShorterSetLabel),
-                error_as_written(5, 4, "(123456789)", ShorterSetLabel),
-            ]
+    fn a_long_label_is_found_on_its_own_physical_line() {
+        check(
+            resolved,
+            &[(
+                "# Base\n## Heavy\nSquat / 3x5 \\\n  / 1x1 (123456789) \\\n / 60s\n",
+                &[
+                    "1.1 Squat | *3x5 60s / 1x1 60s (123456789)",
+                    "4:8 \"(123456789)\" => Resolve(ShorterSetLabel)",
+                ],
+            )],
         );
     }
 
     #[test]
     fn a_value_is_checked_even_where_a_section_wide_value_overrides_it() {
-        let source = "# Base\n## Heavy\nKeg Load / 3x5 @12 (overridden) / @8 (top set)\n";
-        assert_eq!(
-            errors_except_unknown_names(source),
-            [
-                error_as_written(3, 15, "@12", RpeInRange),
-                error_as_written(3, 19, "(overridden)", ShorterSetLabel),
-            ]
+        check(
+            resolved,
+            &[(
+                "# Base\n## Heavy\nSquat / 3x5 (overridden) / 60s (top)\n",
+                &[
+                    "1.1 Squat | 3x5 60s (overridden)",
+                    "3:12 \"(overridden)\" => Resolve(ShorterSetLabel)",
+                ],
+            )],
         );
     }
 
     #[test]
-    fn attempts_needed_of_0_are_an_error_at_the_number() {
-        let source = "# Base\n## Heavy\n\
-                      Keg Load / progress: lp(5lb, 0)\n\
-                      Log Press / progress: lp( 2.5kg ,  00 , 1)\n\
-                      Yoke Walk / progress: lp(5lb, 1)\n\
-                      Sled Drag / progress: lp(5lb)\n";
-        assert_eq!(
-            errors_except_unknown_names(source),
-            [
-                error_as_written(3, 29, "0", AttemptsNeeded),
-                error_as_written(4, 35, "00", AttemptsNeeded),
-            ]
+    fn attempts_needed_of_0_are_accepted() {
+        check(
+            resolved,
+            &[(
+                "# Base\n## Heavy\nSquat / 3x5 / progress: lp(5lb, 0, 0, 5lb, 0, 0)\n",
+                &["1.1 Squat | 3x5 | progress lp(5lb, 0, 0, 5lb, 0, 0)"],
+            )],
         );
     }
 
     #[test]
-    fn a_set_list_or_warmup_of_more_than_1000_sets_is_an_error_at_the_section() {
-        let source = "# Base\n## Heavy\n\
-                      Keg Load / 1000x5 / !999x1, 2x3 4x4 / warmup: 1x5, 4294967295x1\n\
-                      Log Press /  600x1 (a{~\n~}), 600x1\n";
-        assert_eq!(
-            errors_except_unknown_names(source),
-            [
-                error_as_written(3, 20, "!999x1, 2x3 4x4", FewerSets),
-                error_as_written(3, 38, "warmup: 1x5, 4294967295x1", FewerSets),
-                error_as_written(4, 13, "600x1 (a{~", FewerSets),
-            ]
+    fn a_set_list_or_warmup_of_more_than_1000_sets_is_an_error_at_its_section() {
+        check(
+            resolved,
+            &[
+                (
+                    "# Base\n## Heavy\nSquat / 1000x1 /  999x1, 2x1\n",
+                    &[
+                        "1.1 Squat | *1000x1 / 999x1, 2x1",
+                        "3:18 \"999x1, 2x1\" => Resolve(FewerSets)",
+                    ],
+                ),
+                (
+                    "# Base\n## Heavy\nSquat / 1x1 / warmup: 600x1, 401x1\n",
+                    &[
+                        "1.1 Squat | 1x1 | warmup 600x1, 401x1",
+                        "3:14 \"warmup: 600x1, 401x1\" => Resolve(FewerSets)",
+                    ],
+                ),
+                (
+                    "# Base\n## Heavy\nSquat / 1x1 \\\n  / 4294967295x8, 4294967295x8\n",
+                    &[
+                        "1.1 Squat | *1x1 / 4294967295x8, 4294967295x8",
+                        "4:4 \"4294967295x8, 4294967295x8\" => Resolve(FewerSets)",
+                    ],
+                ),
+                (
+                    "Squat / 1001x1\n",
+                    &[
+                        "1:0 \"Squat / 1001x1\" => Program(DayLine)",
+                        "1:8 \"1001x1\" => Resolve(FewerSets)",
+                    ],
+                ),
+            ],
         );
     }
 
     #[test]
-    fn every_line_is_checked_once_where_it_is_written_whatever_its_week() {
-        let source = "Atlas Stone / 3x3 @11\n\
-                      # Base\n## Heavy\n\
-                      Keg Load [1-3] / 3x5 (123456789)\n\
-                      Base Pattern / used: none / progress: lp(5lb, 0)\n\
-                      Log Press / ...Keg Load\n\
-                      # Build\n## Heavy\n# Peak\n## Heavy\n";
-        assert_eq!(
-            errors_except_unknown_names(source),
-            [
-                error_as_written(1, 18, "@11", RpeInRange),
-                error_as_written(4, 21, "(123456789)", ShorterSetLabel),
-                error_as_written(5, 46, "0", AttemptsNeeded),
-            ]
+    fn only_the_first_label_of_each_comma_part_is_checked() {
+        check(
+            resolved,
+            &[
+                (
+                    "# Base\n## Heavy\nSquat / 3x5, (123456789)\n",
+                    &[
+                        "1.1 Squat | 3x5, (123456789)",
+                        "3:13 \"(123456789)\" => Resolve(ShorterSetLabel)",
+                    ],
+                ),
+                (
+                    "# Base\n## Heavy\nSquat / (ok), 3x5 (123456789)\n",
+                    &[
+                        "1.1 Squat | 3x5 (123456789), (ok)",
+                        "3:18 \"(123456789)\" => Resolve(ShorterSetLabel)",
+                    ],
+                ),
+                (
+                    "# Base\n## Heavy\nSquat / (123456789), 3x5\n",
+                    &[
+                        "1.1 Squat | 3x5, (123456789)",
+                        "3:8 \"(123456789)\" => Resolve(ShorterSetLabel)",
+                    ],
+                ),
+                (
+                    "# Base\n## Heavy\nSquat / 3x5 (ok) (123456789)\n",
+                    &["1.1 Squat | 3x5 (ok)"],
+                ),
+                (
+                    "# Base\n## Heavy\nSquat / 3x5 / 60s (ok) (123456789)\n",
+                    &["1.1 Squat | 3x5 60s"],
+                ),
+                (
+                    "# Base\n## Heavy\nSquat / 3x5 (a,b) (123456789)\n",
+                    &["1.1 Squat | 3x5 (a,b)"],
+                ),
+                (
+                    "# Base\n## Heavy\nSquat / 3x5 (123456789, b)\n",
+                    &[
+                        "1.1 Squat | 3x5 (123456789, b)",
+                        "3:12 \"(123456789, b)\" => Resolve(ShorterSetLabel)",
+                    ],
+                ),
+                (
+                    "# Base\n## Heavy\nSquat / 3x5 / (ok) 60s, (ok) (123456789), 80kg (1234567890)\n",
+                    &[
+                        "1.1 Squat | 3x5 80kg 60s",
+                        "3:47 \"(1234567890)\" => Resolve(ShorterSetLabel)",
+                    ],
+                ),
+                (
+                    "# Base\n## Heavy\nSquat / 3x5 / warmup: 1x5 (ok), 1x3 (123456789)\n",
+                    &["1.1 Squat | 3x5", "3:26 \"(\" => Sets(WarmupItem)"],
+                ),
+            ],
         );
     }
 }

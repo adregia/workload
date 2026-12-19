@@ -1,0 +1,34 @@
+{
+  "week": 1,
+  "day": 1,
+  "exercises": [
+    {
+      "exercise": { "label": "top", "names": ["keg lift", "log lift"], "equipment": [null, null] },
+      "sets": [
+        { "variation": null, "set": 1, "reps": 5, "weight": { "amount": "50", "unit": "kg" }, "rpe": null },
+        { "variation": null, "set": 2, "reps": 3, "weight": { "amount": "70", "unit": "kg" }, "rpe": null },
+        { "variation": 1, "set": 1, "reps": 5, "weight": { "amount": "100", "unit": "kg" }, "rpe": "7.5" },
+        { "variation": 1, "set": 2, "reps": 5, "weight": { "amount": "100", "unit": "kg" }, "rpe": "9" }
+      ]
+    },
+    {
+      "exercise": { "label": null, "names": ["sled drag"], "equipment": [null] },
+      "sets": [
+        { "variation": 1, "set": 1, "reps": 8, "weight": { "amount": "132.5", "unit": "lb" }, "rpe": "10" },
+        { "variation": 1, "set": 2, "reps": 8, "weight": { "amount": "132.5", "unit": "lb" }, "rpe": null },
+        { "variation": 1, "set": 3, "reps": 6, "weight": { "amount": "132.5", "unit": "lb" }, "rpe": null }
+      ]
+    },
+    {
+      "exercise": { "label": null, "names": ["yoke walk"], "equipment": [null] },
+      "sets": [
+        { "variation": 1, "set": 1, "reps": 12, "weight": null, "rpe": null },
+        { "variation": 1, "set": 2, "reps": 9, "weight": null, "rpe": "0" }
+      ]
+    },
+    {
+      "exercise": { "label": null, "names": ["dead hang"], "equipment": [null] },
+      "sets": []
+    }
+  ]
+}

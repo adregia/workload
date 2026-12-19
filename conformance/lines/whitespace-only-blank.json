@@ -8,7 +8,7 @@
       { "kind": "exercise" },
       { "kind": "blank", "text": " \t ", "ending": "lf" },
       { "kind": "blank", "text": "\t", "ending": "lf" },
-      { "kind": "blank", "text": "\u00a0", "ending": "lf" },
+      { "kind": "exercise", "text": " ", "ending": "lf" },
       { "kind": "blank", "text": "\r", "ending": "crlf" },
       { "kind": "exercise" },
       { "kind": "blank", "text": "\r", "ending": "eof" }

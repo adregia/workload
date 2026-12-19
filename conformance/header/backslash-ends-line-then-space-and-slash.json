@@ -1,0 +1,6 @@
+{
+  "rules": ["header.backslash-in-name"],
+  "diagnostics": [
+    { "line": 4, "column": 1, "expected": "header.exercise-name" }
+  ]
+}

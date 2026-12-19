@@ -1,0 +1,4 @@
+{
+  "rules": ["sets.auto-whole-word"],
+  "diagnostics": [{ "line": 3, "column": 12, "expected": "sets.set-item" }]
+}

@@ -1,0 +1,13 @@
+{
+  "rules": ["reuse.own-line"],
+  "diagnostics": [],
+  "exercises": [{ "name": "Squat", "equipment": "barbell" }],
+  "resolution": [
+    {
+      "line": 5,
+      "column": 8,
+      "expected": "resolve.target-on-one-day",
+      "week": 1
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+{
+  "rules": ["properties.number-list"],
+  "diagnostics": [{ "line": 3, "column": 23, "expected": "property.value" }]
+}

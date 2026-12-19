@@ -1,0 +1,4 @@
+{
+  "rules": ["lines.only-space-and-tab"],
+  "diagnostics": [{ "line": 3, "column": 7, "expected": "sets.set-item" }]
+}
