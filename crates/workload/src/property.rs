@@ -68,11 +68,11 @@
 //!   in `lp(- 5lb)`). **(pending)** Upstream's choice between the `(` and
 //!   the text when more text follows the first token, as in `lp(  ? ? )`
 //!   (open question 92), and a `\` directly after the `(` and whitespace
-//!   (open question 93). Session 21 also saw upstream parse argument forms
-//!   that Workload rejects as syntax (a `+` sign, an `@` and a number, a
-//!   spaced sign before a number with no unit, `1 - 2`, and a tab around the
-//!   `:` of a state variable). They're listed under "Observed, not yet
-//!   applied" in the Parser Design Notes.
+//!   (open question 93). **(observed)** Upstream also parses several argument
+//!   forms that Workload currently rejects as syntax (a leading `+`, an `@`
+//!   before a number, a spaced sign before a unitless number, `1 - 2`, and a
+//!   tab around the `:` of a state variable); these are listed under
+//!   "Observed, not yet applied" in the Parser Design Notes.
 //! - **(observed)** Calling a function that the key doesn't accept is an
 //!   error at the function's name, and so is every error in a function's
 //!   arguments: their number, an increase without a unit, a state variable
@@ -137,8 +137,8 @@
 
 use crate::reuse::{self, Reuse};
 use crate::scan::{
-    Cursor, STANDALONE, SyntaxError, Trimmed, is_space_or_continuation, is_word_character,
-    script_block_end,
+    Cursor, STANDALONE, SyntaxError, Trimmed, Uncompared, is_space_or_continuation,
+    is_word_character, script_block_end,
 };
 use crate::sets::{self, Decimal, LoadUnit, SetList, SetsExpected, load_ahead, load_unit};
 use std::fmt;
@@ -348,6 +348,12 @@ pub struct LinearProgression {
     decrease: Option<Increment>,
     failed_attempts_needed: Option<i32>,
     current_failed_attempt: Option<i32>,
+    spans: Uncompared<CallSpans>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CallSpans {
+    pub(crate) arguments: Vec<Range<usize>>,
 }
 
 impl LinearProgression {
@@ -380,11 +386,13 @@ impl LinearProgression {
     pub fn current_failed_attempt(&self) -> Option<i32> {
         self.current_failed_attempt
     }
-}
 
-impl fmt::Display for LinearProgression {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let args = [
+    pub(crate) fn spans(&self) -> &CallSpans {
+        &self.spans.0
+    }
+
+    pub(crate) fn arguments(&self) -> Vec<String> {
+        let arguments = [
             Some(self.increase.to_string()),
             self.attempts_needed.as_ref().map(i32::to_string),
             self.current_attempt.as_ref().map(i32::to_string),
@@ -392,7 +400,27 @@ impl fmt::Display for LinearProgression {
             self.failed_attempts_needed.as_ref().map(i32::to_string),
             self.current_failed_attempt.as_ref().map(i32::to_string),
         ];
-        f.write_str(&call("lp", args.iter().flatten()))
+        arguments.into_iter().flatten().collect()
+    }
+
+    pub(crate) fn with_counters(&self, current: i32, failed: i32) -> Self {
+        let mut changed = self.clone();
+        if failed != self.current_failed_attempt.unwrap_or(0) {
+            changed.decrease.get_or_insert_with(Increment::none);
+            changed.failed_attempts_needed.get_or_insert(1);
+            changed.current_failed_attempt = Some(failed);
+        }
+        if changed.decrease.is_some() || current != self.current_attempt.unwrap_or(0) {
+            changed.attempts_needed.get_or_insert(1);
+            changed.current_attempt = Some(current);
+        }
+        changed
+    }
+}
+
+impl fmt::Display for LinearProgression {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&call("lp", self.arguments()))
     }
 }
 
@@ -999,6 +1027,7 @@ fn linear(call: &Call) -> Result<Progress, SyntaxError> {
         decrease: (arguments.get(3).map(|argument| call.increment(argument))).transpose()?,
         failed_attempts_needed: count(4).transpose()?,
         current_failed_attempt: count(5).transpose()?,
+        spans: Uncompared(call.spans.clone()),
     }))
 }
 
@@ -1084,6 +1113,7 @@ enum Argument {
 struct Call {
     name: Range<usize>,
     arguments: Vec<Argument>,
+    spans: CallSpans,
 }
 
 impl Call {
@@ -1092,9 +1122,14 @@ impl Call {
         c.advance(name.len());
         let name = start..c.pos();
         let mut arguments = Vec::new();
+        let mut spans = CallSpans::default();
         c.skip_whitespace_and_continuations();
         if !c.eat("(") {
-            return Ok(Self { name, arguments });
+            return Ok(Self {
+                name,
+                arguments,
+                spans,
+            });
         }
         let after_separator = c.pos();
         c.skip_whitespace_and_continuations();
@@ -1115,7 +1150,9 @@ impl Call {
             if let Some(at) = unreadable_argument(c, after_open) {
                 return Err(c.error_at(at, PropertyExpected::ArgumentValue));
             }
+            let argument_start = c.pos();
             arguments.push(argument(c)?);
+            spans.arguments.push(c.read_since(argument_start));
             c.skip_whitespace_and_continuations();
             if c.eat(")") {
                 break;
@@ -1125,7 +1162,11 @@ impl Call {
             }
             after_comma = Some(c.pos());
         }
-        Ok(Self { name, arguments })
+        Ok(Self {
+            name,
+            arguments,
+            spans,
+        })
     }
 
     fn error(&self, expected: PropertyExpected) -> SyntaxError {

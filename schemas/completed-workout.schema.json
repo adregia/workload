@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Workload completed workout",
-  "description": "The JSON representation read by `workload::CompletedWorkout::from_json` and produced by `workload::CompletedWorkout::to_json`: what an athlete did in one session, set by set. It's the input to `workload::evaluate`, and workout logs can hold the same record. It names its session, exercises, and sets by the addresses of the resolved program (see `Address` in `resolved.schema.json`): read along the path from the root, the `week`, `day`, `exercise`, `variation`, and `set` keys are a set's address. Every object always holds all of its keys, using null for absent values. A completed workout doesn't say which program text it was done against, and an edit can move addresses, so store it with a hash of that text.",
+  "description": "The JSON representation read by `workload::CompletedWorkout::from_json` and produced by `workload::CompletedWorkout::to_json`: what an athlete did in one session, set by set. It's the input to `workload::write_back`, and workout logs can hold the same record. It names its session, exercises, and sets by the addresses of the resolved program (see `Address` in `resolved.schema.json`): read along the path from the root, the `week`, `day`, `exercise`, `variation`, and `set` keys are a set's address. Every object always holds all of its keys, using null for absent values. A completed workout doesn't say which program text it was done against, and an edit can move addresses, so store it with a hash of that text.",
   "$ref": "#/$defs/CompletedWorkout",
   "$defs": {
     "CompletedWorkout": {

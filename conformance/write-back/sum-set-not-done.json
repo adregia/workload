@@ -1,0 +1,9 @@
+{
+  "rules": ["write-back.sum"],
+  "diagnostics": [],
+  "exercises": [
+    {"name": "Squat", "equipment": "barbell"}
+  ],
+  "resolution": [],
+  "written": "# Week 1\n## Day 1\nSquat / 2x5 105lb, 1x5 5lb / progress: sum(10, 5lb)\n## Day 2\nSquat / 2x3 105lb, 1x3 5lb\n"
+}

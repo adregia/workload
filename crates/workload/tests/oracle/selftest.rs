@@ -26,7 +26,7 @@ fn compare(name: &str, cases: &[String]) -> Comparison {
         r#"{{"upstream": {{"commit": "c0ffee", "dirty": false}}, "equipment": ["barbell", "dumbbell"], "exercises": [{{"name": "Squat", "equipment": "barbell"}}, {{"name": "Bench Press", "equipment": "barbell"}}], "cases": [{}]}}"#,
         cases.join(", ")
     );
-    compare_and_write_report(&results_file(name, &text), &[])
+    compare_and_write_report(&results_file(name, &text), None, &[])
         .expect("the results file is well formed")
 }
 
@@ -268,7 +268,7 @@ fn a_recorded_decision_is_counted_apart_until_its_case_no_longer_differs() {
         ("decided", "Workload keeps its own rule here"),
         ("settled", "Workload kept its own rule here"),
     ];
-    let comparison = compare_and_write_report(&results_file("decisions", &text), &decisions)
+    let comparison = compare_and_write_report(&results_file("decisions", &text), None, &decisions)
         .expect("the results file is well formed");
     let report: Vec<_> = cases_report(&comparison);
     assert_eq!(report[0], "decided: recorded decision");
@@ -318,7 +318,8 @@ fn the_report_is_written_beside_the_results_and_ends_with_the_summary() {
         cases.join(", ")
     );
     let path = results_file("report", &text);
-    let comparison = compare_and_write_report(&path, &[]).expect("the results file is well formed");
+    let comparison =
+        compare_and_write_report(&path, None, &[]).expect("the results file is well formed");
     let summary = "4 cases (2 accepted, 1 rejected, and 1 crashed upstream): 1 identical, 0 recorded decisions, 3 different; upstream commit 0123abc, dirty: true";
     assert_eq!(comparison.summary, summary);
     assert_eq!(comparison.different, 3);
@@ -393,16 +394,343 @@ fn a_malformed_results_file_is_reported() {
     ];
     for (name, text, expected) in cases {
         let path = results_file(&format!("malformed-{name}"), &text);
-        let error = compare_and_write_report(&path, &[]).err();
+        let error = compare_and_write_report(&path, None, &[]).err();
         let expected = format!("{}: {expected}", path.display());
         assert_eq!(error.as_deref(), Some(expected.as_str()), "{name}");
     }
     let missing = Path::new(env!("CARGO_TARGET_TMPDIR")).join("oracle-selftest/absent.json");
-    let error = compare_and_write_report(&missing, &[])
+    let error = compare_and_write_report(&missing, None, &[])
         .err()
         .unwrap_or_default();
     assert!(
         error.starts_with(&format!("cannot read {}: ", missing.display())),
         "{error}"
     );
+}
+
+const PROGRESSING: &str = "# Week 1\n## Day 1\nSquat / 2x5 100kg / progress: lp(2.5kg)\n";
+
+fn squat_workout(reps: [u32; 2]) -> String {
+    let set = |number: u32, reps: u32| {
+        format!(
+            r#"{{"variation": 1, "set": {number}, "reps": {reps}, "weight": null, "rpe": null}}"#
+        )
+    };
+    format!(
+        r#"{{"week": 1, "day": 1, "exercises": [{{"exercise": {{"label": null, "names": ["squat"], "equipment": ["barbell"]}}, "sets": [{}, {}]}}]}}"#,
+        set(1, reps[0]),
+        set(2, reps[1])
+    )
+}
+
+fn with_workout(name: &str, input: &str, workout: &str) -> String {
+    let input = Value::from(input);
+    format!(
+        r#"{{"name": "{name}", "input": {input}, "error": null, "crash": null, "resolved": {{}}, "workout": {workout}}}"#
+    )
+}
+
+fn wrote(text: &str) -> String {
+    let text = Value::from(text);
+    format!(r#"{{"before": "", "text": {text}, "unsupported": null, "crash": null}}"#)
+}
+
+fn compare_workouts(name: &str, cases: &[(&str, String, Option<String>)]) -> Comparison {
+    let listed: Vec<_> = cases.iter().map(|(_, case, _)| case.clone()).collect();
+    let text = format!(
+        r#"{{"upstream": {{"commit": "c0ffee", "dirty": false}}, "equipment": ["barbell"], "exercises": [{{"name": "Squat", "equipment": "barbell"}}], "cases": [{}]}}"#,
+        listed.join(", ")
+    );
+    let path = results_file(name, &text);
+    let inputs = path.with_file_name("inputs");
+    fs::create_dir_all(inputs.join("group")).expect("the inputs folder can be created");
+    for (case, _, workout) in cases {
+        let file = inputs.join(format!("{case}.workout.json"));
+        match workout {
+            Some(workout) => fs::write(file, workout).expect("the workout can be written"),
+            None => drop(fs::remove_file(file)),
+        }
+    }
+    compare_and_write_report(&path, Some(&inputs), &[]).expect("the results file is well formed")
+}
+
+fn workout_case(
+    name: &'static str,
+    upstream: &str,
+    workout: &str,
+) -> (&'static str, String, Option<String>) {
+    let case = with_workout(name, PROGRESSING, upstream);
+    (name, case, Some(workout.to_owned()))
+}
+
+#[test]
+fn a_workout_compares_the_program_each_side_writes_back_by_meaning() {
+    let same = wrote("# Week 1\n## Day 1\nSquat / 2x5 / 102.5kg / progress: lp(2.5kg, 1, 0)\n");
+    let lighter = wrote("# Week 1\n## Day 1\nSquat / 2x5 100kg / progress: lp(2.5kg)\n");
+    let done = squat_workout([5, 5]);
+    let comparison = compare_workouts(
+        "workout-meaning",
+        &[
+            workout_case("group/same", &same, &done),
+            workout_case("group/lighter", &lighter, &done),
+        ],
+    );
+    assert_eq!(
+        cases_report(&comparison),
+        [
+            "group/same: identical; workout same",
+            "group/lighter: identical; workout different",
+            "  workout: weeks[0].days[0].exercises[0].setVariations[0].sets[0].load.amount: values differ",
+            "    expected: 100",
+            "    actual:   102.5",
+            "  workout: weeks[0].days[0].exercises[0].setVariations[0].sets[1].load.amount: values differ",
+            "    expected: 100",
+            "    actual:   102.5",
+            "  workout: upstream wrote:",
+            "    \"# Week 1\"",
+            "    \"## Day 1\"",
+            r#"    "Squat / 2x5 100kg / progress: lp(2.5kg)""#,
+            "  workout: Workload wrote:",
+            "    \"# Week 1\"",
+            "    \"## Day 1\"",
+            r#"    "Squat / 2x5 102.5kg / progress: lp(2.5kg)""#,
+        ]
+    );
+    assert_eq!(comparison.different, 1);
+    let summary = "2 cases (2 accepted, 0 rejected, and 0 crashed upstream): 2 identical, 0 recorded decisions, 0 different; 2 workouts: 1 same, 1 different, 0 unsupported by the harness, 0 crashed upstream, 0 out of scope; upstream commit c0ffee, dirty: false";
+    assert_eq!(comparison.summary, summary);
+}
+
+#[test]
+fn a_workout_compares_which_exercise_of_a_line_is_marked_and_not_how_its_named() {
+    let input = "# Week 1\n## Day 1\nSquat | !squat, barbell / 2x5 100kg / progress: lp(2.5kg)\n";
+    let sets = "/ 2x5 100kg / progress: lp(2.5kg)\n";
+    let wrote_day = |line: &str| wrote(&format!("# Week 1\n## Day 1\n{line} {sets}"));
+    let nothing_done = r#"{"week": 1, "day": 1, "exercises": []}"#;
+    let case = |name: &'static str, line: &str| {
+        let case = with_workout(name, input, &wrote_day(line));
+        (name, case, Some(nothing_done.to_owned()))
+    };
+    let comparison = compare_workouts(
+        "workout-marks",
+        &[
+            case("group/renamed", "SQUAT | !Squat, Barbell"),
+            case("group/mark-moved", "!Squat | squat, barbell"),
+        ],
+    );
+    let report = cases_report(&comparison);
+    assert_eq!(report[0], "group/renamed: identical; workout same");
+    assert_eq!(
+        report[1..6],
+        [
+            "group/mark-moved: identical; workout different",
+            "  workout: weeks[0].days[0].exercises[0].variants[0]: values differ",
+            "    expected: true",
+            "    actual:   false",
+            "  workout: weeks[0].days[0].exercises[0].variants[1]: values differ",
+        ]
+    );
+    assert!(
+        comparison
+            .summary
+            .contains("2 workouts: 1 same, 1 different,"),
+        "{}",
+        comparison.summary
+    );
+}
+
+#[test]
+fn lp_compares_by_the_effect_of_its_arguments() {
+    let program =
+        |progress: &str| format!("# Week 1\n## Day 1\nSquat / 2x5 100kg / progress: {progress}\n");
+    let failed = squat_workout([0, 0]);
+    let cases = [
+        ("group/defaults", "lp(2.5kg, 0)", "lp(2.5kg, 1, 0)"),
+        (
+            "group/no-decrease",
+            "lp(2.5kg, 1, 0, 0kg, 3, 2)",
+            "lp(2.5kg)",
+        ),
+        (
+            "group/never-lowers",
+            "lp(2.5kg, 1, 0, 5kg, 0, 2)",
+            "lp(2.5kg)",
+        ),
+        (
+            "group/never-lowers-below-zero",
+            "lp(2.5kg, 1, 0, 5kg, -1, 2)",
+            "lp(2.5kg)",
+        ),
+        (
+            "group/lowers",
+            "lp(2.5kg, 1, 0, 5kg, 3)",
+            "lp(2.5kg, 1, 0, 5kg, 3, 1)",
+        ),
+        (
+            "group/counts",
+            "lp(2.5kg, 1, 0, 5kg, 3)",
+            "lp(2.5kg, 1, 0, 5kg, 3, 0)",
+        ),
+    ];
+    let cases: Vec<_> = (cases.iter())
+        .map(|(name, written, upstream)| {
+            let upstream = wrote(&program(upstream));
+            let case = with_workout(name, &program(written), &upstream);
+            (*name, case, Some(failed.clone()))
+        })
+        .collect();
+    let comparison = compare_workouts("workout-lp", &cases);
+    let headings: Vec<_> = cases_report(&comparison)
+        .into_iter()
+        .filter(|line| !line.starts_with(' '))
+        .collect();
+    assert_eq!(
+        headings,
+        [
+            "group/defaults: identical; workout same",
+            "group/no-decrease: identical; workout same",
+            "group/never-lowers: identical; workout same",
+            "group/never-lowers-below-zero: identical; workout same",
+            "group/lowers: identical; workout same",
+            "group/counts: identical; workout different",
+        ]
+    );
+}
+
+#[test]
+fn a_workout_upstream_couldnt_run_or_workload_leaves_out_is_counted_apart() {
+    let unsupported =
+        r#"{"before": "", "text": null, "unsupported": "a warmup set", "crash": null}"#;
+    let crashed = r#"{"before": "", "text": null, "unsupported": null, "crash": "out of memory"}"#;
+    let percent = "# Week 1\n## Day 1\nSquat / 2x5 100kg / progress: lp(5%)\n";
+    let done = squat_workout([5, 5]);
+    let comparison = compare_workouts(
+        "workout-apart",
+        &[
+            workout_case("group/unsupported", unsupported, &done),
+            workout_case("group/crashed", crashed, &done),
+            (
+                "group/percent",
+                with_workout("group/percent", percent, &wrote(percent)),
+                Some(done.clone()),
+            ),
+        ],
+    );
+    assert_eq!(
+        cases_report(&comparison),
+        [
+            "group/unsupported: identical; workout unsupported by the harness",
+            "  workout: unsupported: a warmup set",
+            "group/crashed: identical; workout crashed upstream",
+            "  workout: upstream crashed: out of memory",
+            "group/percent: identical; workout out of scope",
+            "  workout: Workload: exercises[0]: expected an increase or decrease in `lb` or `kg`",
+        ]
+    );
+    assert_eq!(comparison.different, 0);
+}
+
+#[test]
+fn a_workout_that_cant_be_compared_is_a_difference() {
+    let same = wrote("# Week 1\n## Day 1\nSquat / 2x5 102.5kg / progress: lp(2.5kg)\n");
+    let broken = wrote("# Week 1\n## Day 1\nSquat / 2x5 102.5kg / progress: lp(2.5kg) / 3x\n");
+    let done = squat_workout([5, 5]);
+    let elsewhere = done.replace(r#""day": 1"#, r#""day": 2"#);
+    let comparison = compare_workouts(
+        "workout-broken",
+        &[
+            (
+                "group/missing",
+                with_workout("group/missing", PROGRESSING, &same),
+                None,
+            ),
+            workout_case("group/not-json", &same, "{"),
+            workout_case("group/not-a-workout", &same, "{}"),
+            workout_case("group/elsewhere", &same, &elsewhere),
+            workout_case("group/broken", &broken, &done),
+        ],
+    );
+    let report = cases_report(&comparison);
+    let headings: Vec<_> = report
+        .iter()
+        .filter(|line| !line.starts_with(' '))
+        .collect();
+    assert_eq!(
+        headings,
+        [
+            &"group/missing: identical; workout different",
+            &"group/not-json: identical; workout different",
+            &"group/not-a-workout: identical; workout different",
+            &"group/elsewhere: identical; workout different",
+            &"group/broken: identical; workout different",
+        ]
+    );
+    let detail = |heading: &str| {
+        let at = report
+            .iter()
+            .position(|line| *line == heading)
+            .expect("the case is reported");
+        report[at + 1]
+    };
+    assert!(
+        detail("group/missing: identical; workout different")
+            .starts_with("  workout: cannot read ")
+    );
+    assert!(
+        detail("group/not-json: identical; workout different").contains(": invalid JSON at line 1")
+    );
+    assert!(
+        detail("group/not-a-workout: identical; workout different")
+            .ends_with("not-a-workout.workout.json: missing key `week`")
+    );
+    assert_eq!(
+        detail("group/elsewhere: identical; workout different"),
+        "  workout: Workload: day: expected a day that the week has"
+    );
+    assert_eq!(
+        detail("group/broken: identical; workout different"),
+        "  workout: Workload rejects upstream's text at 3:46 number.whole-number"
+    );
+    let path = results_file(
+        "workout-no-inputs",
+        &format!(
+            r#"{{"upstream": {{"commit": "c0ffee", "dirty": false}}, "equipment": ["barbell"], "exercises": [{{"name": "Squat", "equipment": "barbell"}}], "cases": [{}]}}"#,
+            with_workout("lost", PROGRESSING, &same)
+        ),
+    );
+    let comparison =
+        compare_and_write_report(&path, None, &[]).expect("the results file is well formed");
+    assert_eq!(
+        cases_report(&comparison)[1],
+        "  workout: the case has a workout, so WORKLOAD_ORACLE_INPUTS must name the folder of the inputs"
+    );
+}
+
+#[test]
+fn a_malformed_workout_result_is_reported() {
+    let file = |workout: &str| {
+        format!(
+            r#"{{"upstream": {{"commit": "c0ffee", "dirty": false}}, "equipment": [], "exercises": [], "cases": [{}]}}"#,
+            with_workout("a", SQUAT, workout)
+        )
+    };
+    let both = r#"{"text": "x", "unsupported": "y", "crash": null}"#;
+    let number = r#"{"text": 3, "unsupported": null, "crash": null}"#;
+    for (name, workout, expected) in [
+        (
+            "two-answers",
+            both,
+            "cases[0]: a: workout: expected exactly one of `text`, `unsupported`, and `crash` to be set, and the others null",
+        ),
+        (
+            "number-text",
+            number,
+            "cases[0]: a: workout: text: expected a string or null",
+        ),
+    ] {
+        let path = results_file(&format!("malformed-workout-{name}"), &file(workout));
+        let error = compare_and_write_report(&path, None, &[]).err();
+        let expected = format!("{}: {expected}", path.display());
+        assert_eq!(error.as_deref(), Some(expected.as_str()), "{name}");
+    }
 }

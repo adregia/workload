@@ -1,0 +1,9 @@
+{
+  "rules": ["write-back.dp"],
+  "diagnostics": [],
+  "exercises": [
+    {"name": "Bent Over Row", "equipment": "barbell"}
+  ],
+  "resolution": [],
+  "written": "# Week 1\n## Day 1\nBent Over Row / 3x8-10 62.5kg / progress: dp(2.5kg, 8, 10)\n"
+}

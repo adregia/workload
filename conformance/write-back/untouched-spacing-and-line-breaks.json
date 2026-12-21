@@ -1,0 +1,12 @@
+{
+  "rules": ["write-back.raise"],
+  "note": "Preserving untouched bytes verbatim is Workload's own choice; upstream reprints every exercise line.",
+  "diagnostics": [],
+  "exercises": [
+    {"name": "Bench Press", "equipment": "barbell"},
+    {"name": "Deadlift", "equipment": "barbell"},
+    {"name": "Squat", "equipment": "barbell"}
+  ],
+  "resolution": [],
+  "written": "#   Base  \r\n##\tDay A\r\n\r\n// Keep the bar close.\r\n/// A private note\r\ntop:  Squat ,  barbell[1-2] /  3x5   105lb  /progress:lp(5lb) / warmup : 1x5 50lb\r\nBench Press / 3x8 60lb \\\r\n  / 90s\r\n\r\n\r\nDeadlift / 1x5 200lb / progress: custom(step: 5lb) {~\r\n  // nothing\r\n~}\r\n# Deload\r\n## Day A\r\nBench Press / 2x8 50lb"
+}

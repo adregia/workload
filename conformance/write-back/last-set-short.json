@@ -1,0 +1,9 @@
+{
+  "rules": ["write-back.lp-success"],
+  "diagnostics": [],
+  "exercises": [
+    {"name": "Bent Over Row", "equipment": "barbell"}
+  ],
+  "resolution": [],
+  "written": "# Week 1\n## Day 1\nBent Over Row / 2x5-8 100lb, 1x5+ 100lb / progress: lp(5lb)\n"
+}

@@ -1,0 +1,9 @@
+{
+  "rules": ["write-back.shortest-number"],
+  "diagnostics": [],
+  "exercises": [
+    {"name": "Squat", "equipment": "barbell"}
+  ],
+  "resolution": [],
+  "written": "# Week 1\n## Day 1\nSquat / 3x5 62.3kg / progress: lp(1kg)\n"
+}

@@ -1,0 +1,9 @@
+{
+  "rules": ["write-back.identity"],
+  "diagnostics": [],
+  "exercises": [
+    {"name": "Squat", "equipment": "barbell"}
+  ],
+  "resolution": [],
+  "written": "# Week 1\n## Day 1\ntop: Squat / 1x5 105lb / progress: lp(5lb)\nback: Squat / 2x8 80lb\n"
+}

@@ -1,0 +1,9 @@
+{
+  "rules": ["write-back.lp-counters"],
+  "diagnostics": [],
+  "exercises": [
+    {"name": "Squat", "equipment": "barbell"}
+  ],
+  "resolution": [],
+  "written": "# Week 1\n## Day 1\nSquat / 3x5 100lb / progress: lp(5lb, 3, 1)\n"
+}

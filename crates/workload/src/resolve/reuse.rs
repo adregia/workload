@@ -16,7 +16,7 @@
 //! - **(observed)** In the bracket, `_` means the copy's own week or any day:
 //!   `[_:2]` searches day 2 of the copy's week, `[1:_]` searches all days of
 //!   week 1, and `[_]` and `[_:_]` search like an unbracketed reuse.
-//! - **(observed, session 13)** For an unbracketed reuse, matching lines on
+//! - **(observed)** For an unbracketed reuse, matching lines on
 //!   more than one day of the week is an error that expects a day (or week and
 //!   day) selector. Bracketed reuses specify a single day, so ambiguity across
 //!   days can't occur there.
@@ -127,17 +127,7 @@ pub(super) fn resolve(
             Some(target_index) => {
                 let target_line_index = grid.instances[target_index].line_index;
                 let target = &lines[target_line_index];
-                let with_target = || {
-                    let written = if line.written.is_empty() {
-                        &target.written
-                    } else {
-                        &line.written
-                    };
-                    let mut set_lists = written.clone();
-                    target.section_wide.fill(&mut set_lists);
-                    line.section_wide.apply(&mut set_lists);
-                    set_lists.into()
-                };
+                let with_target = || line.sets.reusing(&target.sets).into();
                 let made = made.entry((instance.line_index, target_line_index));
                 Arc::clone(made.or_insert_with(with_target))
             }
@@ -153,17 +143,34 @@ pub(super) fn resolve(
 
 struct LineValues<'p> {
     reuse: Option<(&'p Section, &'p Reuse)>,
-    written: Vec<SetList>,
+    sets: LineSets,
     set_lists: Arc<[SetList]>,
-    section_wide: SectionWideValues,
 }
 
 impl<'p> LineValues<'p> {
     fn new(entry: &'p Entry) -> Self {
+        let sets = LineSets::of(entry.sections().iter().map(Section::kind));
+        let first = reuses(entry).next().map(|(section, _)| section);
+        let last = reuses(entry).last().map(|(_, reuse)| reuse);
+        Self {
+            reuse: first.zip(last),
+            set_lists: sets.own().into(),
+            sets,
+        }
+    }
+}
+
+pub(crate) struct LineSets {
+    written: Vec<SetList>,
+    section_wide: SectionWideValues,
+}
+
+impl LineSets {
+    pub(crate) fn of<'a>(sections: impl Iterator<Item = &'a SectionKind>) -> Self {
         let mut written = Vec::new();
         let mut overrides = Vec::new();
-        for section in entry.sections() {
-            match section.kind() {
+        for kind in sections {
+            match kind {
                 SectionKind::Sets(list) => {
                     written.push(list.clone());
                     overrides.extend(list.section_wide().iter().map(Vec::as_slice));
@@ -174,17 +181,32 @@ impl<'p> LineValues<'p> {
                 _ => {}
             }
         }
-        let section_wide = SectionWideValues::new(overrides.into_iter());
-        let mut set_lists = written.clone();
-        section_wide.apply(&mut set_lists);
-        let first = reuses(entry).next().map(|(section, _)| section);
-        let last = reuses(entry).last().map(|(_, reuse)| reuse);
         Self {
-            reuse: first.zip(last),
             written,
-            set_lists: set_lists.into(),
-            section_wide,
+            section_wide: SectionWideValues::new(overrides.into_iter()),
         }
+    }
+
+    pub(crate) fn own(&self) -> Vec<SetList> {
+        let mut set_lists = self.written.clone();
+        self.section_wide.apply(&mut set_lists);
+        set_lists
+    }
+
+    pub(crate) fn reusing(&self, target: &Self) -> Vec<SetList> {
+        let written = if self.written.is_empty() {
+            &target.written
+        } else {
+            &self.written
+        };
+        let mut set_lists = written.clone();
+        target.section_wide.fill(&mut set_lists);
+        self.section_wide.apply(&mut set_lists);
+        set_lists
+    }
+
+    pub(crate) fn has_own(&self) -> bool {
+        !self.written.is_empty()
     }
 }
 

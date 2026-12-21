@@ -79,6 +79,9 @@ mod sets;
 mod validate;
 mod warmups;
 
+pub(crate) use progressions::Supplied;
+pub(crate) use reuse::LineSets;
+pub(crate) use sets::variations;
 pub use sets::{ResolvedSet, SetTimer, SetVariation};
 
 use std::borrow::Cow;
@@ -421,10 +424,21 @@ pub struct ResolvedExercise<'p> {
     reused: Option<&'p Entry>,
     set_lists: Arc<[SetList]>,
     progress: Option<Cow<'p, Progress>>,
+    copied_progress: Option<CopiedProgress<'p>>,
     update: Option<Cow<'p, CustomCall>>,
     warmup: Warmup<'p>,
     description: Option<&'p str>,
     superset: Option<&'p str>,
+}
+
+/// Provenance for an exercise that copies its progression through set reuse:
+/// the reusing entry that supplies the progression, the source exercise that
+/// defines it, and what this specific instance's own reuse supplies.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CopiedProgress<'p> {
+    pub(crate) by: &'p Entry,
+    pub(crate) from: ExerciseKey,
+    pub(crate) here: Supplied,
 }
 
 impl<'p> ResolvedExercise<'p> {
@@ -486,6 +500,10 @@ impl<'p> ResolvedExercise<'p> {
     pub(crate) fn identity(&self) -> &ExerciseKey {
         &self.identity
     }
+
+    pub(crate) fn copied_progress(&self) -> Option<&CopiedProgress<'p>> {
+        self.copied_progress.as_ref()
+    }
 }
 
 /// Resolves a parsed program against the caller's exercise list: validates
@@ -499,7 +517,8 @@ pub fn resolve<'p>(program: &'p Program, exercises: &ExerciseList) -> Resolved<'
     let targets = reuse::Targets::new(program, &grid, exercises);
     let reused = reuse::resolve(&grid, &targets, &mut errors);
     let lines = properties::of_lines(&grid);
-    let progress = progressions::progressions(&grid, &targets, &lines, &reused, &mut errors);
+    let (progress, copied) =
+        progressions::progressions(&grid, &targets, &lines, &reused, &mut errors);
     let updates = progressions::updates(&grid, &targets, &lines, &reused, &mut errors);
     let warmups = warmups::warmups(&grid, &lines, &reused);
     let descriptions = descriptions::descriptions(&grid, &targets, &mut errors);
@@ -519,6 +538,11 @@ pub fn resolve<'p>(program: &'p Program, exercises: &ExerciseList) -> Resolved<'
             reused: target.map(|target| grid.lines[target].entry),
             set_lists: reused.set_lists,
             progress,
+            copied_progress: copied[index].map(|copied| CopiedProgress {
+                by: grid.lines[copied.by].entry,
+                from: ExerciseKey::of(grid.lines[copied.from].header, exercises),
+                here: copied.here,
+            }),
             update,
             warmup,
             description: descriptions[index],

@@ -91,6 +91,7 @@
 use std::borrow::Cow;
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
+use std::mem::discriminant;
 
 use super::properties::{Properties, Written};
 use super::repeats::{Grid, Instance};
@@ -106,7 +107,7 @@ pub(super) fn progressions<'p>(
     lines: &[Properties<'p>],
     reused: &[Reused],
     errors: &mut Vec<Diagnostic>,
-) -> Vec<Option<Cow<'p, Progress>>> {
+) -> (Vec<Option<Cow<'p, Progress>>>, Vec<Option<Copied>>) {
     let kind = Kind {
         of_line: |line_index: usize| lines[line_index].progress,
         is_none: |progress: &&Progress| **progress == Progress::None,
@@ -144,7 +145,19 @@ pub(super) fn progressions<'p>(
             })
         })
     });
-    shared.of_instances(grid, &kind, &resolved)
+    let copied = (0..grid.instances.len()).map(|index| {
+        let ((by, from), copied, here) = shared.copied(grid, index)?;
+        let here = match here {
+            None => Supplied::Nothing,
+            Some(here) if discriminant(here) == discriminant(copied) => Supplied::SameKind,
+            Some(_) => Supplied::AnotherKind,
+        };
+        Some(Copied { by, from, here })
+    });
+    (
+        shared.of_instances(grid, &kind, &resolved),
+        copied.collect(),
+    )
 }
 
 pub(super) fn updates<'p>(
@@ -219,9 +232,39 @@ fn is_repeated_back(grid: &Grid<'_>, instance: &Instance) -> bool {
     instance.week_index < grid.lines[instance.line_index].week_index
 }
 
+/// Provenance for an exercise's copied progression: the line whose reuse
+/// supplies it, the target line that defines it, and what the queried
+/// instance's own reuse supplies.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Copied {
+    pub(super) by: usize,
+    pub(super) from: usize,
+    pub(super) here: Supplied,
+}
+
+/// What a single instance's own set reuse supplies for an exercise that copies
+/// its progression.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Supplied {
+    /// No progression (the line has no set reuse, or reuses an exercise that
+    /// writes no progression).
+    Nothing,
+    /// A progression of the same kind as the exercise's copied progression.
+    SameKind,
+    /// A progression of a different kind from the exercise's copied
+    /// progression.
+    AnotherKind,
+}
+
 struct Shared<'p, T> {
     written: HashMap<usize, First<'p, T>>,
     copied_from: HashMap<usize, usize>,
+    /// For each exercise that copies a progression, the reusing line that
+    /// supplies it and the target line it copies from.
+    copied_lines: HashMap<usize, (usize, usize)>,
+    /// For each instance whose own set reuse supplies a progression, the
+    /// source exercise that writes it.
+    supplied: HashMap<usize, usize>,
     /// The line of each exercise's first instance that takes what the
     /// exercise writes.
     first_lines: HashMap<usize, usize>,
@@ -296,8 +339,13 @@ impl<'p, T: Copy + PartialEq> Shared<'p, T> {
             }
         }
         let mut copied_from = HashMap::new();
+        let mut copied_lines = HashMap::new();
+        let mut supplied = HashMap::new();
         for &(index, identity, target) in &copies {
             let from = grid.identity(target);
+            if written.contains_key(&from) {
+                supplied.insert(index, from);
+            }
             let copied = written.get(&from).zip(match copied_from.entry(identity) {
                 Entry::Vacant(vacant) => Some(vacant),
                 Entry::Occupied(_) => None,
@@ -305,6 +353,8 @@ impl<'p, T: Copy + PartialEq> Shared<'p, T> {
             if let Some((first, vacant)) = copied {
                 vacant.insert(from);
                 let instance = &grid.instances[index];
+                let lines = (instance.line_index, grid.instances[target].line_index);
+                copied_lines.insert(identity, lines);
                 let entry = grid.lines[instance.line_index].entry;
                 let target = &grid.instances[target];
                 let to_template = grid.lines[target.line_index].is_template_in(target.week_index);
@@ -348,8 +398,21 @@ impl<'p, T: Copy + PartialEq> Shared<'p, T> {
         Self {
             written,
             copied_from,
+            copied_lines,
+            supplied,
             first_lines,
         }
+    }
+
+    /// For an instance of an exercise that copies a progression, returns the
+    /// `(reusing_line, target_line)` pair, the copied progression, and
+    /// whatever progression this instance's own reuse supplies.
+    fn copied(&self, grid: &Grid<'p>, index: usize) -> Option<((usize, usize), T, Option<T>)> {
+        let identity = grid.identity(index);
+        let lines = self.copied_lines.get(&identity)?;
+        let value = |identity: &usize| self.written[identity].written.value;
+        let copied = value(&self.copied_from[&identity]);
+        Some((*lines, copied, self.supplied.get(&index).map(value)))
     }
 
     fn resolved<L, N, S, R: ToOwned + ?Sized>(

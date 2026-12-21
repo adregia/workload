@@ -6,7 +6,7 @@
 //! - **(doc)** A week line starts a week, and a day line starts a day within
 //!   the current week. An exercise line becomes an entry in the current day, so
 //!   a week line implicitly ends the previous day.
-//! - **(observed, session 11)** An exercise line requires a preceding day line
+//! - **(observed)** An exercise line requires a preceding day line
 //!   in the same week; otherwise, upstream reports an error at the start of the
 //!   exercise line. This applies to:
 //!   - a program with no week or day lines at all (error at line 1, column 0);
@@ -15,7 +15,7 @@
 //!
 //!   This observation overrides the documentation, which describes a program
 //!   without headings as valid.
-//! - **(observed, session 12)** A day line requires a preceding week line;
+//! - **(observed)** A day line requires a preceding week line;
 //!   otherwise, upstream reports an error at the start of the day line rather
 //!   than on any exercise lines beneath it.
 //! - [`Program::structure_errors`] reports both structural errors, whereas
@@ -26,12 +26,12 @@
 //!   have `None` as their heading. Consequently, a program with no headings
 //!   consists of a single implicit week containing a single implicit day. (Our
 //!   own choice.)
-//! - **(observed, sessions 11 and 14)** An implicit day (whose heading is
+//! - **(observed)** An implicit day (whose heading is
 //!   `None`) produces one error on the line where its first entry begins, at
 //!   the first character after the line's indentation. Its `found` text is
 //!   the first physical line of that entry without the indentation. Later
 //!   exercise lines of the same implicit day produce no error.
-//! - **(observed, sessions 12 and 14)** An implicit week (whose heading is
+//! - **(observed)** An implicit week (whose heading is
 //!   `None`) produces one error at its first explicit day line, if present,
 //!   at the first character after the line's indentation. Later day lines of
 //!   the same implicit week produce no error. Its `found` text is `##`, a
@@ -41,14 +41,14 @@
 //!   [`Program::structure_errors`] inspects only the program model, it produces
 //!   identical diagnostics for programs built via [`Program::from_tree`] and
 //!   those decoded via [`Program::from_json`].
-//! - **(observed, session 11)** A week with no day or exercise lines and a day
+//! - **(observed)** A week with no day or exercise lines and a day
 //!   with no exercise lines are both valid; such a week has no days, and such a
 //!   day has no entries. A program without any week, day, or exercise lines has
 //!   no weeks. (Our own choice for how they are held.)
 //! - **(observed)** The text following a week or day marker forms its name, and
 //!   punctuation is permitted. Leading whitespace may precede the marker, and
 //!   no space is required after it.
-//! - **(observed, session 11)** The week marker is `#`. The day marker is `##`
+//! - **(observed)** The week marker is `#`. The day marker is `##`
 //!   plus any immediately contiguous `#` characters, so `###Day B` and
 //!   `####Day B` are both named `Day B`. All whitespace immediately after the
 //!   marker is trimmed from the start of the name (so `#   Base` is named

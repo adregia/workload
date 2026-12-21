@@ -1,0 +1,9 @@
+{
+  "rules": ["write-back.rpe-dp-and-sum"],
+  "diagnostics": [],
+  "exercises": [
+    {"name": "Squat", "equipment": "barbell"}
+  ],
+  "resolution": [],
+  "written": "# Week 1\n## Day 1\nSquat / 3x9 60kg @8 / progress: dp(2.5kg, 8, 10)\n"
+}

@@ -1,0 +1,11 @@
+{
+  "rules": ["write-back.copied-progression"],
+  "diagnostics": [],
+  "exercises": [
+    {"name": "Bench Press", "equipment": "barbell"},
+    {"name": "Deadlift", "equipment": "barbell"},
+    {"name": "Squat", "equipment": "barbell"}
+  ],
+  "resolution": [],
+  "written": "# Week 1\n## Day 1\nSquat / 3x5 100lb\nBench Press / ...Squat\n## Day 2\nDeadlift / 3x5 100lb / progress: lp(5lb, 2, 1)\nBench Press / ...Deadlift / progress: lp(5lb, 2)\n"
+}

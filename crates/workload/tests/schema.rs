@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use jsonschema::Validator;
 use serde_json::{Map, Value, json};
 use workload::model::Program;
-use workload::{CompletedWorkout, ExerciseList, evaluate, resolve};
+use workload::{CompletedWorkout, Exercise, ExerciseList, ExerciseOrigin, resolve, write_back};
 
 struct Schema {
     file: &'static str,
@@ -59,7 +59,7 @@ impl Schema {
 
     fn outputs(&self) -> Vec<(PathBuf, Value)> {
         let mut paths = fixtures();
-        inputs(&repository().join("conformance"), &mut paths);
+        files_ending(&repository().join("conformance"), ".wkl", &mut paths);
         assert!(paths.len() > 2, "no conformance inputs were found");
         paths
             .into_iter()
@@ -91,7 +91,7 @@ fn fixtures() -> Vec<PathBuf> {
         .into()
 }
 
-fn inputs(folder: &Path, found: &mut Vec<PathBuf>) {
+fn files_ending(folder: &Path, suffix: &str, found: &mut Vec<PathBuf>) {
     let mut items: Vec<_> = fs::read_dir(folder)
         .expect("the folder can be read")
         .map(|item| item.expect("the folder entry can be read").path())
@@ -99,8 +99,8 @@ fn inputs(folder: &Path, found: &mut Vec<PathBuf>) {
     items.sort();
     for path in items {
         if path.is_dir() {
-            inputs(&path, found);
-        } else if path.extension().is_some_and(|extension| extension == "wkl") {
+            files_ending(&path, suffix, found);
+        } else if path.to_string_lossy().ends_with(suffix) {
             found.push(path);
         }
     }
@@ -546,6 +546,28 @@ fn the_fixture_workout_matches_its_schema_and_reads_back_unchanged() {
 }
 
 #[test]
+fn every_conformance_workout_matches_its_schema_and_reads_back_unchanged() {
+    let validator = completed_workout_validator();
+    let mut paths = Vec::new();
+    files_ending(
+        &repository().join("conformance"),
+        ".workout.json",
+        &mut paths,
+    );
+    assert!(!paths.is_empty(), "no conformance workouts were found");
+    for path in paths {
+        let instance: Value = serde_json::from_str(&read(&path)).expect("the workout is JSON");
+        let failed = failures(&validator, &shown(&path), &instance);
+        assert!(failed.is_empty(), "\n{}", failed.join("\n"));
+        let workout =
+            read_workout(&instance).unwrap_or_else(|error| panic!("{}: {error}", shown(&path)));
+        let printed: Value = serde_json::from_str(&workout.to_json().to_string())
+            .expect("the printed workout is JSON");
+        assert_eq!(printed, instance, "{}", shown(&path));
+    }
+}
+
+#[test]
 fn every_set_of_the_fixture_workout_has_an_address_in_its_resolved_program() {
     let source = workout_fixture("completed-workout.wkl");
     let in_program: BTreeSet<String> = addresses(&RESOLVED.output(&source))
@@ -578,12 +600,25 @@ fn every_set_of_the_fixture_workout_has_an_address_in_its_resolved_program() {
         }
     }
     assert!(working_sets > 0 && warmup_sets > 0);
-    let program = Program::from_tree(&workload::parse(&source).tree);
-    let resolved = resolve(&program, &ExerciseList::default());
+    let tree = workload::parse(&source).tree;
+    let program = Program::from_tree(&tree);
+    let names = [
+        "Keg Lift",
+        "Log Lift",
+        "Sled Drag",
+        "Yoke Walk",
+        "Dead Hang",
+    ];
+    let exercises = names.map(|name| Exercise::new(name, ExerciseOrigin::Custom));
+    let resolved = resolve(&program, &ExerciseList::new(exercises));
     let workout = read_workout(&fixture).expect("the reader accepts the fixture");
-    let evaluation = evaluate(&resolved, &workout);
-    assert_eq!(evaluation.errors, []);
-    assert_eq!(evaluation.edits().len(), 3, "{:?}", evaluation.edits());
+    let written = write_back(&tree, &resolved, &workout);
+    let errors: Vec<_> = written.errors.iter().map(ToString::to_string).collect();
+    assert_eq!(errors, [] as [String; 0]);
+    let failed_once = source.replace("10%, 2, 0)", "10%, 2, 1)");
+    let summed = failed_once.replace("Yoke Walk / 2x10 /", "Yoke Walk / 2x10 10lb /");
+    assert_eq!(written.text(), summed);
+    assert_eq!(written.edits().len(), 2, "{:?}", written.edits());
 }
 
 #[test]

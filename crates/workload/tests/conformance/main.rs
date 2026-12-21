@@ -9,12 +9,13 @@ mod selftest;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use common::match_expectation;
 use workload::json::{self, Object, Value};
 use workload::model::Program;
-use workload::{Exercise, ExerciseList, ExerciseOrigin};
+use workload::{CompletedWorkout, Exercise, ExerciseList, ExerciseOrigin, WriteBack};
 
 #[test]
 fn conformance_cases_pass() {
@@ -99,8 +100,15 @@ fn rule_id(rule: &Value) -> Result<&str, String> {
     Ok(id)
 }
 
+#[derive(Default)]
+struct Parts {
+    input: bool,
+    expectation: bool,
+    workout: bool,
+}
+
 fn cases(root: &Path, failures: &mut Vec<String>) -> Vec<PathBuf> {
-    let mut halves: BTreeMap<PathBuf, (bool, bool)> = BTreeMap::new();
+    let mut parts: BTreeMap<PathBuf, Parts> = BTreeMap::new();
     for path in files(root) {
         let top_level = path.parent() == Some(root);
         let file_name = path.file_name().and_then(|name| name.to_str());
@@ -109,23 +117,37 @@ fn cases(root: &Path, failures: &mut Vec<String>) -> Vec<PathBuf> {
         }
         let file_name = file_name.unwrap_or_default();
         if let Some(stem) = file_name.strip_suffix(".wkl") {
-            halves.entry(path.with_file_name(stem)).or_default().0 = true;
+            parts.entry(path.with_file_name(stem)).or_default().input = true;
+        } else if let Some(stem) = file_name.strip_suffix(".workout.json") {
+            parts.entry(path.with_file_name(stem)).or_default().workout = true;
         } else if let Some(stem) = file_name.strip_suffix(".json") {
-            halves.entry(path.with_file_name(stem)).or_default().1 = true;
+            parts
+                .entry(path.with_file_name(stem))
+                .or_default()
+                .expectation = true;
         } else {
             failures.push(format!(
-                "{}: not a case file; a case is a `.wkl` input and a `.json` expectation with the same name",
+                "{}: not a case file; a case is a `.wkl` input and a `.json` expectation with the same name, and may have a `.workout.json` completed workout",
                 repo_relative(root, &path)
             ));
         }
     }
     let mut cases = Vec::new();
-    for (case, halves) in halves {
+    for (case, parts) in parts {
         let name = repo_relative(root, &case);
-        match halves {
-            (true, true) => cases.push(case),
-            (true, false) => failures.push(format!("{name}.wkl: no `{name}.json` beside it")),
-            (false, _) => failures.push(format!("{name}.json: no `{name}.wkl` beside it")),
+        match parts {
+            Parts {
+                input: true,
+                expectation: true,
+                ..
+            } => cases.push(case),
+            Parts { input: true, .. } => {
+                failures.push(format!("{name}.wkl: no `{name}.json` beside it"));
+            }
+            Parts {
+                expectation: true, ..
+            } => failures.push(format!("{name}.json: no `{name}.wkl` beside it")),
+            _ => failures.push(format!("{name}.workout.json: no `{name}.wkl` beside it")),
         }
     }
     cases
@@ -172,6 +194,7 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
     let mut exercises = None;
     let mut equipment = None;
     let mut resolution = Vec::new();
+    let mut written = None;
     for (key, value) in object.fields() {
         match key.as_str() {
             "rules" => check_rules(value, rules, cited, &mut messages),
@@ -181,13 +204,39 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
             "exercises" => exercises = Some(exercise_list(value, &mut messages)),
             "equipment" => equipment = Some(equipment_names(value, &mut messages)),
             "resolution" | "resolved" => resolution.push((key.clone(), value.clone())),
+            "written" => match value {
+                Value::String(text) => written = Some(text.clone()),
+                _ => messages.push(format!("written: expected a string, found {value}")),
+            },
             "note" if matches!(value, Value::String(_)) => {}
             "note" => messages.push(format!("note: expected a string, found {value}")),
             _ => messages.push(format!(
-                "unknown key `{key}`; a case has `rules` and `diagnostics`, and may have `tree`, `structure`, `model`, `exercises`, `equipment`, `resolution`, `resolved`, and `note`"
+                "unknown key `{key}`; a case has `rules` and `diagnostics`, and may have `tree`, `structure`, `model`, `exercises`, `equipment`, `resolution`, `resolved`, `written`, and `note`"
             )),
         }
     }
+    let workout_file = with_suffix(case, ".workout.json");
+    let workout = match (workout_file.exists(), expectation.get("written")) {
+        (true, Some(_)) => match read_workout(&workout_file) {
+            Ok(workout) => Some(workout),
+            Err(error) => {
+                messages.push(format!("the `.workout.json` workout: {error}"));
+                None
+            }
+        },
+        (true, None) => {
+            messages.push(
+                "missing the key `written`, which a case with a `.workout.json` workout needs"
+                    .to_owned(),
+            );
+            None
+        }
+        (false, Some(_)) => {
+            messages.push("`written` needs a `.workout.json` workout beside the case".to_owned());
+            None
+        }
+        (false, None) => None,
+    };
     for required in ["rules", "diagnostics"] {
         if expectation.get(required).is_none() {
             messages.push(format!("missing the required key `{required}`"));
@@ -199,7 +248,8 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
     }
     if exercises.is_none() {
         let needing = resolution.iter().map(|(key, _)| key.as_str());
-        for key in needing.chain(equipment.as_ref().map(|_| "equipment")) {
+        let needing = needing.chain(equipment.as_ref().map(|_| "equipment"));
+        for key in needing.chain(written.as_ref().map(|_| "written")) {
             messages.push(format!(
                 "`{key}` needs `exercises`, the exercise list that the resolver gets"
             ));
@@ -246,8 +296,64 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
             "",
             &mut messages,
         );
+        if let (Some(workout), Some(expected)) = (workout, written) {
+            let written = workload::write_back(&parse.tree, &resolved, &workout);
+            check_written(&input, &written, &expected, &mut messages);
+        }
     }
     messages
+}
+
+fn read_workout(path: &Path) -> Result<CompletedWorkout, String> {
+    let value = read_json(path)?;
+    CompletedWorkout::from_json(&value).map_err(|error| error.to_string())
+}
+
+fn check_written(input: &str, written: &WriteBack, expected: &str, messages: &mut Vec<String>) {
+    for error in &written.errors {
+        messages.push(format!("write-back: {error}"));
+    }
+    let text = written.text();
+    if text != expected {
+        messages.push(format!(
+            "written: the text differs\n  expected: {expected:?}\n  actual:   {text:?}"
+        ));
+    }
+    let edits = written.edits().iter();
+    let edits: Vec<_> = edits.map(|edit| (edit.before(), edit.after())).collect();
+    if let Err(message) = check_untouched(input, text, &edits) {
+        messages.push(message);
+    }
+}
+
+/// Verifies that edits (each pairing a replaced range in `input` with its
+/// replacement range in `text`) are in source order, don't overlap, stay
+/// within bounds, and leave every untouched slice between them byte-for-byte
+/// identical to `input`.
+fn check_untouched(
+    input: &str,
+    text: &str,
+    edits: &[(Range<usize>, Range<usize>)],
+) -> Result<(), String> {
+    let (mut before_at, mut after_at) = (0, 0);
+    let ends = (input.len()..input.len(), text.len()..text.len());
+    for (before, after) in edits.iter().chain([&ends]) {
+        let kept = input.get(before_at..before.start);
+        let kept = kept.zip(text.get(after_at..after.start));
+        let in_order = before.start <= before.end && after.start <= after.end;
+        let Some((before_kept, after_kept)) = kept.filter(|_| in_order) else {
+            return Err(format!(
+                "written: the edit of {before:?} into {after:?} is out of order, overlaps the one before it, or is out of bounds"
+            ));
+        };
+        if before_kept != after_kept {
+            return Err(format!(
+                "written: before the edit of {before:?} into {after:?}, the text differs from the input\n  input:   {before_kept:?}\n  written: {after_kept:?}"
+            ));
+        }
+        (before_at, after_at) = (before.end, after.end);
+    }
+    Ok(())
 }
 
 /// The exercises of a case: each is a name, or an object with exactly a

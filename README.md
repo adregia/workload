@@ -80,19 +80,23 @@ tool, and a browser package.
 >   program's addresses. `CompletedWorkout::from_json` and `to_json` read and
 >   write the format defined in `schemas/completed-workout.schema.json`, so
 >   that workout logs can store the same record.
-> - `workload::evaluate` evaluates the built-in progressions (`lp`, `dp`, and
->   `sum`) of a resolved program against a completed workout and returns the
->   edits they ask for: a rise or fall in weight, a change of reps, and new
->   `lp` attempt counters. No oracle session has observed a built-in
->   progression yet, so its rules are Workload's own choices pending tests,
->   and applying the edits to the program text is left to write-back.
+> - `workload::write_back` writes a completed workout back into program text.
+>   It evaluates the built-in progressions (`lp`, `dp`, and `sum`) and returns
+>   the rewritten text, the byte-range edits applied to produce it, and an
+>   error for each nonexistent address or skipped exercise. The rewritten text
+>   resolves to the same program as upstream's rewritten text, while untouched
+>   bytes stay verbatim. Changes that depend on upstream's user settings
+>   (percentage increments, percentage-based sets whose weight changes, or
+>   cross-unit weights) are out of scope and leave the exercise unchanged, as
+>   does a workout performed on a reusing line whose target supplies a
+>   different kind of progression from the one its exercise copies.
 > - `workload::json` provides `Value`, the model's JSON representation,
 >   along with `json::parse` for parsing JSON text.
 >
 > The conformance suite includes at least one test case for every observed
-> parsing and resolution rule, and Workload agrees with upstream on every
-> one of its cases. The few places where Workload differs on purpose are the
-> recorded decisions under `oracle/decisions` (see
+> parsing, resolution, and write-back rule, and Workload agrees with upstream
+> on every one of its cases. The few places where Workload differs on purpose
+> are the recorded decisions under `oracle/decisions` (see
 > ["Oracle" runs](#oracle-runs)). The command-line tool currently only prints
 > its version.
 
@@ -204,10 +208,10 @@ applies after the initial release.
 ### Conformance cases
 
 Each conformance case pairs a Workload program with the output the parser
-(and, when applicable, the resolver) must produce for it. Because the suite is
-format-driven, any independent implementation can run the same cases. The Rust
-test runner lives in `crates/workload/tests/conformance/main.rs` and runs via
-`just conformance`.
+(and, when applicable, the resolver and write-back) must produce for it.
+Because the suite is format-driven, any independent implementation can run the
+same cases. The Rust test runner lives in
+`crates/workload/tests/conformance/main.rs` and runs via `just conformance`.
 
 #### Layout
 
@@ -217,9 +221,13 @@ test runner lives in `crates/workload/tests/conformance/main.rs` and runs via
 - `conformance/<area>/<name>.wkl` is a case's input program, where `<area>`
   is the prefix of the rule id before the `.` (such as `header` or `sets`).
 - `conformance/<area>/<name>.json` is the expected result for that input.
+- `conformance/<area>/<name>.workout.json` (optional) is a completed workout
+  (see [Completed workout schema](#completed-workout-schema)) to write back
+  into the case's input program.
 
-Every `.wkl` file must have a matching `.json` file with the same basename;
-any stray file causes a failure. Hidden files are ignored.
+Every `.wkl` file must have a matching `.json` file with the same basename,
+and a `.workout.json` file requires both; any stray file causes a failure.
+Hidden files are ignored.
 
 #### Input
 
@@ -256,6 +264,9 @@ Each `.json` file contains a single object with the following keys:
   produces no errors).
 - `resolved` (optional; disallowed without `exercises`): the expected resolved
   program produced by `Resolved::to_json`.
+- `written` (required with a `.workout.json` workout, and disallowed without
+  one or without `exercises`): the exact rewritten text produced by
+  `workload::write_back`.
 - `note` (optional): human-readable context ignored by the runner, typically
   used to clarify which aspects of an expectation are Workload's own design
   choices.
@@ -280,6 +291,10 @@ a nullable value is absent, explicitly write `null`.
 
 Every case also verifies round-trip losslessness: printing the parse tree must
 reproduce the input byte-for-byte.
+
+A write-back case must produce `written` exactly, with no errors. Its reported
+edits are verified as well: they must be in source order and non-overlapping,
+and every unchanged slice between edits must match the input byte-for-byte.
 
 Rules capture observed upstream behavior. Because upstream diagnostics report
 only a position, the `expected` id and `found` text are Workload's own
@@ -538,7 +553,7 @@ schema in the same commit, and add a line to the relevant fixture for any new
 
 `schemas/completed-workout.schema.json` is the JSON Schema for a completed
 workout: what an athlete did in one session, set by set. It's the input to
-`workload::evaluate`, and it's published so that workout logs can store the
+`workload::write_back`, and it's published so that workout logs can store the
 same record. `CompletedWorkout::from_json` reads it and
 `CompletedWorkout::to_json` writes it:
 
@@ -566,31 +581,35 @@ definitions in `resolved.schema.json`.
   Because an edit can move addresses, store it with a hash of that text.
 
 `just schema` validates the `completed-workout.json` fixture in
-`crates/workload/tests/schema/` against the schema, checks that the schema and
-`CompletedWorkout::from_json` accept and reject the same changed shapes, and
-checks that every set the fixture names has an address in the resolved program
-of `completed-workout.wkl`.
+`crates/workload/tests/schema/`, along with every conformance workout, against
+the schema. It also verifies that the schema and `CompletedWorkout::from_json`
+accept and reject the same mutated shapes, and that every set in the fixture
+corresponds to an address in the resolved program of `completed-workout.wkl`.
 
-`workload::evaluate` checks a completed workout's addresses against a resolved
-program, and returns an `EvaluateError` for each one the program lacks, with
-the JSON path of the offending value (such as `exercises[0].sets[2].set`). For
-each exercise that has an `lp`, `dp`, or `sum` progression and at least one
-working set listed, it returns the edits the progression asks for:
+`workload::write_back` takes a parse tree, its resolved program, and a
+completed workout. It validates the workout's addresses against the resolved
+program, returning an `EvaluateError` for each nonexistent address with the
+JSON path of the offending value (such as `exercises[0].sets[2].set`). For each
+exercise with an `lp`, `dp`, or `sum` progression and at least one recorded
+working set, write-back runs in three stages:
 
-```text
-RaiseWeight(amount)           the exercise's weight rises by the progression's increase
-LowerWeight(amount)           the exercise's weight falls by the decrease of `lp`
-AddRep                        every set gains a rep (`dp`)
-ResetReps(reps)               every set returns to the minimum reps (`dp`)
-Attempts { current, failed }  the two counters of `lp` take these values
-```
+1. **Evaluation:** computes what the progression changes (weights, reps, and
+   `lp` counters).
+2. **Target state:** determines the resolved sets and progression each line of
+   the exercise must represent afterward.
+3. **Text patching:** computes minimal edits to express that target state,
+   replacing weights, `count x reps` items, and `lp` arguments in place where
+   possible, splitting and reprinting set groups only when their sets diverge,
+   and inserting overrides immediately after a reusing line's reuse section.
 
-The `evaluate` module's documentation lists the rules that decide each edit.
-The Liftoscript documentation lists each progression's arguments, and no oracle
-session has observed a built-in progression yet, so every one of those rules
-is Workload's own choice and is marked **(pending)**. An edit specifies what changes
-and by how much; which sets change, how the amount is applied and rounded, and
-what text is written are left to write-back.
+`WriteBack::edits` reports each edit as a pair of byte ranges (replaced bytes
+in the original text and replacement bytes in the rewritten text); outside
+these ranges, the two texts are byte-for-byte identical. An exercise whose
+change is out of scope, or can't be expressed without altering another line's
+resolved state, leaves the program unchanged and reports an `EvaluateError` at
+`exercises[i]`. Programs with errors aren't written back. The `evaluate` and
+`write_back` module docs list the full rules, each marked **(observed)** or as
+Workload's own choice.
 
 ### "Oracle" runs
 
@@ -601,6 +620,23 @@ Workload's vocabulary, whether upstream accepts each program, where it rejects
 one, and how it resolves one. The comparer in `crates/workload/tests/oracle/`
 then resolves the same texts with Workload and reports every case where the
 two differ.
+
+A case may also include a sibling completed workout (`<name>.workout.json`).
+The harness then runs that workout through upstream's simulation and records
+upstream's rewritten program text (or why the harness couldn't run it). The
+comparer runs `workload::write_back` on the same workout, resolves both
+rewritten texts with Workload's resolver, and compares the two resolved
+programs using upstream's output as the expectation. Because upstream reprints
+every exercise line, parity is checked semantically rather than byte-for-byte:
+each line's span and raw variant spelling are ignored (while exercise-variation
+`!` markers are still compared), and `lp` progressions are compared by
+effective behavior (omitted arguments take their defaults, `attemptsNeeded`
+below 1 acts as 1, and a non-positive decrease or non-positive
+`failedAttemptsNeeded` disables decreases so failed attempt counters are
+ignored). The summary tallies workouts that match, differ, are unsupported by
+the harness, crashed upstream, or are out of scope for Workload; any mismatch
+fails the run. The `just` recipes pass the inputs directory to the comparer via
+`WORKLOAD_ORACLE_INPUTS`.
 
 ```sh
 just oracle ../liftosaur                  # the conformance cases, then the recorded decisions
@@ -666,15 +702,15 @@ The checkout needs a one-time setup:
   the two outputs; it hasn't been checked against the running app.
 - An exercise's `variants`, and each set variation's `current`, are compared
   only when upstream marks one of them current. When nothing is marked with
-  `!`, upstream reports every one as not current, so the harness leaves the
-  key out (session 14). **(observed)**
+  `!`, upstream reports every one as not current, so the harness omits the key.
+  **(observed)**
 - An exercise's `description` is the one marked current or, when none is
-  marked, the first (session 8). **(observed)**
+  marked, the first. **(observed)**
 - When both sides reject a program, the case is identical when any of
   Workload's errors is at the line and column where upstream rejects it.
   Upstream stops at its first error and reports only a position.
 - Of several variants, set variations, or descriptions marked with `!`,
-  only the first mark is compared (session 16). Which of two marked items the
+  only the first mark is compared. **(observed)** Which of two marked items the
   app uses is a pending test.
 - Upstream keeps each line's order number without placing the line by it, so
   the comparer places upstream's lines by their order numbers the way

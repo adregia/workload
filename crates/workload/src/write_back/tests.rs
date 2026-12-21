@@ -1,0 +1,899 @@
+use crate::evaluate::tests::{did, session, set, sets};
+use crate::model::Program;
+use crate::workout::tests::workout;
+use crate::{Exercise, ExerciseList, ExerciseOrigin, WriteBack, parse, resolve, write_back};
+
+const NAMES: [&str; 5] = [
+    "Keg Lift",
+    "Log Lift",
+    "Sled Drag",
+    "Yoke Walk",
+    "Atlas Stone",
+];
+
+fn exercises() -> ExerciseList {
+    let exercises = NAMES.map(|name| Exercise::new(name, ExerciseOrigin::Custom));
+    ExerciseList::new(exercises).with_equipment(["sandbag"])
+}
+
+fn written(source: &str, completed: &str) -> WriteBack {
+    let tree = parse(source).tree;
+    let program = Program::from_tree(&tree);
+    let resolved = resolve(&program, &exercises());
+    let written = write_back(&tree, &resolved, &workout(completed));
+    assert_untouched(source, &written);
+    written
+}
+
+fn assert_untouched(source: &str, written: &WriteBack) {
+    let text = written.text();
+    let (mut before_at, mut after_at) = (0, 0);
+    for edit in written.edits() {
+        let (before, after) = (edit.before(), edit.after());
+        assert!(before.start >= before_at && after.start >= after_at);
+        assert_eq!(source[before_at..before.start], text[after_at..after.start]);
+        (before_at, after_at) = (before.end, after.end);
+    }
+    assert_eq!(source[before_at..], text[after_at..]);
+}
+
+fn after(source: &str, completed: &str) -> Vec<String> {
+    let written = written(source, completed);
+    let errors: Vec<_> = written.errors.iter().map(ToString::to_string).collect();
+    assert_eq!(errors, NOTHING, "{source}");
+    exercise_lines(written.text())
+}
+
+fn exercise_lines(text: &str) -> Vec<String> {
+    let lines = text.lines().filter(|line| !line.starts_with('#'));
+    lines.map(str::to_owned).collect()
+}
+
+fn errors(source: &str, completed: &str) -> (Vec<String>, Vec<String>) {
+    let written = written(source, completed);
+    let errors = written.errors.iter().map(ToString::to_string).collect();
+    (errors, exercise_lines(written.text()))
+}
+
+fn day(lines: &[&str]) -> String {
+    format!("# Base\n## Heavy\n{}\n", lines.join("\n"))
+}
+
+fn keg_lift(reps: &[u32]) -> String {
+    session(1, 1, &[did("keg lift", &sets("1", reps))])
+}
+
+const NOTHING: [&str; 0] = [];
+
+#[test]
+fn a_raise_replaces_the_weight_in_place() {
+    let source = day(&["Keg Lift / 3x5 100lb / progress: lp(5lb)"]);
+    assert_eq!(
+        after(&source, &keg_lift(&[5, 5, 5])),
+        ["Keg Lift / 3x5 105lb / progress: lp(5lb)"]
+    );
+}
+
+fn with_weights(variation: &str, done: &[(u32, &str)]) -> String {
+    let done = done.iter().zip(1..);
+    let done = done.map(|((reps, weight), number)| set(variation, number, *reps, weight, ""));
+    done.collect::<Vec<_>>().join(",")
+}
+
+fn keg_lift_at(done: &[(u32, &str)]) -> String {
+    session(1, 1, &[did("keg lift", &with_weights("1", done))])
+}
+
+#[test]
+fn a_section_wide_weight_changes_in_place_while_every_set_shares_it() {
+    for (written, raised) in [
+        ("3x5 / 100lb", "3x5 / 105lb"),
+        ("3x5 / 100lb, 60s", "3x5 / 105lb, 60s"),
+        ("3x5, 100lb", "3x5, 105lb"),
+    ] {
+        let source = day(&[&format!("Keg Lift / {written} / progress: lp(5lb)")]);
+        let expected = format!("Keg Lift / {raised} / progress: lp(5lb)");
+        assert_eq!(after(&source, &keg_lift(&[5, 5, 5])), [expected]);
+    }
+}
+
+#[test]
+fn a_set_with_no_weight_gains_one() {
+    let source = day(&["Keg Lift / 2x5 100lb, 1x5 60s / progress: lp(5lb)"]);
+    assert_eq!(
+        after(&source, &keg_lift(&[5, 5, 5])),
+        ["Keg Lift / 2x5 105lb, 1x5 60s 5lb / progress: lp(5lb)"]
+    );
+}
+
+#[test]
+fn sets_that_come_to_differ_split_their_group() {
+    let heavier = keg_lift_at(&[(5, "110lb"), (5, ""), (5, "")]);
+    for (written, raised) in [
+        ("3x5 / 100lb", "1x5 115lb, 2x5 105lb"),
+        ("3x5 / 100lb+, 60s", "1x5 115lb+ 60s, 2x5 105lb+ 60s / 60s"),
+        (
+            "3x5 / 2x3 @8 / 100lb",
+            "1x5 115lb, 2x5 105lb / 1x3 115lb @8, 1x3 105lb @8",
+        ),
+        ("3x5, 100lb 60s", "1x5 115lb 60s, 2x5 105lb 60s, 60s"),
+        (
+            "3x5 100lb 90s|60s (top) auto @8+",
+            "1x5 115lb @8+ 90s|60s auto (top), 2x5 105lb @8+ 90s|60s auto (top)",
+        ),
+        ("3x5 ?+ 20s+|?", "1x5 115lb+ 20s+|?, 2x5 5lb+ 20s+|?"),
+        ("3x3-5+ 100lb", "1x3-5+ 115lb, 2x3-5+ 105lb"),
+        ("!3x5, 100lb", "!1x5 115lb, 2x5 105lb"),
+        (
+            "3x5 / 100lb / 60s, 90lb",
+            "1x5 115lb 60s, 2x5 105lb 60s / 60s",
+        ),
+    ] {
+        let source = day(&[&format!("Keg Lift / {written} / progress: lp(5lb)")]);
+        let expected = format!("Keg Lift / {raised} / progress: lp(5lb)");
+        assert_eq!(after(&source, &heavier), [expected], "{written}");
+    }
+}
+
+#[test]
+fn dp_writes_the_reps_in_place_or_splits_the_group() {
+    for (written, done, expected) in [
+        ("3x8 60kg", [8, 8, 8], "3x9 60kg"),
+        ("3x8 / 60kg", [8, 8, 8], "3x9 / 60kg"),
+        ("3x8 60kg", [8, 9, 10], "1x9 60kg, 2x10 60kg"),
+        ("3x8-12 60kg", [10, 10, 10], "3x8-12 62.5kg"),
+        ("3x10+ 60kg", [10, 11, 12], "3x8+ 62.5kg"),
+        ("2x8, 1x8+ 60kg", [8, 8, 9], "2x9, 1x10+ 60kg"),
+    ] {
+        let source = day(&[&format!(
+            "Keg Lift / {written} / progress: dp(2.5kg, 8, 10)"
+        )]);
+        let expected = format!("Keg Lift / {expected} / progress: dp(2.5kg, 8, 10)");
+        assert_eq!(after(&source, &keg_lift(&done)), [expected], "{written}");
+    }
+}
+
+#[test]
+fn a_group_with_a_second_count_and_reps_is_reprinted_when_its_reps_change() {
+    let source = day(&["Keg Lift / 2x5 1x3 60kg / progress: dp(2.5kg, 3, 60)"]);
+    assert_eq!(
+        after(&source, &keg_lift(&[51, 51])),
+        ["Keg Lift / 2x52 60kg / progress: dp(2.5kg, 3, 60)"]
+    );
+}
+
+#[test]
+fn lp_counters_are_replaced_or_appended_keeping_every_argument_as_written() {
+    for (progress, done, weight, expected) in [
+        ("lp(5lb, 3)", [5, 5, 5], "100lb", "lp(5lb, 3, 1)"),
+        ("lp( 5lb ,3, 1 )", [5, 5, 5], "100lb", "lp( 5lb ,3, 2 )"),
+        (
+            "lp(5lb, 1, 0, 10lb, 2)",
+            [1, 5, 5],
+            "100lb",
+            "lp(5lb, 1, 0, 10lb, 2, 1)",
+        ),
+        (
+            "lp(5lb, 3, 2, 10lb, 2, 1)",
+            [1, 5, 5],
+            "90lb",
+            "lp(5lb, 3, 0, 10lb, 2, 0)",
+        ),
+        (
+            "lp(5lb, 3, 1, 10lb, 3, 1)",
+            [5, 5, 5],
+            "100lb",
+            "lp(5lb, 3, 2, 10lb, 3, 1)",
+        ),
+    ] {
+        let source = day(&[&format!(
+            "Keg Lift / 3x5 100lb / progress: {progress} / warmup: none"
+        )]);
+        let lines = after(&source, &keg_lift(&done));
+        let [line] = lines.as_slice() else {
+            panic!("one line");
+        };
+        let expected = format!("Keg Lift / 3x5 {weight} / progress: {expected} / warmup: none");
+        assert_eq!(*line, expected);
+    }
+}
+
+#[test]
+fn a_decrease_lowers_every_set_of_the_exercise() {
+    let source = day(&[
+        "Keg Lift / 3x5 100lb / 1x5 90lb, 1x3 / progress: lp(5lb, 1, 0, 10lb)",
+        "Log Lift / 3x5 100lb",
+    ]);
+    assert_eq!(
+        after(&source, &keg_lift(&[1, 5, 5])),
+        [
+            "Keg Lift / 3x5 90lb / 1x5 80lb, 1x3 -10lb / progress: lp(5lb, 1, 0, 10lb)",
+            "Log Lift / 3x5 100lb",
+        ]
+    );
+}
+
+#[test]
+fn sum_gives_each_set_the_weight_used_plus_the_increase() {
+    let source = day(&["Keg Lift / 2x10 50lb, 1x10 / progress: sum(20, 10lb)"]);
+    let done = keg_lift_at(&[(12, "60lb"), (9, "")]);
+    assert_eq!(
+        after(&source, &done),
+        ["Keg Lift / 1x10 70lb, 1x10 60lb, 1x10 10lb / progress: sum(20, 10lb)"]
+    );
+    let source = day(&["Keg Lift / 2x10 50lb / progress: sum(20, 10lb)"]);
+    let same = keg_lift_at(&[(12, "40lb"), (9, "40lb")]);
+    assert_eq!(
+        after(&source, &same),
+        ["Keg Lift / 2x10 50lb / progress: sum(20, 10lb)"]
+    );
+}
+
+#[test]
+fn every_line_and_set_variation_of_the_exercise_changes_up_to_the_sets_performed() {
+    let source = format!(
+        "{}# Next\n## Heavy\nKeg Lift / 5x3 120lb\nLog Lift / 3x5 100lb\n",
+        day(&["Keg Lift / 2x3 110lb / 3x3 100lb / progress: lp(5lb)"])
+    );
+    let done = keg_lift_at(&[(3, "115lb"), (3, "")]);
+    assert_eq!(
+        after(&source, &done),
+        [
+            "Keg Lift / 1x3 120lb, 1x3 115lb / 1x3 110lb, 1x3 105lb, 1x3 100lb / progress: lp(5lb)",
+            "Keg Lift / 1x3 130lb, 1x3 125lb, 3x3 120lb",
+            "Log Lift / 3x5 100lb",
+        ]
+    );
+}
+
+fn log_lift(reps: &[u32]) -> String {
+    session(1, 1, &[did("log lift", &sets("1", reps))])
+}
+
+#[test]
+fn a_line_of_another_exercise_that_reuses_a_changed_line_keeps_its_sets() {
+    let raised = "Keg Lift / 3x5 105lb / 3x3 115lb / progress: lp(5lb)";
+    for (reusing, kept) in [
+        (
+            "Log Lift / ...Keg Lift",
+            "Log Lift / ...Keg Lift / 3x5 100lb / 3x3 110lb",
+        ),
+        (
+            "Log Lift / ...Keg Lift / 90lb",
+            "Log Lift / ...Keg Lift / 90lb",
+        ),
+        (
+            "Log Lift / ...Keg Lift / 3x8",
+            "Log Lift / ...Keg Lift / 3x8",
+        ),
+    ] {
+        let source = day(&[
+            "Keg Lift / 3x5 100lb / 3x3 110lb / progress: lp(5lb)",
+            reusing,
+        ]);
+        assert_eq!(after(&source, &keg_lift(&[5, 5, 5])), [raised, kept]);
+    }
+    let source = day(&[
+        "Keg Lift / 3x5 / 100lb / progress: lp(5lb)",
+        "Log Lift / ...Keg Lift / 3x8",
+        "Sled Drag / ...Keg Lift / 60s",
+    ]);
+    assert_eq!(
+        after(&source, &keg_lift(&[5, 5, 5])),
+        [
+            "Keg Lift / 3x5 / 105lb / progress: lp(5lb)",
+            "Log Lift / ...Keg Lift / 3x8 100lb",
+            "Sled Drag / ...Keg Lift / 100lb / 60s",
+        ]
+    );
+}
+
+#[test]
+fn a_line_that_reuses_another_writes_what_differs_after_its_reuse() {
+    let raised = keg_lift(&[5, 5, 5]);
+    for (target, reusing, expected) in [
+        (
+            "Keg Lift / 2x5 100lb, 1x5 90lb / progress: lp(5lb)",
+            "Log Lift / ...Keg Lift",
+            "Log Lift / ...Keg Lift / 2x5 100lb, 1x5 90lb",
+        ),
+        (
+            "Keg Lift / 3x5 100lb / progress: lp(5lb)",
+            "Log Lift / ...Keg Lift / 60s",
+            "Log Lift / ...Keg Lift / 100lb / 60s",
+        ),
+        (
+            "Keg Lift / 3x5 100lb / 2x5 / progress: lp(5lb)",
+            "Log Lift / ...Keg Lift",
+            "Log Lift / ...Keg Lift / 3x5 100lb / 2x5",
+        ),
+        (
+            "Keg Lift / 3x5 100lb / !2x5 90lb / progress: lp(5lb)",
+            "Log Lift / ...Keg Lift / 80lb",
+            "Log Lift / ...Keg Lift / 80lb",
+        ),
+        (
+            "Keg Lift / 3x5 100lb / !2x5 90lb / progress: lp(5lb)",
+            "Log Lift / ...Keg Lift",
+            "Log Lift / ...Keg Lift / 3x5 100lb / !2x5 90lb",
+        ),
+        (
+            "Keg Lift / 1x5, 2x5 100lb / progress: lp(5lb)",
+            "Log Lift / ...Keg Lift",
+            "Log Lift / ...Keg Lift / 1x5, 2x5 100lb",
+        ),
+    ] {
+        let source = day(&[target, reusing]);
+        let lines = after(&source, &raised);
+        assert_eq!(lines[1], expected, "{target}");
+    }
+}
+
+#[test]
+fn a_line_that_reuses_its_own_exercise_follows_the_line_it_reuses() {
+    let source = format!(
+        "{}## Light\nKeg Lift / ...Keg Lift[1:1] / 60s\nLog Lift / ...Log Lift[1:1] / 3x6\n",
+        day(&[
+            "Keg Lift / 3x5 100lb / progress: lp(5lb)",
+            "Log Lift / 3x8 / 80lb / progress: lp(5lb)",
+        ])
+    );
+    let done = session(1, 2, &[did("log lift", &sets("1", &[6, 6, 6]))]);
+    assert_eq!(
+        after(&source, &done),
+        [
+            "Keg Lift / 3x5 100lb / progress: lp(5lb)",
+            "Log Lift / 3x8 / 85lb / progress: lp(5lb)",
+            "Keg Lift / ...Keg Lift[1:1] / 60s",
+            "Log Lift / ...Log Lift[1:1] / 3x6",
+        ]
+    );
+}
+
+#[test]
+fn an_exercise_that_copies_a_progression_gains_its_own_once_its_counters_differ() {
+    let copied = [
+        "Log Lift / 3x5 100lb / progress: lp(5lb, 2)",
+        "Keg Lift / ...Log Lift",
+    ];
+    assert_eq!(
+        after(&day(&copied), &keg_lift(&[5, 5, 5])),
+        [
+            "Log Lift / 3x5 100lb / progress: lp(5lb, 2)",
+            "Keg Lift / ...Log Lift / progress: lp(5lb, 2, 1)",
+        ]
+    );
+    assert_eq!(
+        after(&day(&copied), &log_lift(&[5, 5, 5])),
+        [
+            "Log Lift / 3x5 100lb / progress: lp(5lb, 2, 1)",
+            "Keg Lift / ...Log Lift / progress: lp(5lb, 2)",
+        ]
+    );
+    let raised = [
+        "Log Lift / 3x5 100lb / progress: lp(5lb)",
+        "Keg Lift / ...Log Lift",
+    ];
+    assert_eq!(
+        after(&day(&raised), &keg_lift(&[5, 5, 5])),
+        [
+            "Log Lift / 3x5 100lb / progress: lp(5lb)",
+            "Keg Lift / ...Log Lift / 105lb",
+        ]
+    );
+    let template = [
+        "base: Log Lift / used: none / 3x5 100lb / progress: lp(5lb, 2, 0, 10lb)",
+        "Keg Lift / ...base: Log Lift",
+    ];
+    assert_eq!(
+        after(&day(&template), &keg_lift(&[5, 5, 5])),
+        [
+            template[0],
+            "Keg Lift / ...base: Log Lift / progress: lp(5lb, 2, 1, 10lb)",
+        ]
+    );
+    let template = [
+        "base: Log Lift / used: none / 3x5 100lb / progress: lp(5lb)",
+        "Keg Lift / ...base: Log Lift",
+    ];
+    assert_eq!(
+        after(&day(&template), &keg_lift(&[5, 5, 5])),
+        [template[0], "Keg Lift / ...base: Log Lift / 105lb"]
+    );
+}
+
+#[test]
+fn a_copy_repeated_into_an_earlier_week_doesnt_decide_the_progression_copied() {
+    let source = "# Base\n## Heavy\n# Next\n## Heavy\nKeg Lift[1-2] / 1x1\nLog Lift[1-2] / ...Keg Lift\n# Last\n## Heavy\nKeg Lift / 2x2 / progress: lp(5lb, 2)\n";
+    assert_eq!(after(source, &session(3, 1, &[])), exercise_lines(source));
+    let log_lift = session(2, 1, &[did("log lift", &sets("1", &[1]))]);
+    assert_eq!(
+        after(source, &log_lift),
+        [
+            "Keg Lift[1-2] / 1x1",
+            "Log Lift[1-2] / ...Keg Lift / progress: lp(5lb, 2, 1)",
+            "Keg Lift / 2x2 / progress: lp(5lb, 2)",
+        ]
+    );
+    let keg_lift = session(3, 1, &[did("keg lift", &sets("1", &[2, 2]))]);
+    assert_eq!(
+        after(source, &keg_lift),
+        [
+            "Keg Lift[1-2] / 1x1",
+            "Log Lift[1-2] / ...Keg Lift / progress: lp(5lb, 2)",
+            "Keg Lift / 2x2 / progress: lp(5lb, 2, 1)",
+        ]
+    );
+}
+
+const REPEATED: &str = "# Base\n## Heavy\nKeg Lift / 3x5 100lb / progress: lp(5lb)\nLog Lift [1-2] / ...Keg Lift\n# Next\n## Heavy\nKeg Lift / 3x5 120lb\n";
+
+#[test]
+fn a_change_the_text_cant_say_changes_nothing_and_is_an_error() {
+    let (errors, lines) = errors(REPEATED, &keg_lift(&[5, 5, 5]));
+    assert_eq!(
+        errors,
+        [
+            "exercises[0]: expected a change that the text can say without changing another line's meaning"
+        ]
+    );
+    assert_eq!(lines, exercise_lines(REPEATED));
+}
+
+#[test]
+fn a_line_that_would_need_another_text_in_another_week_is_an_error() {
+    let (errors, lines) = errors(REPEATED, &log_lift(&[5, 5, 5]));
+    assert_eq!(
+        errors,
+        ["exercises[0]: expected the same new text for every week that a line is in"]
+    );
+    assert_eq!(lines, exercise_lines(REPEATED));
+}
+
+#[test]
+fn a_program_with_errors_isnt_written_back() {
+    for source in [
+        day(&[
+            "Keg Lift / 3x5 100lb / progress: lp(5lb)",
+            "Farmer Walk / 3x5",
+        ]),
+        day(&["Keg Lift / 3x5 100lb / progress: lp(5lb) / 3x"]),
+        "Keg Lift / 3x5 100lb / progress: lp(5lb)\n# Base\n## Heavy\n".to_owned(),
+    ] {
+        let (errors, lines) = errors(&source, &keg_lift(&[5, 5, 5]));
+        assert_eq!(errors, ["expected a program with no errors"], "{source}");
+        assert_eq!(lines, exercise_lines(&source));
+    }
+}
+
+#[test]
+fn errors_come_in_the_order_of_the_workout_and_leave_the_other_exercises_written() {
+    let source = day(&[
+        "Keg Lift / 3x5 100lb / progress: lp(5lb)",
+        "Log Lift / 3x5 50% / progress: lp(5lb)",
+        "Sled Drag / 3x5 100lb / progress: lp(5lb)",
+    ]);
+    let done = session(
+        1,
+        1,
+        &[
+            did("yoke walk", &sets("1", &[5])),
+            did("log lift", &sets("1", &[5, 5, 5])),
+            did("keg lift", &sets("1", &[5, 5, 5])),
+            did("sled drag", &sets("4", &[5])),
+        ],
+    );
+    let (errors, lines) = errors(&source, &done);
+    assert_eq!(
+        errors,
+        [
+            "exercises[0].exercise: expected an exercise that the day has",
+            "exercises[1]: expected a weight, not a percentage, on a set whose weight changes",
+            "exercises[3].sets[0].variation: expected a set variation that the exercise has",
+        ]
+    );
+    assert_eq!(
+        lines,
+        [
+            "Keg Lift / 3x5 105lb / progress: lp(5lb)",
+            "Log Lift / 3x5 50% / progress: lp(5lb)",
+            "Sled Drag / 3x5 100lb / progress: lp(5lb)",
+        ]
+    );
+}
+
+#[test]
+fn a_set_elsewhere_that_cant_take_the_change_leaves_the_exercise_out() {
+    let huge = "9".repeat(38);
+    let past_digits = "9".repeat(40);
+    for (other, expected) in [
+        (
+            "3x5 50%",
+            "a weight, not a percentage, on a set whose weight changes",
+        ),
+        (
+            "3x5 45kg",
+            "an increase or decrease in the unit of the weights it changes",
+        ),
+        (
+            &*format!("3x5 {past_digits}lb"),
+            "weights small enough to compute exactly",
+        ),
+        (
+            &*format!("3x5 {huge}lb"),
+            "weights small enough to compute exactly",
+        ),
+    ] {
+        let source = format!(
+            "{}# Next\n## Heavy\nKeg Lift / {other}\n",
+            day(&["Keg Lift / 3x5 0lb / progress: lp(1lb)"])
+        );
+        let done = keg_lift_at(&[(5, &format!("{huge}lb")), (5, ""), (5, "")]);
+        let (errors, lines) = errors(&source, &done);
+        assert_eq!(
+            errors,
+            [format!("exercises[0]: expected {expected}")],
+            "{other}"
+        );
+        assert_eq!(lines, exercise_lines(&source));
+    }
+    let source = format!(
+        "{}# Next\n## Heavy\nKeg Lift / 2x10 50%\n",
+        day(&["Keg Lift / 2x10 50lb / progress: sum(20, 10lb)"])
+    );
+    let (errors, _) = errors(&source, &keg_lift(&[10, 10]));
+    assert_eq!(
+        errors,
+        ["exercises[0]: expected a weight, not a percentage, on a set whose weight changes"]
+    );
+}
+
+#[test]
+fn each_edit_names_the_bytes_it_replaces_in_both_texts() {
+    let source = "# Base\r\n## Heavy\r\nLog Lift / 3x5 \\\r\n  / 80lb\r\nKeg Lift / 3x5 100lb / progress: lp(5lb, 2)";
+    let written = written(source, &keg_lift(&[5, 5, 5]));
+    assert_eq!(written.errors, []);
+    assert_eq!(
+        written.text(),
+        "# Base\r\n## Heavy\r\nLog Lift / 3x5 \\\r\n  / 80lb\r\nKeg Lift / 3x5 100lb / progress: lp(5lb, 2, 1)"
+    );
+    let edits: Vec<_> = (written.edits().iter())
+        .map(|edit| (edit.before(), edit.after()))
+        .collect();
+    let end = source.len() - 1;
+    assert_eq!(edits, [(end..end, end..end + 3)]);
+}
+
+#[test]
+fn a_change_reaches_only_as_many_sets_elsewhere_as_were_performed() {
+    for (progress, done) in [("dp(2.5kg, 8, 10)", [8, 8]), ("sum(16, 2.5kg)", [8, 8])] {
+        let source = format!(
+            "{}## Light\nKeg Lift / 3x8 60kg\n",
+            day(&[&format!("Keg Lift / 2x8 60kg / progress: {progress}")])
+        );
+        let lines = after(
+            &source,
+            &keg_lift_at(&[(done[0], "60kg"), (done[1], "60kg")]),
+        );
+        let expected = if progress.starts_with("dp") {
+            ["2x9 60kg", "2x9 60kg, 1x8 60kg"]
+        } else {
+            ["2x8 62.5kg", "2x8 62.5kg, 1x8 60kg"]
+        };
+        assert_eq!(
+            lines,
+            [
+                format!("Keg Lift / {} / progress: {progress}", expected[0]),
+                format!("Keg Lift / {}", expected[1]),
+            ]
+        );
+    }
+}
+
+#[test]
+fn a_reusing_line_whose_own_exercise_changes_changes_its_own_weight() {
+    let source = day(&[
+        "Keg Lift / 3x5 100lb / progress: lp(5lb)",
+        "Log Lift / ...Keg Lift / 90lb",
+    ]);
+    assert_eq!(
+        after(&source, &log_lift(&[5, 5, 5])),
+        [
+            "Keg Lift / 3x5 100lb / progress: lp(5lb)",
+            "Log Lift / ...Keg Lift / 95lb",
+        ]
+    );
+}
+
+#[test]
+fn a_set_past_those_performed_keeps_what_it_has() {
+    let source = format!(
+        "{}## Light\nKeg Lift / 3x5 ?+\n",
+        day(&["Keg Lift / 2x5 / progress: lp(5lb)"])
+    );
+    assert_eq!(
+        after(&source, &keg_lift(&[5, 5])),
+        [
+            "Keg Lift / 2x5 5lb / progress: lp(5lb)",
+            "Keg Lift / 2x5 5lb+, 1x5 ?+",
+        ]
+    );
+}
+
+#[test]
+fn an_increase_of_0_writes_the_weight_used_and_gives_a_set_with_none_a_weight_of_0() {
+    let heavier = [
+        set("1", 1, 5, "110lb", ""),
+        set("1", 2, 5, "", ""),
+        set("1", 3, 5, "", ""),
+    ];
+    let heavier = session(1, 1, &[did("keg lift", &heavier.join(","))]);
+    let source = day(&["Keg Lift / 3x5 100lb / progress: lp(0lb)"]);
+    assert_eq!(
+        after(&source, &heavier),
+        ["Keg Lift / 1x5 110lb, 2x5 100lb / progress: lp(0lb)"]
+    );
+    assert_eq!(
+        after(&source, &keg_lift(&[5, 5, 5])),
+        exercise_lines(&source)
+    );
+    let unweighted = day(&["Keg Lift / 3x5 / progress: lp(0lb)"]);
+    assert_eq!(
+        after(&unweighted, &keg_lift(&[5, 5, 5])),
+        ["Keg Lift / 3x5 0lb / progress: lp(0lb)"]
+    );
+}
+
+#[test]
+fn set_groups_are_edited_only_while_the_text_edited_so_far_still_parses() {
+    use super::patch::{apply, own_lists};
+    use crate::exercise::{LineEnd, parse as parse_line};
+    let text = "Keg Lift / 3x5 / 100lb";
+    let (line, errors) = parse_line(text, LineEnd::Break);
+    assert_eq!(errors, []);
+    let target = super::own_meaning("Keg Lift / 3x6 / 105lb").expect("the line parses");
+    let edits = own_lists(text, &line, &target, &super::own_meaning);
+    assert_eq!(apply(text, &edits), "Keg Lift / 3x6 / 105lb");
+    let edits = own_lists(text, &line, &target, &|_| None);
+    assert_eq!(apply(text, &edits), "Keg Lift / 3x5 / 105lb");
+}
+
+#[test]
+fn a_workout_on_a_week_or_day_the_program_doesnt_have_changes_nothing() {
+    let source = day(&["Keg Lift / 3x5 100lb / progress: lp(5lb)"]);
+    let done = &[did("keg lift", &sets("1", &[5, 5, 5]))];
+    let cases = [
+        (
+            session(2, 1, done),
+            "week: expected a week that the program has",
+        ),
+        (session(1, 2, done), "day: expected a day that the week has"),
+    ];
+    for (completed, expected) in cases {
+        let (errors, lines) = errors(&source, &completed);
+        assert_eq!(errors, [expected]);
+        assert_eq!(lines, exercise_lines(&source));
+    }
+}
+
+#[test]
+fn edits_that_meet_at_one_place_are_made_in_the_order_of_the_text() {
+    let reused = "Keg Lift / 2x5 / 3x5 / progress: lp(5lb)";
+    let source = day(&[reused, "Log Lift / ...Keg Lift/80lb"]);
+    assert_eq!(
+        after(&source, &log_lift(&[5, 5])),
+        [
+            reused,
+            "Log Lift / ...Keg Lift / 2x5 85lb / 2x5 85lb, 1x5 80lb"
+        ]
+    );
+    let source = day(&["Keg Lift / 2x5/100lb / 3x5 / progress: lp(5lb)"]);
+    assert_eq!(
+        after(&source, &keg_lift(&[5, 5])),
+        ["Keg Lift / 2x5 105lb / 2x5 105lb, 1x5 100lb / progress: lp(5lb)"]
+    );
+    let counted = "Keg Lift / 2x5 / 3x5 / progress: lp(5lb, 2, 1)";
+    for end in [" ", " \\"] {
+        let source = day(&[counted, &format!("Log Lift / ...Keg Lift / 80lb{end}")]);
+        let raised = "Log Lift / ...Keg Lift / 2x5 85lb / 2x5 85lb, 1x5 80lb";
+        assert_eq!(
+            after(&source, &log_lift(&[5, 5])),
+            [
+                counted.to_owned(),
+                format!("{raised} / progress: lp(5lb, 2, 0){end}")
+            ],
+            "{end:?}"
+        );
+    }
+}
+
+#[test]
+fn an_edit_inside_what_another_replaced_applies_right_after_it() {
+    use super::patch::splice;
+    let edits = vec![(1..4, "X"), (2..2, "Y"), (3..5, "Z"), (1..1, "W")];
+    let (text, made) = splice("abcdef", edits);
+    assert_eq!(text, "aWXYZf");
+    assert_eq!(
+        made,
+        [(1..1, 1..2), (1..4, 2..3), (4..4, 3..4), (4..5, 4..5)]
+    );
+}
+
+const TWO_DAYS: [&str; 6] = [
+    "# Base\n## Heavy",
+    "Keg Lift / 3x5 100lb",
+    "Log Lift / ...Keg Lift",
+    "## Light",
+    "Sled Drag / 3x5 100lb / progress: lp(5lb, 2)",
+    "Log Lift / ...Sled Drag",
+];
+
+fn two_days(first: &str) -> String {
+    let mut lines = TWO_DAYS;
+    lines[1] = first;
+    format!("{}\n", lines.join("\n"))
+}
+
+fn changed(source: &str, completed: &str) -> Vec<(usize, String)> {
+    let before = source.lines();
+    let after = written(source, completed);
+    assert_eq!(after.errors, [], "{source}");
+    let lines = before.zip(after.text().lines()).enumerate();
+    let changed = lines.filter(|(_, (before, after))| before != after);
+    changed
+        .map(|(index, (_, after))| (index, after.to_owned()))
+        .collect()
+}
+
+#[test]
+fn a_progression_is_copied_from_the_reuse_that_supplies_it() {
+    let sled_drag = session(1, 2, &[did("sled drag", &sets("1", &[5, 5, 5]))]);
+    let counted = "Sled Drag / 3x5 100lb / progress: lp(5lb, 2, 1)";
+    for first in [TWO_DAYS[1], "Keg Lift / used: none / 3x5 100lb"] {
+        let source = two_days(first);
+        assert_eq!(changed(&source, &session(1, 1, &[])), [], "{first}");
+        assert_eq!(changed(&source, &session(1, 2, &[])), [], "{first}");
+        assert_eq!(
+            changed(&source, &sled_drag),
+            [
+                (5, counted.to_owned()),
+                (
+                    6,
+                    "Log Lift / ...Sled Drag / progress: lp(5lb, 2)".to_owned()
+                )
+            ],
+            "{first}"
+        );
+        assert_eq!(changed(&source, &log_lift(&[5, 5, 5])), [], "{first}");
+        let on_the_line_that_copies = session(1, 2, &[did("log lift", &sets("1", &[5, 5, 5]))]);
+        assert_eq!(
+            changed(&source, &on_the_line_that_copies),
+            [(
+                6,
+                "Log Lift / ...Sled Drag / progress: lp(5lb, 2, 1)".to_owned()
+            )],
+            "{first}"
+        );
+    }
+}
+
+#[test]
+fn a_reusing_line_keeps_whether_its_weight_is_asked_for() {
+    let raised = "Keg Lift / 3x5 105lb+ / progress: lp(5lb)";
+    let source = day(&[
+        "Keg Lift / 3x5 100lb+ / progress: lp(5lb)",
+        "Log Lift / ...Keg Lift",
+    ]);
+    assert_eq!(
+        after(&source, &keg_lift(&[5, 5, 5])),
+        [raised, "Log Lift / ...Keg Lift / 100lb+"]
+    );
+    let source = day(&[
+        "Keg Lift / 3x5 100lb+ / progress: lp(5lb)",
+        "Log Lift / 60s / ...Keg Lift",
+    ]);
+    assert_eq!(
+        after(&source, &keg_lift(&[5, 5, 5])),
+        [raised, "Log Lift / 60s / ...Keg Lift / 3x5 100lb+ 60s"]
+    );
+    let source = day(&[
+        "Keg Lift / 1x5 100lb+, 2x5 100lb / progress: lp(5lb)",
+        "Log Lift / ...Keg Lift",
+    ]);
+    assert_eq!(
+        after(&source, &keg_lift(&[5, 5, 5])),
+        [
+            "Keg Lift / 1x5 105lb+, 2x5 105lb / progress: lp(5lb)",
+            "Log Lift / ...Keg Lift / 1x5 100lb+, 2x5 100lb"
+        ]
+    );
+}
+
+#[test]
+fn a_set_variation_with_no_sets_keeps_its_place_when_its_line_is_reprinted() {
+    let source = day(&[
+        "Keg Lift / 2x5 100lb / 0x5 / progress: dp(5lb, 5, 10)",
+        "Log Lift / ...Keg Lift",
+    ]);
+    assert_eq!(
+        after(&source, &keg_lift(&[5, 5])),
+        [
+            "Keg Lift / 2x6 100lb / 0x5 / progress: dp(5lb, 5, 10)",
+            "Log Lift / ...Keg Lift / 2x5 100lb / 0x1"
+        ]
+    );
+    let source = day(&["Keg Lift / 3x5 / 0x5, 100lb / progress: lp(5lb)"]);
+    let done = with_weights("1", &[(5, "110lb"), (5, ""), (5, "")]);
+    assert_eq!(
+        after(&source, &session(1, 1, &[did("keg lift", &done)])),
+        ["Keg Lift / 1x5 115lb, 2x5 105lb / 0x1 / progress: lp(5lb)"]
+    );
+}
+
+#[test]
+fn a_plan_that_breaks_a_line_no_outcome_answers_for_fails_every_outcome() {
+    use super::patch::LineEdit;
+    use super::{Failures, Plan, Slot, Text, instances};
+    use crate::evaluate::evaluate;
+    let source = day(&[
+        "Keg Lift / 3x5 100lb / progress: lp(5lb)",
+        "Log Lift / 3x5 80lb",
+    ]);
+    let tree = parse(&source).tree;
+    let program = Program::from_tree(&tree);
+    let resolved = resolve(&program, &exercises());
+    let completed = workout(&keg_lift(&[5, 5, 5]));
+    let evaluation = evaluate(&resolved, &completed).expect("the program has the day");
+    let text = Text::new(&tree);
+    let instances = instances(&text, &resolved);
+    let failed_at = |range: std::ops::Range<usize>, rogue: &str| {
+        let plan = Plan::new(&text, &instances, &evaluation.outcomes);
+        let mut plan = plan.ok().expect("the change is in scope");
+        plan.own_lists();
+        assert!(plan.check().is_ok());
+        let edit = LineEdit {
+            range,
+            text: rogue.to_owned(),
+        };
+        plan.edits.push((3, edit));
+        let Err(Failures(failed)) = plan.check() else {
+            panic!("{rogue} keeps the plan");
+        };
+        failed.into_keys().collect::<Vec<_>>()
+    };
+    let failed = |rogue: &str| failed_at(11..14, rogue);
+    assert_eq!(failed("4x5"), [Slot(0)], "another meaning");
+    assert_eq!(failed("3x5 / progress: lp("), [Slot(0)], "an error");
+    assert_eq!(failed_at(4..8, "Tilt"), [Slot(0)], "another header");
+}
+
+#[test]
+fn a_removed_override_section_leaves_a_header_that_ends_in_a_backslash_whole() {
+    let keg = Exercise::new("Keg Lift\\", ExerciseOrigin::Custom);
+    let list = ExerciseList::new([keg]);
+    let done = with_weights("1", &[(5, "110lb"), (5, "100lb"), (5, "100lb")]);
+    let completed = workout(&session(1, 1, &[did("keg lift\\\\", &done)]));
+    for (line, expected) in [
+        (
+            "Keg Lift\\ / 100lb / 3x5 / progress: lp(5lb)",
+            "Keg Lift\\ / 1x5 115lb, 2x5 105lb / progress: lp(5lb)",
+        ),
+        (
+            "Keg Lift\\  / 100lb / 3x5 / progress: lp(5lb)",
+            "Keg Lift\\ / 1x5 115lb, 2x5 105lb / progress: lp(5lb)",
+        ),
+        (
+            "Keg Lift\\ / 3x5 \\\n / 100lb / progress: lp(5lb)",
+            "Keg Lift\\ / 1x5 115lb, 2x5 105lb / progress: lp(5lb)",
+        ),
+    ] {
+        let source = day(&[line]);
+        let tree = parse(&source).tree;
+        let program = Program::from_tree(&tree);
+        let resolved = resolve(&program, &list);
+        let written = write_back(&tree, &resolved, &completed);
+        assert_untouched(&source, &written);
+        assert_eq!(written.errors, [], "{line}");
+        assert_eq!(exercise_lines(written.text()), [expected], "{line}");
+    }
+}

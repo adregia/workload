@@ -688,5 +688,100 @@
     "id": "reuse.target-count-up-timer",
     "rule": "When a line with its own set lists reuses another, a group's own set timer keeps its seconds and its rest, and counts up when either it or the reuse target's section-wide set timer has a `+`. A group with only a rest takes the target's section-wide set timer with the group's rest.",
     "source": "observed, session 21"
+  },
+  {
+    "id": "write-back.performed-exercises",
+    "rule": "Only exercises with at least one recorded working set change after a workout. Exercises omitted from the workout or listed with no sets change nothing, including `lp` counters.",
+    "source": "observed, session 22"
+  },
+  {
+    "id": "write-back.lp-success",
+    "rule": "For `lp`, a workout succeeds when every set of the performed variation is recorded with at least its written reps (the upper bound of a range, or the number before `+`). Exceeding the written reps also succeeds, and the weight used doesn't affect success.",
+    "source": "observed, session 22"
+  },
+  {
+    "id": "write-back.lp-rpe",
+    "rule": "If no RPE is recorded, written RPE doesn't affect `lp`. If an RPE is recorded, the set succeeds only when a numeric RPE is written and the recorded value is at most that target. Values compare as floating-point numbers, so a recorded RPE exceeding the target within `f64` precision still succeeds.",
+    "source": "observed, session 22"
+  },
+  {
+    "id": "write-back.lp-counters",
+    "rule": "A success increments `lp`'s current attempt counter by 1, and a failure with a positive decrease increments its current failed attempt counter by 1. Reaching the attempts needed raises the weight, and reaching the failed attempts needed lowers it; either resets both counters to 0.",
+    "source": "observed, session 22"
+  },
+  {
+    "id": "write-back.raise",
+    "rule": "After a raise, set `i` of the performed variation becomes the weight used for it plus the increase. A set with no weight entered uses its written weight, and a set with no written weight counts as 0. Set `i` of every other line and set variation of the exercise gains the same delta (up to the number of sets performed), while later sets stay unchanged.",
+    "source": "observed, session 22"
+  },
+  {
+    "id": "write-back.decrease",
+    "rule": "After a decrease, every set on every line of the exercise drops by the decrease amount, including sets beyond the number performed. Weights can drop below 0.",
+    "source": "observed, session 22"
+  },
+  {
+    "id": "write-back.identity",
+    "rule": "An exercise comprises every line sharing its label, names, and equipment. Lines with a different label or different equipment belong to a different exercise and aren't modified.",
+    "source": "observed, session 22"
+  },
+  {
+    "id": "write-back.weight-in-effect",
+    "rule": "Only the effective weight changes: the first section-wide weight override wins over group weights, and when a group has both a weight and a percentage, the weight wins.",
+    "source": "observed, session 22"
+  },
+  {
+    "id": "write-back.kept-values",
+    "rule": "Progressions modify only weights and reps. RPE, rest, timers, set labels, `auto`, trailing `+` weight prompts, and warmups remain unchanged.",
+    "source": "observed, session 22"
+  },
+  {
+    "id": "write-back.dp",
+    "rule": "`dp` acts only when every set is recorded with at least its written reps (or the lower bound of its range). Below the maximum, set `i` takes its recorded reps plus 1, capped at the maximum. When every set reaches at least the maximum, the weight increases and every set resets to the minimum reps (or 0 if the minimum is negative); ranges preserve their upper bound, and `+` stays.",
+    "source": "observed, session 22"
+  },
+  {
+    "id": "write-back.sum",
+    "rule": "When total recorded reps reach or exceed the `sum` threshold, set `i` becomes the weight used for it plus the increase (as an absolute value rather than a delta), and any unrecorded set becomes the increase alone. Set `i` of the exercise's other lines takes the same value.",
+    "source": "observed, session 22"
+  },
+  {
+    "id": "write-back.rpe-dp-and-sum",
+    "rule": "`dp` checks recorded RPE the same way as `lp`: if an RPE is recorded, the set counts only when a numeric RPE is written and the recorded value is at most that target. `sum` ignores recorded RPE.",
+    "source": "observed, session 22"
+  },
+  {
+    "id": "write-back.zero-increase",
+    "rule": "An increase of 0 behaves like any other increase: each performed set takes the weight used for it, an unweighted set gains a weight of 0, and under `sum` an unrecorded set becomes 0.",
+    "source": "observed, session 22"
+  },
+  {
+    "id": "write-back.reuse-other-exercise",
+    "rule": "When a line changes, lines of other exercises that reuse it retain their original sets.",
+    "source": "observed, session 22"
+  },
+  {
+    "id": "write-back.reuse-own-exercise",
+    "rule": "A reusing line whose own exercise progresses receives those changes, while a line reusing another line of the same exercise follows its target.",
+    "source": "observed, session 22"
+  },
+  {
+    "id": "write-back.copied-progression",
+    "rule": "A progression copied through set reuse tracks counters independently per exercise: once an exercise's counters diverge from what its reuse would copy, it gains its own `progress:` section.",
+    "source": "observed, session 22"
+  },
+  {
+    "id": "write-back.copied-progression-line",
+    "rule": "A progression copied through set reuse runs only when the exercise is performed on a line whose own reuse supplies a progression. When it runs, it uses the exercise's copied progression (the first one copied) and its arguments. Performing any other line of the exercise changes nothing. A progression written directly by the exercise runs on every line.",
+    "source": "observed, session 22"
+  },
+  {
+    "id": "write-back.empty-set-variation",
+    "rule": "An empty set variation (written with a count of 0) remains an empty set variation after its line is rewritten.",
+    "source": "observed, session 22"
+  },
+  {
+    "id": "write-back.shortest-number",
+    "rule": "A weight after a progression change is exact, formatted in its shortest form in the existing unit.",
+    "source": "observed, session 22"
   }
 ]

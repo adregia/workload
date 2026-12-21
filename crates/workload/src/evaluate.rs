@@ -1,120 +1,132 @@
-//! Evaluates the built-in progressions (`lp`, `dp`, and `sum`) against a
-//! completed workout. The result is a list of edits for write-back to apply
-//! to the program text: this module decides what changes, and computes no new
-//! weight and no new text.
+//! Evaluates built-in progressions (`lp`, `dp`, and `sum`) against a completed
+//! workout to determine what each performed exercise changes. Outcomes hold
+//! values only; selecting affected lines and sets and patching program text
+//! are handled by [`write_back`](crate::write_back).
 //!
 //! # Rules
 //!
-//! The documentation lists each progression's arguments, and states that
-//! weights and attempt counters change after a workout. No oracle session has
-//! observed a built-in progression yet, so every rule below about when they
-//! change is our own choice, and is **(pending)** a test.
-//!
 //! ## The session
 //!
-//! The completed workout is Workload's own format, so these are our own
+//! The completed workout is Workload's own format, so these rules are our own
 //! choice.
 //!
-//! - The workout's `week` and `day` name a day of the resolved program. When
-//!   either doesn't exist, that's the only error and nothing is evaluated.
-//! - Each exercise of the workout is on that day, with its identity compared
-//!   byte for byte. A template is never on a day.
-//! - A working set names a set variation of its exercise and a set of that
-//!   variation. A warmup set names a set of the exercise's warmup: any number
-//!   while the default warmup applies, because the resolver doesn't list its
-//!   sets, and none after `warmup: none`.
-//! - The working sets of one exercise all name one set variation, the one the
-//!   athlete performed.
-//! - An exercise reports its first error and isn't evaluated. The other
-//!   exercises still are. Errors are in the order of the workout.
+//! - The workout's `week` and `day` must name a day in the resolved program.
+//!   If either is missing, that's the only error and nothing is evaluated.
+//! - Each listed exercise must appear on that day, matched byte-for-byte by
+//!   identity. Templates never appear on a day.
+//! - Each working set must name a valid set variation and set index of its
+//!   exercise. Each warmup set must name a valid warmup set index: any index
+//!   is accepted under the default warmup (since the resolver doesn't expand
+//!   default warmups), and none are accepted under `warmup: none`.
+//! - All working sets recorded for an exercise must belong to the same set
+//!   variation (the one performed). **(observed)** Upstream only presents the
+//!   current set variation, so its harness can't record another.
+//! - Each exercise reports its first error and is skipped, while remaining
+//!   exercises are still evaluated. Errors are returned in workout order.
 //!
-//! ## What is evaluated
+//! ## When a workout counts
 //!
-//! - An exercise is evaluated only when the workout lists a working set for it.
-//!   An exercise left out, listed with no sets, or listed with warmup sets
-//!   only, has no effect. (Our own choice.) **(pending)** Whether upstream
-//!   counts an exercise that was skipped as a failed attempt.
-//! - A set reaches its target when it's listed with at least the reps of the
-//!   set as written, or the lower bound of its rep range. The weight used and
-//!   the RPE aren't compared. A workout succeeds for an exercise when every
-//!   set of the performed variation reaches its target, so a set left out
-//!   fails it. (Our own choice.)
-//!   **(pending)** How upstream decides that a workout succeeded: what a rep
-//!   range and a `+` set need, whether the weight used counts, and what a set
-//!   left out does.
-//! - `progress: none`, a `custom` progression, and an `update:` script produce
-//!   no edits. Scripts are evaluated once the script language is built.
+//! - **(observed)** Only exercises with at least one recorded working set are
+//!   evaluated. Exercises omitted from the workout or listed with no sets
+//!   change nothing, including `lp` counters. Warmup sets don't count. (Our
+//!   own choice for warmup sets.) **(pending)** Whether warmup sets count
+//!   upstream (the harness can't record them).
+//! - **(observed)** For `lp`, a workout succeeds when every set of the
+//!   performed variation is recorded with at least its written reps (the upper
+//!   bound of a range, or the number before `+`). Exceeding the written reps
+//!   also succeeds, and the weight used doesn't affect success. If no RPE is
+//!   recorded, written RPE is ignored; if an RPE is recorded, the set succeeds
+//!   only when a numeric RPE is written and the recorded RPE is at most that
+//!   value. RPE values compare as `f64`, so a recorded RPE exceeding the
+//!   written RPE within floating-point precision still succeeds.
+//! - **(observed)** A progression copied through set reuse runs only when the
+//!   exercise is performed on a line whose own reuse supplies a progression.
+//!   In that case, the exercise's copied progression runs with its own
+//!   arguments, even if that line's reuse supplies different arguments. On any
+//!   other line of the exercise, the workout changes nothing. A progression
+//!   written directly by the exercise runs on every line. When a line's reuse
+//!   supplies a different kind of progression from the exercise's copied
+//!   progression, Workload reports an error. (Our own choice: upstream runs
+//!   the performed line's progression kind with the exercise's arguments.)
+//! - `progress: none`, `custom` progressions, and `update:` scripts produce no
+//!   changes here. Script evaluation waits for Stage B.
 //!
 //! ## `lp`
 //!
-//! - **(doc)** `lp` takes an increase, the attempts needed, the current
-//!   attempt, a decrease, the failed attempts needed, and the current failed
-//!   attempt. The later ones may be left out.
-//! - An argument left out counts as 1 for the attempts needed and the failed
-//!   attempts needed, and as 0 for the two counters. With no decrease, a failed
-//!   workout has no effect. (Our own choice.) **(pending)** The value upstream
-//!   assigns to each argument that's left out.
-//! - A negative count, which the parser accepts, counts as 0. (Our own
-//!   choice.) **(pending)** What upstream's evaluator does with one (open
-//!   question 78).
-//! - A successful workout adds 1 to the current attempt. When it reaches the
-//!   attempts needed, the weight rises by the increase and the current attempt
-//!   returns to 0. A failed workout does the same with the current failed
-//!   attempt, the failed attempts needed, and the decrease, which lowers the
-//!   weight. (Our own choice.)
-//!   **(pending)** That upstream counts and resets each counter this way.
-//! - A success leaves the current failed attempt as it is, and a failure
-//!   leaves the current attempt as it is. (Our own choice.)
-//!   **(pending)** Whether a success returns upstream's failed counter to 0,
-//!   whether a failure returns its attempt counter to 0, and whether a change
-//!   of weight returns both.
-//! - Attempts needed of 0, or failed attempts needed of 0, act as 1. (Our own
-//!   choice.)
-//!   **(pending)** What upstream does with 0 failed attempts needed.
+//! - **(doc)** `lp` takes an increase, attempts needed, current attempt, a
+//!   decrease, failed attempts needed, and current failed attempt. Trailing
+//!   arguments may be omitted.
+//! - **(observed)** A success increments the current attempt by 1. Once it
+//!   reaches the attempts needed (defaulting to 1), the weight increases and
+//!   both counters reset to 0; otherwise, the failed counter stays unchanged.
+//!   Attempts needed of 1 or less, or a current attempt already at or above
+//!   attempts needed, raise the weight immediately. Omitted counters default
+//!   to 0.
+//! - **(observed)** A failure changes nothing (counters included) when no
+//!   decrease is written or the decrease is 0 or negative. Otherwise, it
+//!   increments the failed attempt counter by 1. Once that reaches failed
+//!   attempts needed (defaulting to 1), the weight drops by the decrease and
+//!   both counters reset to 0; otherwise, the attempt counter stays unchanged.
+//!   Failed attempts needed of 0 or less never lower the weight and leave the
+//!   counter unchanged.
+//! - **(observed)** An increase of `0` behaves like any other increase: each
+//!   set takes the weight used for it, so sets done at their written weight
+//!   keep it, and sets with no written weight gain a weight of `0`.
 //!
 //! ## `dp`
 //!
-//! - **(doc)** `dp` takes an increase, the minimum reps, and the maximum reps.
-//! - After a successful workout in which every set of the performed variation
-//!   is written with at least the maximum reps, the weight rises by the
-//!   increase and the reps return to the minimum. After any other successful
-//!   workout every set gains a rep. A failed workout has no effect. (Our own
-//!   choice.) **(pending)** How upstream determines the reps to compare with
-//!   the range, what it does when the athlete does more reps than written, and
-//!   what it does with sets of different reps or a minimum above the maximum.
+//! - **(doc)** `dp` takes an increase, minimum reps, and maximum reps.
+//! - **(observed)** `dp` acts only when every set of the performed variation
+//!   is recorded with at least its written reps (or the lower bound of a
+//!   range) and passes the same RPE check as `lp`. When every set reaches at
+//!   least the maximum reps, the weight increases and every set resets to the
+//!   minimum reps (or `0` if the minimum is negative). Otherwise, set `i`
+//!   takes its recorded reps plus 1, capped at the maximum.
 //!
 //! ## `sum`
 //!
 //! - **(doc)** `sum` takes a rep threshold and an increase.
-//! - When the reps of all the listed sets of the performed variation add up to
-//!   the threshold or more, the weight rises by the increase. Warmup sets
-//!   don't count. Otherwise nothing changes. (Our own choice.)
-//!   **(pending)** Which sets upstream adds up.
+//! - **(observed)** When total recorded reps reach or exceed the threshold,
+//!   each set `i` of the performed variation becomes the weight used for it
+//!   plus the increase. Omitted sets count as `0` weight, so they become the
+//!   increase alone. Recorded RPE is ignored.
 //!
-//! ## Edits
+//! ## Starting weights
 //!
-//! - **(doc)** A progression belongs to its exercise across the whole program,
-//!   so an edit names the exercise, by its line on the day of the workout.
-//! - An edit specifies what changes and by how much, as the progression writes
-//!   it. Which sets of which weeks then change, how a percentage or a second
-//!   unit is applied to a weight, how the result is rounded, and what text is
-//!   written, are left to write-back. (Our own choice.) **(pending)** Each of
-//!   those, against the text upstream writes.
-//! - Edits are in the order of the workout's exercises. One exercise's edits
-//!   put the change of weight first.
+//! - **(observed)** A raise (`lp`, or `dp` at its maximum) sets each performed
+//!   set `i` to the weight used for it plus the increase. A set with no weight
+//!   entered uses its written weight, and a set with no written weight counts
+//!   as `0`. Each set's delta from its written weight is retained so
+//!   write-back can apply it to the exercise's other lines and variations.
+//! - **(observed)** A decrease lowers every set of the exercise by the
+//!   decrease, regardless of the weight used.
+//! - Out of scope because upstream resolves them through user settings
+//!   (**(observed)**, not applied): percentage increases or decreases,
+//!   percentage-based sets whose weight changes, increases in a different unit
+//!   from the written weight, and weights used in a different unit from the
+//!   written weight. (Our own choice for sets with no written weight: the
+//!   weight used must match the increase's unit.) **(pending)** What upstream
+//!   writes for an unweighted set performed in a different unit.
+//! - **(observed)** `60kg` with an increase of `0.3kg` stays `60kg`, while
+//!   `61.3kg` with `1kg` becomes `62.3kg` and `100lb` with `0.3lb` becomes
+//!   `100.3lb`. Accordingly, any `kg` increase or decrease that isn't a whole
+//!   multiple of `0.5kg` is out of scope. (Our own choice for the rule
+//!   covering these observations.) **(pending)** How upstream rounds other
+//!   `kg` increments.
+//! - Weights too large to compute exactly are out of scope. (Our own choice.)
 
 use std::collections::HashMap;
 use std::fmt;
 
-use crate::resolve::widen;
-use crate::workout::{CompletedExercise, CompletedWorkout};
+use crate::amount::Amount;
+use crate::resolve::{Supplied, widen};
+use crate::workout::{CompletedExercise, CompletedSet, CompletedWorkout};
 use crate::{
-    DoubleProgression, Increment, LinearProgression, Progress, Resolved, ResolvedExercise,
-    SumProgression, Warmup,
+    DoubleProgression, Increment, LinearProgression, LoadUnit, Progress, Resolved,
+    ResolvedExercise, ResolvedSet, Rpe, SumProgression, Warmup, WeightUnit,
 };
 
-/// What a completed workout's address was expected to name when
-/// [`evaluate`] reports an [`EvaluateError`].
+/// Constraint violated when write-back reports an [`EvaluateError`].
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EvaluateExpected {
@@ -122,7 +134,7 @@ pub enum EvaluateExpected {
     WeekInProgram,
     /// A day number within the bounds of the week.
     DayInWeek,
-    /// An exercise that the day has, by label, names, and equipment.
+    /// An exercise present on that day, matched by label, names, and equipment.
     ExerciseOnDay,
     /// A set variation number within the bounds of the exercise.
     SetVariation,
@@ -130,8 +142,32 @@ pub enum EvaluateExpected {
     SetInVariation,
     /// A set number within the bounds of the exercise's warmup.
     WarmupSet,
-    /// Working sets that all name the same set variation.
+    /// Working sets that all belong to the same set variation.
     OneSetVariation,
+    /// A program with no parse, structure, or resolution errors.
+    ProgramWithoutErrors,
+    /// An increase or decrease in `lb` or `kg` (percentages depend on user
+    /// settings).
+    IncreaseInWeight,
+    /// A concrete weight rather than a percentage on a set whose weight
+    /// changes (percentages depend on user settings).
+    WeightNotPercentage,
+    /// An increase or decrease in the same unit as the weights it modifies.
+    IncreaseInUnit,
+    /// A recorded weight in the same unit as the written weight.
+    WeightUsedInUnit,
+    /// A `kg` increase or decrease that is a whole multiple of `0.5kg`.
+    IncreaseInHalves,
+    /// Weights small enough to compute exactly.
+    WeightInRange,
+    /// Identical rewritten text across every repeated week of the same line.
+    OneTextPerLine,
+    /// A change expressible in the source text without altering another line's
+    /// resolved state.
+    WritableChange,
+    /// A reusing line whose target supplies the same kind of progression that
+    /// the exercise copies.
+    CopiedProgressionOfOneKind,
 }
 
 impl fmt::Display for EvaluateExpected {
@@ -144,110 +180,115 @@ impl fmt::Display for EvaluateExpected {
             Self::SetInVariation => "a set that the set variation has",
             Self::WarmupSet => "a set that the exercise's warmup has",
             Self::OneSetVariation => "the set variation of the exercise's other working sets",
+            Self::ProgramWithoutErrors => "a program with no errors",
+            Self::IncreaseInWeight => "an increase or decrease in `lb` or `kg`",
+            Self::WeightNotPercentage => {
+                "a weight, not a percentage, on a set whose weight changes"
+            }
+            Self::IncreaseInUnit => "an increase or decrease in the unit of the weights it changes",
+            Self::WeightUsedInUnit => "a weight used in the unit of the weight written",
+            Self::IncreaseInHalves => {
+                "an increase or decrease in `kg` that is a whole number of halves"
+            }
+            Self::WeightInRange => "weights small enough to compute exactly",
+            Self::OneTextPerLine => "the same new text for every week that a line is in",
+            Self::WritableChange => {
+                "a change that the text can say without changing another line's meaning"
+            }
+            Self::CopiedProgressionOfOneKind => {
+                "a line that copies the same kind of progression as its exercise does"
+            }
         })
     }
 }
 
-/// An address in a completed workout that the resolved program doesn't have.
+/// Reason write-back skipped a completed workout or one of its exercises.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EvaluateError {
-    /// JSON path to the offending value from the root of the completed
-    /// workout (for example, `exercises[0].sets[2].set`).
+    /// JSON path to the offending value from the root of the completed workout
+    /// (such as `exercises[0].sets[2].set`), or `exercises[0]` when an
+    /// exercise's change is out of scope or can't be written back. Empty when
+    /// the program itself is at fault.
     pub path: String,
-    /// What the value was expected to name.
+    /// Constraint that wasn't met.
     pub expected: EvaluateExpected,
 }
 
 impl fmt::Display for EvaluateError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.path.is_empty() {
+            return write!(f, "expected {}", self.expected);
+        }
         write!(f, "{}: expected {}", self.path, self.expected)
     }
 }
 
 impl std::error::Error for EvaluateError {}
 
-/// The result of evaluating a completed workout: the edits its progressions
-/// ask for, together with any errors.
-#[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Evaluation<'a, 'p> {
-    edits: Vec<Edit<'a, 'p>>,
-    /// The workout's addresses that the resolved program doesn't have, in the
-    /// order of the workout.
-    pub errors: Vec<EvaluateError>,
+pub(crate) struct Evaluation<'a, 'p> {
+    pub(crate) outcomes: Vec<Outcome<'a, 'p>>,
+    pub(crate) errors: Vec<(usize, EvaluateError)>,
 }
 
-impl<'a, 'p> Evaluation<'a, 'p> {
-    /// The edits to the program, in the order of the workout's exercises.
-    pub fn edits(&self) -> &[Edit<'a, 'p>] {
-        &self.edits
-    }
+#[derive(Debug)]
+pub(crate) struct Outcome<'a, 'p> {
+    pub(crate) index: usize,
+    pub(crate) exercise: &'a ResolvedExercise<'p>,
+    pub(crate) change: Change,
 }
 
-/// One change that a progression asks for after a workout.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Edit<'a, 'p> {
-    exercise: &'a ResolvedExercise<'p>,
-    change: Change<'a>,
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Change {
+    pub(crate) weights: Option<Weights>,
+    pub(crate) reps: Option<RepsChange>,
+    pub(crate) counters: Option<Counters>,
 }
 
-impl<'a, 'p> Edit<'a, 'p> {
-    /// The exercise whose progression asks for the change, as resolved on the
-    /// day of the workout. The change is for that exercise across the program.
-    pub fn exercise(&self) -> &'a ResolvedExercise<'p> {
-        self.exercise
-    }
-
-    /// What changes.
-    pub fn change(&self) -> Change<'a> {
-        self.change
-    }
-}
-
-/// What a progression changes. Amounts are borrowed from the progression as
-/// written; see the module's rules for what is left to write-back.
-#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Change<'a> {
-    /// The exercise's weight rises by this amount.
-    RaiseWeight(&'a Increment),
-    /// The exercise's weight falls by this amount.
-    LowerWeight(&'a Increment),
-    /// Every set of the exercise gains one rep (`dp`).
-    AddRep,
-    /// Every set of the exercise returns to this many reps (`dp`).
-    ResetReps(u32),
-    /// The counters of `lp` take these values.
-    Attempts {
-        /// The current attempt.
-        current: u32,
-        /// The current failed attempt.
-        failed: u32,
-    },
+pub(crate) struct Counters {
+    pub(crate) current: i32,
+    pub(crate) failed: i32,
+}
+
+impl Counters {
+    const RESET: Self = Self {
+        current: 0,
+        failed: 0,
+    };
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Weights {
+    pub(crate) unit: LoadUnit,
+    pub(crate) rule: WeightRule,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum WeightRule {
+    Difference(Vec<Amount>),
+    Value(Vec<Amount>),
+    Lower(Amount),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum RepsChange {
+    PerSet(Vec<u32>),
+    Reset(u32),
 }
 
 /// Evaluates the built-in progressions of a resolved program against one
 /// completed workout. See the module documentation for the rules.
-///
-/// The function is pure: the same program and workout always produce the same
-/// edits, and neither is changed.
-pub fn evaluate<'a, 'p>(
+pub(crate) fn evaluate<'a, 'p>(
     resolved: &'a Resolved<'p>,
-    workout: &'a CompletedWorkout,
-) -> Evaluation<'a, 'p> {
+    workout: &CompletedWorkout,
+) -> Result<Evaluation<'a, 'p>, EvaluateError> {
+    let week = nth(resolved.weeks(), workout.week())
+        .ok_or_else(|| error("week".to_owned(), EvaluateExpected::WeekInProgram))?;
+    let day = nth(week.days(), workout.day())
+        .ok_or_else(|| error("day".to_owned(), EvaluateExpected::DayInWeek))?;
     let mut evaluation = Evaluation {
-        edits: Vec::new(),
+        outcomes: Vec::new(),
         errors: Vec::new(),
-    };
-    let Some(week) = nth(resolved.weeks(), workout.week()) else {
-        let error = error("week".to_owned(), EvaluateExpected::WeekInProgram);
-        evaluation.errors.push(error);
-        return evaluation;
-    };
-    let Some(day) = nth(week.days(), workout.day()) else {
-        let error = error("day".to_owned(), EvaluateExpected::DayInWeek);
-        evaluation.errors.push(error);
-        return evaluation;
     };
     let exercises = day.exercises().iter();
     let on_day: HashMap<_, _> = exercises
@@ -257,29 +298,42 @@ pub fn evaluate<'a, 'p>(
         let Some(&exercise) = on_day.get(completed.identity()) else {
             let path = format!("exercises[{index}].exercise");
             let error = error(path, EvaluateExpected::ExerciseOnDay);
-            evaluation.errors.push(error);
+            evaluation.errors.push((index, error));
             continue;
         };
-        match Performance::of(exercise, completed) {
-            Ok(performance) => {
-                let changes = performance
-                    .zip(exercise.progress())
-                    .map_or(Vec::new(), |(performance, progress)| {
-                        changes(progress, &performance)
-                    });
-                let edits = changes.into_iter();
-                (evaluation.edits).extend(edits.map(|change| Edit { exercise, change }));
-            }
+        let performance = match Performance::of(exercise, completed) {
+            Ok(performance) => performance,
             Err((set, key, expected)) => {
                 let path = format!("exercises[{index}].sets[{set}].{key}");
-                evaluation.errors.push(error(path, expected));
+                evaluation.errors.push((index, error(path, expected)));
+                continue;
+            }
+        };
+        let Some((performance, progress)) = performance.zip(exercise.progress()) else {
+            continue;
+        };
+        let copied = exercise.copied_progress();
+        let change = match copied.map_or(Supplied::SameKind, |copied| copied.here) {
+            Supplied::SameKind => change(progress, &performance),
+            Supplied::Nothing => continue,
+            Supplied::AnotherKind => Err(EvaluateExpected::CopiedProgressionOfOneKind),
+        };
+        match change {
+            Ok(change) => evaluation.outcomes.push(Outcome {
+                index,
+                exercise,
+                change,
+            }),
+            Err(expected) => {
+                let path = format!("exercises[{index}]");
+                evaluation.errors.push((index, error(path, expected)));
             }
         }
     }
-    evaluation
+    Ok(evaluation)
 }
 
-fn error(path: String, expected: EvaluateExpected) -> EvaluateError {
+pub(crate) fn error(path: String, expected: EvaluateExpected) -> EvaluateError {
     EvaluateError { path, expected }
 }
 
@@ -289,17 +343,14 @@ fn nth<T>(items: &[T], number: u32) -> Option<&T> {
 
 type SetError = (usize, &'static str, EvaluateExpected);
 
-/// The working sets of one exercise as written and as done: for each set of
-/// the performed variation, the reps it asks for and the reps listed for it.
-struct Performance {
-    targets: Vec<u32>,
-    done: Vec<Option<u32>>,
+struct Performance<'a> {
+    sets: Vec<(ResolvedSet<'a>, Option<&'a CompletedSet>)>,
 }
 
-impl Performance {
+impl<'a> Performance<'a> {
     fn of(
-        exercise: &ResolvedExercise<'_>,
-        completed: &CompletedExercise,
+        exercise: &'a ResolvedExercise<'_>,
+        completed: &'a CompletedExercise,
     ) -> Result<Option<Self>, SetError> {
         let sets = completed.sets().iter().enumerate();
         let mut warmup_sets = sets.clone().filter(|(_, set)| set.variation().is_none());
@@ -320,638 +371,757 @@ impl Performance {
         let Some(variation) = nth(&variations, performed) else {
             return Err((first, "variation", EvaluateExpected::SetVariation));
         };
-        let targets: Vec<u32> = variation.sets().map(|set| set.min_reps()).collect();
-        let mut done = vec![None; targets.len()];
+        let mut sets: Vec<_> = variation.sets().map(|set| (set, None)).collect();
         for (index, variation, set) in working_sets {
             if variation != performed {
                 return Err((index, "variation", EvaluateExpected::OneSetVariation));
             }
-            let Some(reps) = done.get_mut(widen(set.set()).wrapping_sub(1)) else {
+            let Some((_, done)) = sets.get_mut(widen(set.set()).wrapping_sub(1)) else {
                 return Err((index, "set", EvaluateExpected::SetInVariation));
             };
-            *reps = Some(set.reps());
+            *done = Some(set);
         }
-        Ok(Some(Self { targets, done }))
+        Ok(Some(Self { sets }))
     }
 
-    fn succeeded(&self) -> bool {
-        let sets = self.targets.iter().zip(&self.done);
-        sets.into_iter()
-            .all(|(target, done)| done.is_some_and(|reps| reps >= *target))
+    fn all_done(&self, enough: impl Fn(&ResolvedSet<'_>, &CompletedSet) -> bool) -> bool {
+        let mut sets = self.sets.iter();
+        sets.all(|(set, done)| done.is_some_and(|done| enough(set, done)))
+    }
+
+    fn lp_succeeded(&self) -> bool {
+        self.all_done(|set, done| {
+            let needed = set.max_reps().unwrap_or(set.min_reps());
+            done.reps() >= needed && rpe_reached(set, done)
+        })
+    }
+
+    fn dp_acts(&self) -> bool {
+        self.all_done(|set, done| done.reps() >= set.min_reps() && rpe_reached(set, done))
     }
 
     fn total_reps(&self) -> u64 {
-        self.done
-            .iter()
-            .flatten()
-            .map(|&reps| u64::from(reps))
-            .sum()
+        let done = self.sets.iter().filter_map(|(_, done)| *done);
+        done.map(|done| u64::from(done.reps())).sum()
     }
 }
 
-fn changes<'a>(progress: &'a Progress, performance: &Performance) -> Vec<Change<'a>> {
+fn rpe_reached(set: &ResolvedSet<'_>, done: &CompletedSet) -> bool {
+    done.rpe().is_none_or(|rpe| {
+        let written = set.rpe().and_then(Rpe::value);
+        written.is_some_and(|written| rpe.to_f64() <= written.to_f64())
+    })
+}
+
+fn change(progress: &Progress, performance: &Performance<'_>) -> Result<Change, EvaluateExpected> {
     match progress {
-        Progress::Linear(linear) => after_linear(linear, performance.succeeded()),
+        Progress::Linear(linear) => after_linear(linear, performance),
         Progress::Double(double) => after_double(double, performance),
         Progress::Sum(sum) => after_sum(sum, performance),
-        Progress::None | Progress::Custom(_) => Vec::new(),
+        Progress::None | Progress::Custom(_) => Ok(Change::default()),
     }
 }
 
-fn after_linear(linear: &LinearProgression, succeeded: bool) -> Vec<Change<'_>> {
-    let written = (
-        count(linear.current_attempt().unwrap_or(0)),
-        count(linear.current_failed_attempt().unwrap_or(0)),
-    );
-    let (mut current, mut failed) = written;
-    let mut changes = Vec::new();
-    if succeeded {
-        if reaches(&mut current, linear.attempts_needed().map(count)) {
-            changes.push(Change::RaiseWeight(linear.increase()));
+fn after_linear(
+    linear: &LinearProgression,
+    performance: &Performance<'_>,
+) -> Result<Change, EvaluateExpected> {
+    let current = linear.current_attempt().unwrap_or(0);
+    let failed = linear.current_failed_attempt().unwrap_or(0);
+    let mut change = Change::default();
+    if performance.lp_succeeded() {
+        let needed = linear.attempts_needed().unwrap_or(1);
+        match current.checked_add(1).filter(|counted| *counted < needed) {
+            Some(current) => change.counters = Some(Counters { current, failed }),
+            None => {
+                change.weights = Some(raise(linear.increase(), performance)?);
+                change.counters = Some(Counters::RESET);
+            }
         }
-    } else if let Some(decrease) = linear.decrease() {
-        if reaches(&mut failed, linear.failed_attempts_needed().map(count)) {
-            changes.push(Change::LowerWeight(decrease));
+        return Ok(change);
+    }
+    let Some(decrease) = linear.decrease() else {
+        return Ok(change);
+    };
+    let amount = Amount::of(decrease.value()).ok_or(EvaluateExpected::WeightInRange)?;
+    let needed = linear.failed_attempts_needed();
+    if !amount.is_positive() || needed.is_some_and(|needed| needed <= 0) {
+        return Ok(change);
+    }
+    let needed = needed.unwrap_or(1);
+    match failed.checked_add(1).filter(|counted| *counted < needed) {
+        Some(failed) => change.counters = Some(Counters { current, failed }),
+        None => {
+            let (amount, unit) = weight_increment(decrease, amount)?;
+            change.weights = Some(Weights {
+                unit,
+                rule: WeightRule::Lower(amount),
+            });
+            change.counters = Some(Counters::RESET);
         }
     }
-    if (current, failed) != written {
-        changes.push(Change::Attempts { current, failed });
-    }
-    changes
+    Ok(change)
 }
 
-fn count(written: i32) -> u32 {
-    u32::try_from(written).unwrap_or(0)
+fn after_double(
+    double: &DoubleProgression,
+    performance: &Performance<'_>,
+) -> Result<Change, EvaluateExpected> {
+    let mut change = Change::default();
+    if !performance.dp_acts() {
+        return Ok(change);
+    }
+    let max = double.max_reps().max(0).unsigned_abs();
+    if performance.all_done(|_, done| done.reps() >= max) {
+        change.weights = Some(raise(double.increase(), performance)?);
+        let min = double.min_reps().max(0).unsigned_abs();
+        change.reps = Some(RepsChange::Reset(min));
+        return Ok(change);
+    }
+    let reps = (performance.sets.iter()).filter_map(|(_, done)| *done);
+    let reps = reps.map(|done| {
+        if done.reps() < max {
+            done.reps() + 1
+        } else {
+            max
+        }
+    });
+    change.reps = Some(RepsChange::PerSet(reps.collect()));
+    Ok(change)
 }
 
-/// Counts one more attempt, and returns the counter to 0 when that reaches
-/// the attempts needed.
-fn reaches(counter: &mut u32, needed: Option<u32>) -> bool {
-    let counted = counter.saturating_add(1);
-    let reached = counted >= needed.unwrap_or(1);
-    *counter = if reached { 0 } else { counted };
-    reached
+fn after_sum(
+    sum: &SumProgression,
+    performance: &Performance<'_>,
+) -> Result<Change, EvaluateExpected> {
+    let mut change = Change::default();
+    if i128::from(performance.total_reps()) < i128::from(sum.reps_threshold()) {
+        return Ok(change);
+    }
+    let (increase, unit) = increment(sum.increase())?;
+    let mut values = Vec::with_capacity(performance.sets.len());
+    for (set, done) in &performance.sets {
+        let used = match done {
+            Some(done) => used_weight(written_weight(set, unit)?, done, unit)?,
+            None => Amount::ZERO,
+        };
+        values.push(sum_of(used, increase)?);
+    }
+    change.weights = Some(Weights {
+        unit,
+        rule: WeightRule::Value(values),
+    });
+    Ok(change)
 }
 
-fn after_double<'a>(double: &'a DoubleProgression, performance: &Performance) -> Vec<Change<'a>> {
-    if !performance.succeeded() {
-        return Vec::new();
+fn raise(increase: &Increment, performance: &Performance<'_>) -> Result<Weights, EvaluateExpected> {
+    let (increase, unit) = increment(increase)?;
+    let mut differences = Vec::with_capacity(performance.sets.len());
+    for (set, done) in &performance.sets {
+        let done = done.expect("a raise needs every set done");
+        let written = written_weight(set, unit)?;
+        let new = sum_of(used_weight(written, done, unit)?, increase)?;
+        let difference = new.minus(written);
+        differences.push(difference.ok_or(EvaluateExpected::WeightInRange)?);
     }
-    let mut targets = performance.targets.iter();
-    if targets.all(|&target| target >= count(double.max_reps())) {
-        vec![
-            Change::RaiseWeight(double.increase()),
-            Change::ResetReps(count(double.min_reps())),
-        ]
-    } else {
-        vec![Change::AddRep]
+    Ok(Weights {
+        unit,
+        rule: WeightRule::Difference(differences),
+    })
+}
+
+fn sum_of(left: Amount, right: Amount) -> Result<Amount, EvaluateExpected> {
+    left.plus(right).ok_or(EvaluateExpected::WeightInRange)
+}
+
+fn increment(increase: &Increment) -> Result<(Amount, LoadUnit), EvaluateExpected> {
+    let amount = Amount::of(increase.value()).ok_or(EvaluateExpected::WeightInRange)?;
+    weight_increment(increase, amount)
+}
+
+fn weight_increment(
+    increment: &Increment,
+    amount: Amount,
+) -> Result<(Amount, LoadUnit), EvaluateExpected> {
+    match increment.unit() {
+        LoadUnit::Percent => Err(EvaluateExpected::IncreaseInWeight),
+        LoadUnit::Kilograms if !amount.is_whole_halves() => Err(EvaluateExpected::IncreaseInHalves),
+        unit => Ok((amount, unit)),
     }
 }
 
-fn after_sum<'a>(sum: &'a SumProgression, performance: &Performance) -> Vec<Change<'a>> {
-    if performance.total_reps() >= u64::from(count(sum.reps_threshold())) {
-        vec![Change::RaiseWeight(sum.increase())]
-    } else {
-        Vec::new()
+fn written_weight(set: &ResolvedSet<'_>, unit: LoadUnit) -> Result<Amount, EvaluateExpected> {
+    match set.load() {
+        None => Ok(Amount::ZERO),
+        Some(load) if load.unit() == LoadUnit::Percent => {
+            Err(EvaluateExpected::WeightNotPercentage)
+        }
+        Some(load) if load.unit() != unit => Err(EvaluateExpected::IncreaseInUnit),
+        Some(load) => Amount::of(load.amount()).ok_or(EvaluateExpected::WeightInRange),
     }
+}
+
+fn used_weight(
+    written: Amount,
+    done: &CompletedSet,
+    unit: LoadUnit,
+) -> Result<Amount, EvaluateExpected> {
+    let Some(weight) = done.weight() else {
+        return Ok(written);
+    };
+    let used_unit = match weight.unit() {
+        WeightUnit::Pounds => LoadUnit::Pounds,
+        WeightUnit::Kilograms => LoadUnit::Kilograms,
+    };
+    if used_unit != unit {
+        return Err(EvaluateExpected::WeightUsedInUnit);
+    }
+    Amount::of(weight.amount()).ok_or(EvaluateExpected::WeightInRange)
 }
 
 #[cfg(test)]
-mod tests {
-    use std::fs;
-    use std::path::Path;
-
+pub(crate) mod tests {
     use super::*;
     use crate::model::Program;
-    use crate::model::json::tests::inputs;
     use crate::workout::tests::workout;
     use crate::{ExerciseList, parse, resolve};
 
-    fn shown(edit: &Edit<'_, '_>) -> String {
-        let identity = edit.exercise().identity();
-        let names = identity.names();
-        let label = (identity.label()).map_or(String::new(), |label| format!("{label}: "));
-        let change = match edit.change() {
-            Change::RaiseWeight(by) => format!("raise {by}"),
-            Change::LowerWeight(by) => format!("lower {by}"),
-            Change::AddRep => "add a rep".to_owned(),
-            Change::ResetReps(reps) => format!("reps {reps}"),
-            Change::Attempts { current, failed } => format!("attempts {current} {failed}"),
+    fn shown(outcome: &Outcome<'_, '_>) -> String {
+        let identity = outcome.exercise.identity();
+        let mut parts = vec![identity.names().join(" | ")];
+        let amounts = |amounts: &[Amount]| {
+            let amounts: Vec<_> = amounts.iter().map(Amount::to_string).collect();
+            amounts.join(" ")
         };
-        format!("{label}{}: {change}", names.join(" | "))
+        if let Some(weights) = &outcome.change.weights {
+            let unit = weights.unit;
+            parts.push(match &weights.rule {
+                WeightRule::Difference(by) => format!("add {} {unit}", amounts(by)),
+                WeightRule::Value(to) => format!("set {} {unit}", amounts(to)),
+                WeightRule::Lower(by) => format!("lower {by} {unit}"),
+            });
+        }
+        match &outcome.change.reps {
+            Some(RepsChange::PerSet(reps)) => parts.push(format!("reps {reps:?}")),
+            Some(RepsChange::Reset(reps)) => parts.push(format!("reset {reps}")),
+            None => {}
+        }
+        if let Some(counters) = outcome.change.counters {
+            parts.push(format!("counters {} {}", counters.current, counters.failed));
+        }
+        parts.join("; ")
     }
 
     fn evaluated(source: &str, completed: &str) -> (Vec<String>, Vec<String>) {
         let program = Program::from_tree(&parse(source).tree);
         let resolved = resolve(&program, &ExerciseList::default());
         let completed = workout(completed);
-        let evaluation = evaluate(&resolved, &completed);
-        let edits = evaluation.edits().iter().map(shown).collect();
-        let errors = evaluation.errors.iter().map(ToString::to_string);
-        (edits, errors.collect())
+        let evaluation = match evaluate(&resolved, &completed) {
+            Ok(evaluation) => evaluation,
+            Err(error) => return (Vec::new(), vec![error.to_string()]),
+        };
+        let outcomes = evaluation.outcomes.iter().map(shown).collect();
+        let errors = evaluation.errors.iter().map(|(_, error)| error.to_string());
+        (outcomes, errors.collect())
     }
 
-    fn edits(source: &str, completed: &str) -> Vec<String> {
-        let (edits, errors) = evaluated(source, completed);
+    fn outcomes(source: &str, completed: &str) -> Vec<String> {
+        let (outcomes, errors) = evaluated(source, completed);
         assert_eq!(errors, [] as [&str; 0], "{completed}");
-        edits
+        outcomes
     }
 
     fn errors(source: &str, completed: &str) -> Vec<String> {
         evaluated(source, completed).1
     }
 
-    fn sets(variation: &str, reps: &[u32]) -> String {
-        let sets = reps.iter().zip(1..).map(|(reps, set)| {
-            format!(
-                r#"{{"variation":{variation},"set":{set},"reps":{reps},"weight":null,"rpe":null}}"#
-            )
-        });
+    pub(crate) fn set(variation: &str, set: u32, reps: u32, weight: &str, rpe: &str) -> String {
+        let weight = match weight.find(|c: char| c.is_ascii_alphabetic()) {
+            Some(at) => format!(
+                r#"{{"amount":"{}","unit":"{}"}}"#,
+                &weight[..at],
+                &weight[at..]
+            ),
+            None => "null".to_owned(),
+        };
+        let rpe = if rpe.is_empty() {
+            "null".to_owned()
+        } else {
+            format!(r#""{rpe}""#)
+        };
+        format!(
+            r#"{{"variation":{variation},"set":{set},"reps":{reps},"weight":{weight},"rpe":{rpe}}}"#
+        )
+    }
+
+    pub(crate) fn sets(variation: &str, reps: &[u32]) -> String {
+        let sets = reps.iter().zip(1..);
+        let sets = sets.map(|(reps, number)| set(variation, number, *reps, "", ""));
         sets.collect::<Vec<_>>().join(",")
     }
 
-    fn did(name: &str, sets: &str) -> String {
+    pub(crate) fn did(name: &str, sets: &str) -> String {
         format!(
             r#"{{"exercise":{{"label":null,"names":["{name}"],"equipment":[null]}},"sets":[{sets}]}}"#
         )
     }
 
-    fn session(week: u32, day: u32, exercises: &[String]) -> String {
+    pub(crate) fn session(week: u32, day: u32, exercises: &[String]) -> String {
         let exercises = exercises.join(",");
         format!(r#"{{"week":{week},"day":{day},"exercises":[{exercises}]}}"#)
     }
 
-    fn keg_lift(reps: &[u32]) -> String {
+    pub(crate) fn keg_lift(reps: &[u32]) -> String {
         session(1, 1, &[did("keg lift", &sets("1", reps))])
     }
 
-    fn program(progress: &str) -> String {
-        format!("# Base\n## Heavy\nKeg Lift / 3x5 100lb / progress: {progress}\n")
+    fn program(sets: &str, progress: &str) -> String {
+        format!("# Base\n## Heavy\nKeg Lift / {sets} / progress: {progress}\n")
     }
 
     const NOTHING: [&str; 0] = [];
 
     #[test]
-    fn lp_with_only_an_increase_raises_the_weight_after_each_successful_workout() {
-        let source = program("lp(5lb)");
+    fn lp_raises_each_set_to_the_weight_used_plus_the_increase() {
+        let source = program("3x5 100lb", "lp(5lb)");
         assert_eq!(
-            edits(&source, &keg_lift(&[5, 5, 5])),
-            ["keg lift: raise 5lb"]
+            outcomes(&source, &keg_lift(&[5, 5, 5])),
+            ["keg lift; add 5 5 5 lb; counters 0 0"]
         );
-        assert_eq!(edits(&source, &keg_lift(&[5, 5, 4])), NOTHING);
-    }
-
-    #[test]
-    fn a_workout_succeeds_when_every_set_reaches_the_reps_or_the_lower_bound_it_is_written_with() {
-        let source = "# Base\n## Heavy\nKeg Lift / 1x5, 1x3-6, 1x2+ 100lb / progress: lp(-2.5%)\n";
-        let raised = ["keg lift: raise -2.5%"];
-        assert_eq!(edits(source, &keg_lift(&[5, 3, 2])), raised);
-        assert_eq!(edits(source, &keg_lift(&[9, 6, 20])), raised);
-        assert_eq!(edits(source, &keg_lift(&[4, 3, 2])), NOTHING);
-        assert_eq!(edits(source, &keg_lift(&[5, 2, 2])), NOTHING);
-        assert_eq!(edits(source, &keg_lift(&[5, 3, 1])), NOTHING);
-        assert_eq!(edits(source, &keg_lift(&[5, 3, 0])), NOTHING);
-    }
-
-    #[test]
-    fn a_set_left_out_fails_the_workout() {
-        let source = program("lp(5lb)");
-        assert_eq!(edits(&source, &keg_lift(&[5, 5])), NOTHING);
-        let last_two = r#"{"variation":1,"set":2,"reps":5,"weight":null,"rpe":null},{"variation":1,"set":3,"reps":5,"weight":null,"rpe":null}"#;
-        let completed = session(1, 1, &[did("keg lift", last_two)]);
-        assert_eq!(edits(&source, &completed), NOTHING);
-    }
-
-    #[test]
-    fn the_weight_used_and_the_rpe_do_not_decide_success() {
-        let light =
-            r#"{"variation":1,"set":1,"reps":5,"weight":{"amount":"20","unit":"kg"},"rpe":"10"}"#;
-        let source = "# Base\n## Heavy\nKeg Lift / 1x5 100lb @6 / progress: lp(5lb)\n";
-        let completed = session(1, 1, &[did("keg lift", light)]);
-        assert_eq!(edits(source, &completed), ["keg lift: raise 5lb"]);
-    }
-
-    #[test]
-    fn lp_counts_successes_until_the_attempts_needed_then_raises_the_weight_and_starts_again() {
-        let done = keg_lift(&[5, 5, 5]);
+        let heavier = [
+            set("1", 1, 5, "110lb", ""),
+            set("1", 2, 5, "", ""),
+            set("1", 3, 5, "92.5lb", ""),
+        ];
+        let completed = session(1, 1, &[did("keg lift", &heavier.join(","))]);
         assert_eq!(
-            edits(&program("lp(5lb, 3)"), &done),
-            ["keg lift: attempts 1 0"]
+            outcomes(&source, &completed),
+            ["keg lift; add 15 5 -2.5 lb; counters 0 0"]
         );
+        let unweighted = program("3x5", "lp(5lb)");
         assert_eq!(
-            edits(&program("lp(5lb, 3, 1)"), &done),
-            ["keg lift: attempts 2 0"]
-        );
-        assert_eq!(
-            edits(&program("lp(5lb, 3, 2)"), &done),
-            ["keg lift: raise 5lb", "keg lift: attempts 0 0"]
-        );
-        assert_eq!(
-            edits(&program("lp(5lb, 3, 7)"), &done),
-            ["keg lift: raise 5lb", "keg lift: attempts 0 0"]
-        );
-        assert_eq!(
-            edits(&program("lp(5lb, 1, 0)"), &done),
-            ["keg lift: raise 5lb"]
+            outcomes(&unweighted, &completed),
+            ["keg lift; add 115 5 97.5 lb; counters 0 0"]
         );
     }
 
     #[test]
-    fn lp_with_no_decrease_has_no_effect_after_a_failed_workout() {
-        let failed = keg_lift(&[5, 5, 4]);
-        assert_eq!(edits(&program("lp(5lb)"), &failed), NOTHING);
-        assert_eq!(edits(&program("lp(5lb, 3, 2)"), &failed), NOTHING);
-    }
-
-    #[test]
-    fn lp_counts_failures_until_the_failed_attempts_needed_then_lowers_the_weight_and_starts_again()
-    {
-        let failed = keg_lift(&[5, 5, 4]);
-        assert_eq!(
-            edits(&program("lp(5lb, 1, 0, 10%)"), &failed),
-            ["keg lift: lower 10%"]
-        );
-        assert_eq!(
-            edits(&program("lp(5lb, 1, 0, 10lb, 3)"), &failed),
-            ["keg lift: attempts 0 1"]
-        );
-        assert_eq!(
-            edits(&program("lp(5lb, 1, 0, 10lb, 3, 1)"), &failed),
-            ["keg lift: attempts 0 2"]
-        );
-        assert_eq!(
-            edits(&program("lp(5lb, 1, 0, 10lb, 3, 2)"), &failed),
-            ["keg lift: lower 10lb", "keg lift: attempts 0 0"]
-        );
-    }
-
-    #[test]
-    fn a_success_leaves_the_failed_counter_and_a_failure_leaves_the_attempt_counter() {
-        let source = program("lp(5lb, 4, 2, 10lb, 4, 3)");
-        assert_eq!(
-            edits(&source, &keg_lift(&[5, 5, 5])),
-            ["keg lift: attempts 3 3"]
-        );
-        assert_eq!(
-            edits(&source, &keg_lift(&[0, 0, 0])),
-            ["keg lift: lower 10lb", "keg lift: attempts 2 0"]
-        );
-        let source = program("lp(5lb, 3, 2, 10lb, 4, 3)");
-        assert_eq!(
-            edits(&source, &keg_lift(&[5, 5, 5])),
-            ["keg lift: raise 5lb", "keg lift: attempts 0 3"]
-        );
-    }
-
-    #[test]
-    fn a_negative_count_counts_as_0() {
-        assert_eq!(
-            edits(&program("lp(5lb, -2)"), &keg_lift(&[5, 5, 5])),
-            ["keg lift: raise 5lb"]
-        );
-        assert_eq!(
-            edits(&program("lp(5lb, 3, -1)"), &keg_lift(&[5, 5, 5])),
-            ["keg lift: attempts 1 0"]
-        );
-    }
-
-    #[test]
-    fn attempts_needed_of_0_act_as_1_and_the_largest_counter_does_not_overflow() {
-        assert_eq!(
-            edits(&program("lp(5lb, 1, 0, 10lb, 0)"), &keg_lift(&[5, 5, 4])),
-            ["keg lift: lower 10lb"]
-        );
-        assert_eq!(
-            edits(&program("lp(5lb, 0)"), &keg_lift(&[5, 5, 5])),
-            ["keg lift: raise 5lb"]
-        );
-        assert_eq!(
-            edits(
-                &program("lp(5lb, 4294967295, 4294967295)"),
-                &keg_lift(&[5, 5, 5])
-            ),
-            ["keg lift: raise 5lb", "keg lift: attempts 0 0"]
-        );
-    }
-
-    #[test]
-    fn dp_adds_a_rep_after_a_successful_workout_below_the_maximum_reps() {
-        let source = "# Base\n## Heavy\nKeg Lift / 3x8 60kg / progress: dp(2.5kg, 8, 10)\n";
-        assert_eq!(
-            edits(source, &keg_lift(&[8, 8, 8])),
-            ["keg lift: add a rep"]
-        );
-        assert_eq!(
-            edits(source, &keg_lift(&[10, 10, 10])),
-            ["keg lift: add a rep"]
-        );
-        assert_eq!(edits(source, &keg_lift(&[8, 8, 7])), NOTHING);
-    }
-
-    #[test]
-    fn dp_raises_the_weight_and_returns_to_the_minimum_reps_once_every_set_is_at_the_maximum() {
-        let raised = ["keg lift: raise 2.5kg", "keg lift: reps 8"];
-        let source = "# Base\n## Heavy\nKeg Lift / 3x10 60kg / progress: dp(2.5kg, 8, 10)\n";
-        assert_eq!(edits(source, &keg_lift(&[10, 10, 10])), raised);
-        assert_eq!(edits(source, &keg_lift(&[10, 10, 9])), NOTHING);
-        let above = "# Base\n## Heavy\nKeg Lift / 3x12 60kg / progress: dp(2.5kg, 8, 10)\n";
-        assert_eq!(edits(above, &keg_lift(&[12, 12, 12])), raised);
-        let uneven = "# Base\n## Heavy\nKeg Lift / 2x10, 1x9 60kg / progress: dp(2.5kg, 8, 10)\n";
-        assert_eq!(
-            edits(uneven, &keg_lift(&[10, 10, 9])),
-            ["keg lift: add a rep"]
-        );
-    }
-
-    #[test]
-    fn sum_raises_the_weight_when_the_reps_of_the_listed_sets_reach_the_threshold() {
-        let source = "# Base\n## Heavy\nKeg Lift / 3x5 100lb / progress: sum(15, 5lb)\n";
-        assert_eq!(
-            edits(source, &keg_lift(&[5, 5, 5])),
-            ["keg lift: raise 5lb"]
-        );
-        assert_eq!(edits(source, &keg_lift(&[9, 6])), ["keg lift: raise 5lb"]);
-        assert_eq!(edits(source, &keg_lift(&[5, 5, 4])), NOTHING);
-        let large = "# Base\n## Heavy\nKeg Lift / 2x5 100lb / progress: sum(4294967295, 5lb)\n";
-        let completed = keg_lift(&[4294967295, 4294967295]);
-        assert_eq!(edits(large, &completed), ["keg lift: raise 5lb"]);
-    }
-
-    #[test]
-    fn warmup_sets_are_not_evaluated() {
-        let source =
-            "# Base\n## Heavy\nKeg Lift / 1x5 100lb / warmup: 2x5 50% / progress: sum(10, 5lb)\n";
-        let warmups = sets("null", &[5, 5]);
-        let completed = session(1, 1, &[did("keg lift", &warmups)]);
-        assert_eq!(edits(source, &completed), NOTHING);
-        let with_working = format!("{warmups},{}", sets("1", &[5]));
-        let completed = session(1, 1, &[did("keg lift", &with_working)]);
-        assert_eq!(edits(source, &completed), NOTHING);
-        let lp = "# Base\n## Heavy\nKeg Lift / 1x5 100lb / warmup: 2x5 50% / progress: lp(5lb)\n";
-        let only_warmups = sets("null", &[0, 0]);
-        let completed = session(1, 1, &[did("keg lift", &only_warmups)]);
-        assert_eq!(edits(lp, &completed), NOTHING);
-    }
-
-    #[test]
-    fn an_exercise_with_no_working_set_listed_is_not_evaluated() {
-        let source = "# Base\n## Heavy\nKeg Lift / 3x5 100lb / progress: lp(5lb, 1, 0, 10lb)\n\
-                      Log Lift / 3x5 80lb / progress: lp(5lb, 1, 0, 10lb)\n";
-        let completed = session(1, 1, &[did("log lift", "")]);
-        assert_eq!(edits(source, &completed), NOTHING);
-        assert_eq!(edits(source, &session(1, 1, &[])), NOTHING);
-    }
-
-    #[test]
-    fn an_exercise_with_no_built_in_progression_produces_no_edits() {
-        let done = keg_lift(&[5, 5, 5]);
-        for progress in ["", "/ progress: none", "/ progress: custom() {~ ~}"] {
-            let source = format!("# Base\n## Heavy\nKeg Lift / 3x5 100lb {progress}\n");
-            assert_eq!(edits(&source, &done), NOTHING, "{progress}");
+    fn lp_succeeds_when_every_set_reaches_the_upper_bound_or_the_reps_before_a_plus() {
+        let source = program("1x5, 1x3-6, 1x2+ 100lb", "lp(5lb)");
+        let raised = ["keg lift; add 5 5 5 lb; counters 0 0"];
+        assert_eq!(outcomes(&source, &keg_lift(&[5, 6, 2])), raised);
+        assert_eq!(outcomes(&source, &keg_lift(&[9, 9, 20])), raised);
+        for failed in [[4, 6, 2], [5, 5, 2], [5, 6, 1]] {
+            assert_eq!(outcomes(&source, &keg_lift(&failed)), ["keg lift"]);
         }
-        let off = "# Base\n## Heavy\nKeg Lift / 3x5 / progress: none\n## Light\nKeg Lift / 3x5 / progress: lp(5lb)\n";
-        assert_eq!(edits(off, &done), NOTHING);
-        let light = session(1, 2, &[did("keg lift", &sets("1", &[5, 5, 5]))]);
-        assert_eq!(edits(off, &light), ["keg lift: raise 5lb"]);
+        assert_eq!(
+            outcomes(&source, &keg_lift(&[5, 6])),
+            ["keg lift"],
+            "a set left out fails"
+        );
     }
 
     #[test]
-    fn the_sets_of_the_set_variation_the_workout_names_decide() {
-        let source = "# Base\n## Heavy\nKeg Lift / 3x5 100lb / 1x12 60lb / progress: lp(5lb)\n";
-        let second = session(1, 1, &[did("keg lift", &sets("2", &[12]))]);
-        assert_eq!(edits(source, &second), ["keg lift: raise 5lb"]);
-        let short = session(1, 1, &[did("keg lift", &sets("2", &[11]))]);
-        assert_eq!(edits(source, &short), NOTHING);
+    fn a_recorded_rpe_succeeds_only_at_or_below_a_written_rpe_with_a_number() {
+        let completed = |rpe: &str| {
+            let done = [set("1", 1, 5, "", rpe), set("1", 2, 5, "", "")];
+            session(1, 1, &[did("keg lift", &done.join(","))])
+        };
+        let raised = ["keg lift; add 5 5 lb; counters 0 0"];
+        let failed = ["keg lift"];
+        let rated = program("2x5 100lb @8", "lp(5lb)");
+        assert_eq!(outcomes(&rated, &completed("")), raised);
+        assert_eq!(outcomes(&rated, &completed("8")), raised);
+        assert_eq!(outcomes(&rated, &completed("7.5")), raised);
+        assert_eq!(outcomes(&rated, &completed("8.5")), failed);
+        let above_by_less_than_a_float_holds = format!("8.{}1", "0".repeat(21));
+        let completed_just_above = completed(&above_by_less_than_a_float_holds);
+        assert_eq!(outcomes(&rated, &completed_just_above), raised);
+        for unrated in ["2x5 100lb", "2x5 100lb @+"] {
+            let unrated = program(unrated, "lp(5lb)");
+            assert_eq!(outcomes(&unrated, &completed("")), raised);
+            assert_eq!(outcomes(&unrated, &completed("6")), failed);
+        }
     }
 
     #[test]
-    fn each_exercise_of_the_workout_is_evaluated_in_the_order_of_the_workout() {
-        let source = "# Base\n## Heavy\n\
-                      top: Keg Lift | Log Lift / 1x5 100lb / progress: lp(5lb)\n\
-                      Sled Drag / 2x8 40kg / progress: dp(5kg, 8, 8)\n\
-                      # Build\n## Heavy\n## Light\nYoke Walk / 1x3 / progress: sum(3, 10kg)\n";
-        let top = r#"{"exercise":{"label":"top","names":["keg lift","log lift"],"equipment":[null,null]},"sets":[{"variation":1,"set":1,"reps":5,"weight":null,"rpe":null}]}"#;
-        let completed = session(
-            1,
-            1,
-            &[did("sled drag", &sets("1", &[8, 8])), top.to_owned()],
+    fn lp_counts_successes_until_the_attempts_needed() {
+        let done = keg_lift(&[5, 5, 5]);
+        let counted = |progress: &str| outcomes(&program("3x5 100lb", progress), &done);
+        assert_eq!(counted("lp(5lb, 3)"), ["keg lift; counters 1 0"]);
+        assert_eq!(counted("lp(5lb, 3, 1)"), ["keg lift; counters 2 0"]);
+        let raised = ["keg lift; add 5 5 5 lb; counters 0 0"];
+        for progress in [
+            "lp(5lb, 3, 2)",
+            "lp(5lb, 3, 7)",
+            "lp(5lb, 1)",
+            "lp(5lb, 0)",
+            "lp(5lb, -2)",
+            "lp(5lb, 2147483647, 2147483647)",
+        ] {
+            assert_eq!(counted(progress), raised, "{progress}");
+        }
+        assert_eq!(
+            counted("lp(5lb, 3, 1, 10lb, 2, 1)"),
+            ["keg lift; counters 2 1"],
+            "a success leaves the failed counter"
         );
         assert_eq!(
-            edits(source, &completed),
+            counted("lp(5lb, 3, 2, 10lb, 2, 1)"),
+            raised,
+            "a raise returns both counters to 0"
+        );
+    }
+
+    #[test]
+    fn lp_counts_failures_until_the_failed_attempts_needed_when_a_decrease_is_written() {
+        let failed = keg_lift(&[5, 5, 4]);
+        let counted = |progress: &str| outcomes(&program("3x5 100lb", progress), &failed);
+        for nothing in [
+            "lp(5lb)",
+            "lp(5lb, 3, 2)",
+            "lp(5lb, 1, 0, 0lb)",
+            "lp(5lb, 1, 0, -10lb)",
+            "lp(5lb, 1, 0, 10lb, 0)",
+            "lp(5lb, 1, 0, 10lb, 0, 1)",
+            "lp(5lb, 1, 0, 10lb, -1)",
+            "lp(5lb, 1, 0, 10lb, -1, 3)",
+        ] {
+            assert_eq!(counted(nothing), ["keg lift"], "{nothing}");
+        }
+        let lowered = ["keg lift; lower 10 lb; counters 0 0"];
+        assert_eq!(counted("lp(5lb, 1, 0, 10lb)"), lowered);
+        assert_eq!(counted("lp(5lb, 3, 2, 10lb, 2, 1)"), lowered);
+        assert_eq!(
+            counted("lp(5lb, 3, 2, 10lb, 3, 1)"),
+            ["keg lift; counters 2 2"]
+        );
+    }
+
+    #[test]
+    fn an_increase_of_0_gives_each_set_the_weight_used() {
+        let heavier = [
+            set("1", 1, 5, "110lb", ""),
+            set("1", 2, 5, "", ""),
+            set("1", 3, 5, "92.5lb", ""),
+        ];
+        let heavier = session(1, 1, &[did("keg lift", &heavier.join(","))]);
+        let as_written = keg_lift(&[5, 5, 5]);
+        for progress in ["lp(0lb)", "lp(0lb, 3, 2)"] {
+            let source = program("3x5 100lb", progress);
+            assert_eq!(
+                outcomes(&source, &as_written),
+                ["keg lift; add 0 0 0 lb; counters 0 0"],
+                "{progress}"
+            );
+            assert_eq!(
+                outcomes(&source, &heavier),
+                ["keg lift; add 10 0 -7.5 lb; counters 0 0"],
+                "{progress}"
+            );
+        }
+        let counted = program("3x5 100lb", "lp(0lb, 3)");
+        assert_eq!(outcomes(&counted, &heavier), ["keg lift; counters 1 0"]);
+        let double = program("3x5 100lb", "dp(0lb, 3, 5)");
+        assert_eq!(
+            outcomes(&double, &heavier),
+            ["keg lift; add 10 0 -7.5 lb; reset 3"]
+        );
+        let sum = program("3x5 100lb", "sum(15, 0lb)");
+        assert_eq!(
+            outcomes(&sum, &as_written),
+            ["keg lift; set 100 100 100 lb"]
+        );
+        assert_eq!(outcomes(&sum, &heavier), ["keg lift; set 110 100 92.5 lb"]);
+    }
+
+    #[test]
+    fn dp_adds_a_rep_to_each_set_up_to_the_maximum() {
+        let source = program("3x8 60kg", "dp(2.5kg, 8, 10)");
+        assert_eq!(
+            outcomes(&source, &keg_lift(&[8, 8, 8])),
+            ["keg lift; reps [9, 9, 9]"]
+        );
+        assert_eq!(
+            outcomes(&source, &keg_lift(&[9, 9, 8])),
+            ["keg lift; reps [10, 10, 9]"]
+        );
+        assert_eq!(
+            outcomes(&source, &keg_lift(&[12, 9, 8])),
+            ["keg lift; reps [10, 10, 9]"]
+        );
+        assert_eq!(outcomes(&source, &keg_lift(&[8, 8, 7])), ["keg lift"]);
+        assert_eq!(outcomes(&source, &keg_lift(&[8, 8])), ["keg lift"]);
+        let range = program("3x8-10 60kg", "dp(2.5kg, 8, 10)");
+        assert_eq!(
+            outcomes(&range, &keg_lift(&[8, 8, 8])),
+            ["keg lift; reps [9, 9, 9]"]
+        );
+    }
+
+    #[test]
+    fn dp_raises_the_weight_and_returns_to_the_minimum_once_every_set_reaches_the_maximum() {
+        let source = program("3x10 60kg", "dp(2.5kg, 8, 10)");
+        assert_eq!(
+            outcomes(&source, &keg_lift(&[10, 11, 10])),
+            ["keg lift; add 2.5 2.5 2.5 kg; reset 8"]
+        );
+        let inverted = program("3x8 60kg", "dp(2.5kg, 10, 8)");
+        assert_eq!(
+            outcomes(&inverted, &keg_lift(&[8, 8, 8])),
+            ["keg lift; add 2.5 2.5 2.5 kg; reset 10"]
+        );
+        for below_one in ["dp(2.5kg, -1, 8)", "dp(2.5kg, 0, 8)"] {
+            let source = program("3x8 60kg", below_one);
+            assert_eq!(
+                outcomes(&source, &keg_lift(&[8, 8, 8])),
+                ["keg lift; add 2.5 2.5 2.5 kg; reset 0"],
+                "{below_one}"
+            );
+        }
+    }
+
+    #[test]
+    fn dp_compares_a_recorded_rpe_as_lp_does_and_sum_doesnt() {
+        let completed = |reps: u32, rpe: &str| {
+            let done = [set("1", 1, reps, "", rpe), set("1", 2, reps, "", "")];
+            session(1, 1, &[did("keg lift", &done.join(","))])
+        };
+        let nothing = ["keg lift"];
+        let rated = program("2x8 60kg @8", "dp(2.5kg, 8, 10)");
+        let added = ["keg lift; reps [9, 9]"];
+        assert_eq!(outcomes(&rated, &completed(8, "")), added);
+        assert_eq!(outcomes(&rated, &completed(8, "8")), added);
+        assert_eq!(outcomes(&rated, &completed(8, "9")), nothing);
+        assert_eq!(outcomes(&rated, &completed(10, "9")), nothing);
+        assert_eq!(
+            outcomes(&rated, &completed(10, "7")),
+            ["keg lift; add 2.5 2.5 kg; reset 8"]
+        );
+        let unrated = program("2x8 60kg", "dp(2.5kg, 8, 10)");
+        assert_eq!(outcomes(&unrated, &completed(8, "9")), nothing);
+        for sets in ["2x8 60kg @8", "2x8 60kg"] {
+            let sum = program(sets, "sum(16, 2.5kg)");
+            assert_eq!(
+                outcomes(&sum, &completed(8, "9")),
+                ["keg lift; set 62.5 62.5 kg"],
+                "{sets}"
+            );
+        }
+    }
+
+    #[test]
+    fn sum_sets_each_set_to_the_weight_used_plus_the_increase_once_the_reps_reach_the_threshold() {
+        let source = program("3x5 100lb", "sum(15, 5lb)");
+        assert_eq!(
+            outcomes(&source, &keg_lift(&[5, 5, 5])),
+            ["keg lift; set 105 105 105 lb"]
+        );
+        let left_out = [set("1", 1, 9, "110lb", ""), set("1", 2, 6, "", "")];
+        let completed = session(1, 1, &[did("keg lift", &left_out.join(","))]);
+        assert_eq!(
+            outcomes(&source, &completed),
+            ["keg lift; set 115 105 5 lb"]
+        );
+        assert_eq!(outcomes(&source, &keg_lift(&[5, 5, 4])), ["keg lift"]);
+        let negative = program("3x5 100lb", "sum(-1, 5lb)");
+        assert_eq!(
+            outcomes(&negative, &keg_lift(&[0])),
+            ["keg lift; set 105 5 5 lb"]
+        );
+    }
+
+    #[test]
+    fn a_copied_progression_runs_only_on_a_line_whose_reuse_supplies_one() {
+        let two_days = |first: &str, second: &str| {
+            format!(
+                "# Base\n## Heavy\nKeg Lift / 3x5 100lb{first}\nLog Lift / ...Keg Lift\n\
+                 ## Light\nSled Drag / 3x5 100lb{second}\nLog Lift / ...Sled Drag\n\
+                 ## Easy\nLog Lift / 3x5 80lb\n"
+            )
+        };
+        let on_day = |day: u32| session(1, day, &[did("log lift", &sets("1", &[5, 5, 5]))]);
+        let counted = ["log lift; counters 1 0"];
+        let source = two_days("", " / progress: lp(5lb, 2)");
+        assert_eq!(outcomes(&source, &on_day(1)), NOTHING);
+        assert_eq!(outcomes(&source, &on_day(2)), counted);
+        assert_eq!(outcomes(&source, &on_day(3)), NOTHING);
+        let source = two_days(" / progress: lp(10lb, 2)", " / progress: lp(5lb)");
+        assert_eq!(outcomes(&source, &on_day(1)), counted);
+        assert_eq!(outcomes(&source, &on_day(2)), counted);
+        assert_eq!(outcomes(&source, &on_day(3)), NOTHING);
+        let source = two_days(" / progress: dp(5lb, 5, 8)", " / progress: lp(5lb)");
+        assert_eq!(
+            outcomes(&source, &on_day(1)),
+            ["log lift; reps [6, 6, 6]"],
+            "{source}"
+        );
+        assert_eq!(
+            errors(&source, &on_day(2)),
             [
-                "sled drag: raise 5kg",
-                "sled drag: reps 8",
-                "top: keg lift | log lift: raise 5lb"
+                "exercises[0]: expected a line that copies the same kind of progression as its exercise does"
             ]
         );
-        let later = session(2, 2, &[did("yoke walk", &sets("1", &[3]))]);
-        assert_eq!(edits(source, &later), ["yoke walk: raise 10kg"]);
+        let written = "# Base\n## Heavy\nKeg Lift / 3x5 100lb\nLog Lift / ...Keg Lift\n\
+                       ## Light\nLog Lift / 3x5 80lb / progress: lp(5lb, 2)\n";
+        assert_eq!(outcomes(written, &on_day(1)), counted);
     }
 
     #[test]
-    fn a_week_or_a_day_that_the_program_lacks_is_the_only_error() {
-        let source = program("lp(5lb)");
-        let anything = [did("no lift", &sets("9", &[1]))];
+    fn a_change_that_depends_on_upstreams_settings_is_out_of_scope() {
+        let error = |sets: &str, progress: &str, completed: &str| {
+            errors(&program(sets, progress), completed)
+        };
+        let done = keg_lift(&[5, 5, 5]);
+        let failed = keg_lift(&[0, 0, 0]);
+        let scope = |expected: &str| [format!("exercises[0]: expected {expected}")];
+        let percentage = scope("an increase or decrease in `lb` or `kg`");
+        assert_eq!(error("3x5 100lb", "lp(5%)", &done), percentage);
         assert_eq!(
-            evaluated(&source, &session(2, 1, &anything)),
-            (
-                vec![],
-                vec!["week: expected a week that the program has".to_owned()]
-            )
+            error("3x5 100lb", "lp(5lb, 1, 0, 10%)", &failed),
+            percentage
         );
         assert_eq!(
-            evaluated(&source, &session(1, 2, &anything)),
-            (
-                vec![],
-                vec!["day: expected a day that the week has".to_owned()]
-            )
+            error("3x10 100lb", "dp(5%, 8, 10)", &keg_lift(&[10; 3])),
+            percentage
         );
+        assert_eq!(error("3x5 100lb", "sum(15, 5%)", &done), percentage);
+        let percentage_set = scope("a weight, not a percentage, on a set whose weight changes");
+        assert_eq!(error("3x5 80%", "lp(5lb)", &done), percentage_set);
+        assert_eq!(error("3x5 80%", "sum(15, 5lb)", &done), percentage_set);
+        let unit = scope("an increase or decrease in the unit of the weights it changes");
+        assert_eq!(error("3x5 60kg", "lp(5lb)", &done), unit);
+        let used = [set("1", 1, 5, "50kg", "")];
+        let used = session(1, 1, &[did("keg lift", &used.join(","))]);
+        assert_eq!(
+            error("1x5 100lb", "lp(5lb)", &used),
+            scope("a weight used in the unit of the weight written")
+        );
+        assert_eq!(
+            error("1x5", "sum(5, 5lb)", &used),
+            scope("a weight used in the unit of the weight written")
+        );
+        let halves = scope("an increase or decrease in `kg` that is a whole number of halves");
+        assert_eq!(error("3x5 60kg", "lp(0.3kg)", &done), halves);
+        assert_eq!(error("3x5 60kg", "lp(1kg, 1, 0, 0.3kg)", &failed), halves);
+        assert_eq!(
+            outcomes(&program("3x5 61.3kg", "lp(1kg)"), &done),
+            ["keg lift; add 1 1 1 kg; counters 0 0"]
+        );
+        assert_eq!(
+            outcomes(&program("3x5 100lb", "lp(0.3lb)"), &done),
+            ["keg lift; add 0.3 0.3 0.3 lb; counters 0 0"]
+        );
+        let not_applied = program("3x5 100lb", "lp(5%, 3)");
+        assert_eq!(outcomes(&not_applied, &done), ["keg lift; counters 1 0"]);
     }
 
     #[test]
-    fn an_exercise_that_is_not_on_the_day_is_an_error_and_the_others_are_evaluated() {
-        let source = "# Base\n## Heavy\ntop: Keg Lift / 1x5 100lb / progress: lp(5lb)\n\
-                      Log Lift / 1x5 / progress: lp(5lb)\n\
-                      Ghost Lift / 1x5 / used: none\n## Light\nSled Drag / 1x5\n";
-        let one = sets("1", &[5]);
+    fn a_weight_too_large_to_compute_is_out_of_scope() {
+        let large = "9".repeat(40);
+        let done = keg_lift(&[5]);
+        let range = ["exercises[0]: expected weights small enough to compute exactly"];
+        let in_range = |sets: &str, progress: &str, completed: &str| {
+            errors(&program(sets, progress), completed)
+        };
+        assert_eq!(in_range("1x5", &format!("lp({large}lb)"), &done), range);
+        assert_eq!(in_range(&format!("1x5 {large}lb"), "lp(5lb)", &done), range);
+        let (huge, top) = ("9".repeat(38), i128::MAX.to_string());
+        assert_eq!(in_range(&format!("1x5 {top}lb"), "lp(5lb)", &done), range);
+        assert_eq!(
+            in_range(&format!("1x5 -{huge}lb"), "lp(5lb)", &keg_lift(&[5])),
+            NOTHING
+        );
+        let used = [set("1", 1, 5, &format!("{large}lb"), "")];
+        let used = session(1, 1, &[did("keg lift", &used.join(","))]);
+        assert_eq!(in_range("1x5", "lp(5lb)", &used), range);
+        let near = [set("1", 1, 5, &format!("{huge}lb"), "")];
+        let near = session(1, 1, &[did("keg lift", &near.join(","))]);
+        assert_eq!(in_range(&format!("1x5 -{huge}lb"), "lp(5lb)", &near), range);
+        let at_top = [set("1", 1, 5, &format!("{top}lb"), "")];
+        let at_top = session(1, 1, &[did("keg lift", &at_top.join(","))]);
+        assert_eq!(in_range("1x5", "sum(5, 5lb)", &at_top), range);
+        let failed = keg_lift(&[0]);
+        let decrease = format!("lp(5lb, 1, 0, {large}lb)");
+        assert_eq!(in_range("1x5", &decrease, &failed), range);
+    }
+
+    #[test]
+    fn an_exercise_with_no_working_set_or_no_built_in_progression_changes_nothing() {
+        let source = "# Base\n## Heavy\nKeg Lift / 3x5 100lb / warmup: 1x5 50% / progress: lp(5lb, 1, 0, 10lb)\n\
+                      Log Lift / 3x5 80lb\nSled Drag / 1x5 / progress: custom() {~ ~}\n";
+        let warmups = sets("null", &[5]);
         let completed = session(
             1,
             1,
             &[
-                did("keg lift", &one),
-                did("Log Lift", &one),
-                did("ghost lift", &one),
-                did("sled drag", &one),
-                did("log lift", &one),
+                did("keg lift", &warmups),
+                did("log lift", &sets("1", &[5, 5, 5])),
+                did("sled drag", &sets("1", &[5])),
             ],
         );
-        let not_on_day = |index: usize| {
-            format!("exercises[{index}].exercise: expected an exercise that the day has")
-        };
+        assert_eq!(outcomes(source, &completed), ["sled drag"]);
+        assert_eq!(outcomes(source, &session(1, 1, &[])), NOTHING);
+    }
+
+    #[test]
+    fn a_week_or_a_day_that_the_program_lacks_is_the_only_error() {
+        let source = program("3x5 100lb", "lp(5lb)");
+        let anything = [did("no lift", &sets("9", &[1]))];
         assert_eq!(
-            evaluated(source, &completed),
-            (
-                vec!["log lift: raise 5lb".to_owned()],
-                vec![not_on_day(0), not_on_day(1), not_on_day(2), not_on_day(3)]
-            )
+            errors(&source, &session(2, 1, &anything)),
+            ["week: expected a week that the program has"]
+        );
+        assert_eq!(
+            errors(&source, &session(1, 2, &anything)),
+            ["day: expected a day that the week has"]
         );
     }
 
     #[test]
-    fn a_set_variation_or_a_set_that_the_exercise_lacks_is_an_error_and_the_exercise_is_not_evaluated()
-     {
-        let source = "# Base\n## Heavy\nKeg Lift / 2x5 100lb / 1x8 / progress: lp(5lb)\n\
-                      Log Lift / 1x5 / progress: lp(5lb)\n";
+    fn an_address_the_program_lacks_is_an_error_and_the_other_exercises_are_evaluated() {
+        let source = "# Base\n## Heavy\nKeg Lift / 2x5 100lb / 1x8 / warmup: 1x5 50% / progress: lp(5lb)\n\
+                      Log Lift / 1x5 / progress: lp(5lb)\nYoke Walk / 1x5 / warmup: none\n";
         let log_lift = did("log lift", &sets("1", &[5]));
         let run = |keg_sets: &str| {
             let completed = session(1, 1, &[did("keg lift", keg_sets), log_lift.clone()]);
-            evaluated(source, &completed)
-        };
-        let after = |error: &str| {
-            (
-                vec!["log lift: raise 5lb".to_owned()],
-                vec![error.to_owned()],
-            )
+            let (outcomes, errors) = evaluated(source, &completed);
+            assert_eq!(outcomes, ["log lift; add 5 lb; counters 0 0"]);
+            errors
         };
         assert_eq!(
             run(&sets("3", &[5])),
-            after("exercises[0].sets[0].variation: expected a set variation that the exercise has")
+            ["exercises[0].sets[0].variation: expected a set variation that the exercise has"]
         );
         assert_eq!(
             run(&sets("1", &[5, 5, 5])),
-            after("exercises[0].sets[2].set: expected a set that the set variation has")
-        );
-        assert_eq!(
-            run(&sets("2", &[8, 8])),
-            after("exercises[0].sets[1].set: expected a set that the set variation has")
+            ["exercises[0].sets[2].set: expected a set that the set variation has"]
         );
         let mixed = format!("{},{}", sets("1", &[5, 5]), sets("2", &[8]));
         assert_eq!(
             run(&mixed),
-            after(
+            [
                 "exercises[0].sets[2].variation: expected the set variation of the exercise's other working sets"
-            )
+            ]
+        );
+        assert_eq!(
+            run(&sets("null", &[5, 5])),
+            ["exercises[0].sets[1].set: expected a set that the exercise's warmup has"]
+        );
+        let elsewhere = session(1, 1, &[did("sled drag", &sets("1", &[5]))]);
+        assert_eq!(
+            errors(source, &elsewhere),
+            ["exercises[0].exercise: expected an exercise that the day has"]
+        );
+        let none = session(1, 1, &[did("yoke walk", &sets("null", &[5]))]);
+        assert_eq!(
+            errors(source, &none),
+            ["exercises[0].sets[0].set: expected a set that the exercise's warmup has"]
         );
     }
 
     #[test]
-    fn a_warmup_set_is_checked_against_a_written_warmup_and_any_is_accepted_for_the_default() {
-        let one = sets("1", &[5]);
-        let completed = |warmups: &[u32]| {
-            let listed = format!("{},{one}", sets("null", warmups));
-            session(1, 1, &[did("keg lift", &listed)])
-        };
-        let raised = ["keg lift: raise 5lb"];
-        let default = "# Base\n## Heavy\nKeg Lift / 1x5 100lb / progress: lp(5lb)\n";
-        assert_eq!(edits(default, &completed(&[5, 5, 5, 5])), raised);
-        let written = "# Base\n## Heavy\nKeg Lift / 1x5 100lb / warmup: 1x5 40%, 1x3 60% / progress: lp(5lb)\n";
-        assert_eq!(edits(written, &completed(&[5, 3])), raised);
-        let error = ["exercises[0].sets[2].set: expected a set that the exercise's warmup has"];
-        assert_eq!(
-            evaluated(written, &completed(&[5, 3, 1])),
-            (vec![], error.map(str::to_owned).into())
-        );
-        let none = "# Base\n## Heavy\nKeg Lift / 1x5 100lb / warmup: none / progress: lp(5lb)\n";
-        let error = ["exercises[0].sets[0].set: expected a set that the exercise's warmup has"];
-        assert_eq!(errors(none, &completed(&[5])), error);
-        assert_eq!(
-            edits(none, &session(1, 1, &[did("keg lift", &one)])),
-            raised
-        );
-    }
-
-    #[test]
-    fn a_set_list_with_no_sets_has_no_set_to_name() {
-        let source = "# Base\n## Heavy\nKeg Lift / 0x5 100lb / progress: lp(5lb)\n";
-        assert_eq!(
-            errors(source, &keg_lift(&[5])),
-            ["exercises[0].sets[0].set: expected a set that the set variation has"]
-        );
-    }
-
-    /// One workout for each day of the program, listing every warmup set the
-    /// resolver lists and every set of the first set variation, each done for
-    /// the reps it's written with.
-    fn whole_days(resolved: &Resolved<'_>) -> Vec<String> {
-        let mut workouts = Vec::new();
-        for (resolved_week, week) in resolved.weeks().iter().zip(1..) {
-            for (resolved_day, day) in resolved_week.days().iter().zip(1..) {
-                let exercises = resolved_day.exercises().iter().map(|exercise| {
-                    let identity = exercise.identity().to_json();
-                    let warmups: Vec<_> =
-                        exercise.warmup().sets().map(|set| set.min_reps()).collect();
-                    let variations = exercise.set_variations();
-                    let working: Vec<_> = (variations.first().into_iter())
-                        .flat_map(|variation| variation.sets().map(|set| set.min_reps()))
-                        .collect();
-                    let listed = [sets("null", &warmups), sets("1", &working)];
-                    let listed: Vec<_> =
-                        listed.into_iter().filter(|sets| !sets.is_empty()).collect();
-                    format!(r#"{{"exercise":{identity},"sets":[{}]}}"#, listed.join(","))
-                });
-                workouts.push(session(week, day, &exercises.collect::<Vec<_>>()));
-            }
-        }
-        workouts
-    }
-
-    #[test]
-    fn a_workout_that_names_every_set_of_a_day_has_no_error_and_succeeds_in_every_conformance_input()
-     {
-        let mut paths = Vec::new();
-        for folder in ["../../conformance", "tests/schema"] {
-            inputs(
-                &Path::new(env!("CARGO_MANIFEST_DIR")).join(folder),
-                &mut paths,
-            );
-        }
-        let (mut days, mut edits) = (0, 0);
-        for path in paths {
-            let source = fs::read_to_string(&path).expect("the input can be read");
-            let program = Program::from_tree(&parse(&source).tree);
-            let resolved = resolve(&program, &ExerciseList::default());
-            for completed in whole_days(&resolved) {
-                let completed = workout(&completed);
-                let evaluation = evaluate(&resolved, &completed);
-                assert_eq!(evaluation.errors, [], "{}", path.display());
-                for edit in evaluation.edits() {
-                    let lowered = matches!(edit.change(), Change::LowerWeight(_));
-                    assert!(!lowered, "{}", path.display());
-                }
-                days += 1;
-                edits += evaluation.edits().len();
-            }
-        }
-        assert!(days > 20, "{days} days were evaluated");
-        assert!(edits > 0, "no conformance input gives an edit");
-    }
-
-    #[test]
-    fn an_edit_names_the_exercise_as_resolved_on_the_day_of_the_workout() {
-        let source = "# Base\n## Heavy\nKeg Lift / 1x5 100lb / progress: lp(5lb, 2)\n\
-                      # Build\n## Heavy\nKeg Lift / 1x4 110lb\n";
-        let program = Program::from_tree(&parse(source).tree);
-        let resolved = resolve(&program, &ExerciseList::default());
-        let completed = workout(&session(2, 1, &[did("keg lift", &sets("1", &[4]))]));
-        let evaluation = evaluate(&resolved, &completed);
-        assert_eq!(evaluation.edits().len(), 1);
-        let edit = &evaluation.edits()[0];
-        assert_eq!(
-            edit.exercise(),
-            &resolved.weeks()[1].days()[0].exercises()[0]
-        );
-        assert_eq!(
-            edit.change(),
-            Change::Attempts {
-                current: 1,
-                failed: 0
-            }
-        );
-        assert_eq!(evaluate(&resolved, &completed), evaluation);
-    }
-
-    #[test]
-    fn every_expected_address_has_its_description() {
+    fn every_expected_value_has_its_description() {
         use EvaluateExpected::*;
         let shown = [
             WeekInProgram,
@@ -961,6 +1131,16 @@ mod tests {
             SetInVariation,
             WarmupSet,
             OneSetVariation,
+            ProgramWithoutErrors,
+            IncreaseInWeight,
+            WeightNotPercentage,
+            IncreaseInUnit,
+            WeightUsedInUnit,
+            IncreaseInHalves,
+            WeightInRange,
+            OneTextPerLine,
+            WritableChange,
+            CopiedProgressionOfOneKind,
         ]
         .map(|expected| expected.to_string());
         assert_eq!(
@@ -973,7 +1153,22 @@ mod tests {
                 "a set that the set variation has",
                 "a set that the exercise's warmup has",
                 "the set variation of the exercise's other working sets",
+                "a program with no errors",
+                "an increase or decrease in `lb` or `kg`",
+                "a weight, not a percentage, on a set whose weight changes",
+                "an increase or decrease in the unit of the weights it changes",
+                "a weight used in the unit of the weight written",
+                "an increase or decrease in `kg` that is a whole number of halves",
+                "weights small enough to compute exactly",
+                "the same new text for every week that a line is in",
+                "a change that the text can say without changing another line's meaning",
+                "a line that copies the same kind of progression as its exercise does",
             ]
         );
+        let program = EvaluateError {
+            path: String::new(),
+            expected: ProgramWithoutErrors,
+        };
+        assert_eq!(program.to_string(), "expected a program with no errors");
     }
 }

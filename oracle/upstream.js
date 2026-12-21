@@ -1,7 +1,8 @@
 // This file loads upstream's AGPL-3.0 modules at run time and is flagged for
 // the legal review in OVE-22. It reads only the fields the projection below
 // names, so it never copies whole upstream objects (or progression scripts)
-// into the results.
+// into the results. The program text a workout case records is the one
+// exception: that text is the observation, so it's copied whole.
 //
 // A case can kill its worker (running out of heap aborts Node, which no
 // try/catch survives) or hang it, so when a worker dies or goes quiet for
@@ -50,12 +51,32 @@ const NAMES_ONLY_THIS_FILE_MAY_USE = [
   "medicineball",
   "trapbar",
   "ezbar",
+  "PlannerProgram_generateFullText",
+  "Program_create",
+  "Program_getDayNumber",
+  "Program_nextHistoryRecord",
+  "PlannerProgramExercise_currentEvaluatedSetVariationIndex",
+  "Playground_run",
+  "plannerProgramExercise",
+  "playground",
+  "programExerciseId",
+  "dayInWeek",
+  "programText",
+  "updatedProgramText",
+  "change_reps",
+  "change_weight",
+  "change_rpe",
+  "complete_set",
+  "finish_workout",
 ];
 
+const WORKOUT_CLOCK_MS = Date.UTC(2026, 0, 1);
+const REJECTED_WORKOUT = { before: null, text: null, unsupported: "the program was rejected", crash: null };
+
 // How a program writes each of upstream's equipment keys after an exercise
-// name. Each name was found by running one line with it through the
-// evaluator (session 15 in Liftosaur Findings): the keys themselves aren't
-// accepted there, apart from those written the same way.
+// name. Each name was determined by running a single line through the
+// evaluator: the raw keys themselves aren't accepted, apart from those written
+// the same way.
 const EQUIPMENT_AS_WRITTEN = {
   barbell: "barbell",
   dumbbell: "dumbbell",
@@ -117,14 +138,19 @@ async function lead(args) {
   let exercises = null;
   while (results.length < cases.length) {
     const start = results.length;
-    const run = await runWorker(args.upstream, cases.slice(start).map((c) => c.input));
+    const inputs = cases.slice(start).map((c) => ({ text: c.input, workout: c.workout ?? null }));
+    const run = await runWorker(args.upstream, inputs);
     if (run.exercises === null) {
       throw new Error(`the worker stopped before loading upstream: ${run.reason}`);
     }
     exercises = exercises || run.exercises;
     results.push(...run.results);
     if (run.reason !== null) {
-      results.push({ error: null, crash: run.reason, resolved: null });
+      const crashed = { error: null, crash: run.reason, resolved: null };
+      if (inputs[run.results.length].workout !== null) {
+        crashed.workout = { before: null, text: null, unsupported: null, crash: run.reason };
+      }
+      results.push(crashed);
     }
   }
   const named = cases.map((c, index) => ({ name: c.name, input: c.input, ...results[index] }));
@@ -157,8 +183,48 @@ function inputCases(dir) {
   walk(dir);
   const name = (file) => path.relative(dir, file).split(path.sep).join("/").replace(/\.wkl$/, "");
   return found
-    .map((file) => ({ name: name(file), input: fs.readFileSync(file, "utf8") }))
+    .map((file) => ({ name: name(file), input: fs.readFileSync(file, "utf8"), workout: readWorkout(file) }))
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
+function readWorkout(wkl) {
+  const file = wkl.replace(/\.wkl$/, ".workout.json");
+  if (!fs.existsSync(file)) return null;
+  let workout;
+  try {
+    workout = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch (error) {
+    throw new Error(`${file} isn't JSON: ${error.message}`);
+  }
+  if (!isWorkout(workout)) {
+    throw new Error(`${file} isn't a completed workout (see schemas/completed-workout.schema.json)`);
+  }
+  return workout;
+}
+
+function isWorkout(w) {
+  const object = (x) => x !== null && typeof x === "object";
+  const ordinal = (n) => Number.isInteger(n) && n >= 1;
+  const decimal = (s) => typeof s === "string" && /^[0-9]+(\.[0-9]+)?$/.test(s);
+  const nameOrNull = (s) => s === null || typeof s === "string";
+  const identity = (i) =>
+    object(i) &&
+    nameOrNull(i.label) &&
+    Array.isArray(i.names) &&
+    i.names.every((n) => typeof n === "string") &&
+    Array.isArray(i.equipment) &&
+    i.equipment.every(nameOrNull);
+  const weight = (x) => x === null || (object(x) && decimal(x.amount) && (x.unit === "lb" || x.unit === "kg"));
+  const set = (s) =>
+    object(s) &&
+    (s.variation === null || ordinal(s.variation)) &&
+    ordinal(s.set) &&
+    Number.isInteger(s.reps) &&
+    s.reps >= 0 &&
+    weight(s.weight) &&
+    (s.rpe === null || decimal(s.rpe));
+  const exercise = (e) => object(e) && identity(e.exercise) && Array.isArray(e.sets) && e.sets.every(set);
+  return object(w) && ordinal(w.week) && ordinal(w.day) && Array.isArray(w.exercises) && w.exercises.every(exercise);
 }
 
 function builtinCases(upstream) {
@@ -260,8 +326,10 @@ function work(upstream) {
   const up = loadUpstream(upstream);
   const write = (value) => fs.writeSync(RESULTS_FD, `${JSON.stringify(value)}\n`);
   write(up.exercises());
-  for (const input of inputs) {
-    write(evaluate(up, input));
+  for (const { text, workout } of inputs) {
+    const result = evaluate(up, text);
+    if (workout !== null) result.workout = result.error ? REJECTED_WORKOUT : perform(up, text, workout);
+    write(result);
   }
 }
 
@@ -271,6 +339,10 @@ function loadUpstream(upstream) {
   const program = load("src/pages/planner/models/plannerProgram");
   const { Settings_build } = load("src/models/settings");
   const { Exercise_all } = load("src/models/exercise");
+  const programs = load("src/models/program");
+  const plannerExercise = load("src/pages/planner/models/plannerProgramExercise");
+  const playground = load("src/playground/playground");
+  const noStats = () => ({ weight: {}, length: {}, percentage: {} });
   return {
     exercises: () =>
       Exercise_all(Settings_build().exercises).map((exercise) => {
@@ -281,6 +353,16 @@ function loadUpstream(upstream) {
     evaluateStored: (weeks, settings) =>
       evaluator.PlannerEvaluator_forceEvaluate({ vtype: "planner", name: "oracle", weeks }, settings),
     settings: () => Settings_build(),
+    fullText: (weeks) => program.PlannerProgram_generateFullText(weeks),
+    startWorkout: (weeks, week, day) => {
+      const planner = { vtype: "planner", name: "oracle", weeks };
+      const started = { ...programs.Program_create("oracle", "oracle"), planner };
+      const dayNumber = programs.Program_getDayNumber(planner, week, day);
+      return programs.Program_nextHistoryRecord(started, Settings_build(), noStats(), dayNumber);
+    },
+    presentedSetVariation: (e) => plannerExercise.PlannerProgramExercise_currentEvaluatedSetVariationIndex(e) + 1,
+    simulate: (text, week, day, commands) =>
+      playground.Playground_run({ programText: text, week, day, commands }, Settings_build(), noStats()),
   };
 }
 
@@ -328,6 +410,109 @@ function weeksFromStoredForm(up, text) {
   }));
 }
 
+class Unsupported extends Error {}
+
+function perform(up, text, workout) {
+  let before = null;
+  try {
+    return withFixedClockAndIds(() => {
+      const weeks = up.storedWeeks(text);
+      before = up.fullText(weeks);
+      const commands = [...workoutCommands(up, weeks, workout), "finish_workout()"];
+      const run = up.simulate(text, workout.week, workout.day, commands);
+      if (!run.success) throw new Error(String(run.error));
+      if (typeof run.data.updatedProgramText !== "string") {
+        throw new Error("upstream finished the workout without returning program text");
+      }
+      return { before, text: run.data.updatedProgramText, unsupported: null, crash: null };
+    });
+  } catch (error) {
+    const message = String((error && error.message) || error);
+    const unsupported = error instanceof Unsupported;
+    return { before, text: null, unsupported: unsupported ? message : null, crash: unsupported ? null : message };
+  }
+}
+
+// Upstream's workout simulation addresses exercises by their index in the
+// started workout and sets by their index within an exercise's working sets,
+// so we start the workout once here to match each listed exercise by identity.
+function workoutCommands(up, weeks, workout) {
+  const { week, day } = workout;
+  if (!weeks[week - 1]) throw new Unsupported(`the program has no week ${week}`);
+  if (!weeks[week - 1].days[day - 1]) throw new Unsupported(`week ${week} of the program has no day ${day}`);
+  const listed = up.evaluateStored(weeks, up.settings()).evaluatedWeeks[week - 1][day - 1];
+  if (!listed.success) {
+    throw new Error(`week ${week}, day ${day} failed in the stored form: ${listed.error.message}`);
+  }
+  const started = up.startWorkout(weeks, week, day);
+  if (started.week !== week || started.dayInWeek !== day) {
+    throw new Error(`upstream started week ${started.week}, day ${started.dayInWeek} instead`);
+  }
+  const presented = started.entries.map((entry) => {
+    const e = listed.data.find((candidate) => candidate.key === entry.programExerciseId);
+    if (!e) throw new Error(`upstream started an exercise the day doesn't list: ${entry.programExerciseId}`);
+    return { identity: JSON.stringify(identity(e)), variation: up.presentedSetVariation(e), sets: entry.sets.length };
+  });
+  const commands = [];
+  workout.exercises.forEach((done, index) => {
+    const which = `exercise ${index + 1} of the workout`;
+    const { label, names, equipment } = done.exercise;
+    const wanted = JSON.stringify({ label, names, equipment });
+    const places = presented.flatMap((p, place) => (p.identity === wanted ? [place] : []));
+    if (places.length !== 1) {
+      const count = places.length === 0 ? "no exercise" : "more than one exercise";
+      throw new Unsupported(`upstream presents ${count} on that day with the identity of ${which}`);
+    }
+    const { variation, sets } = presented[places[0]];
+    for (const set of done.sets) {
+      if (set.variation === null) {
+        throw new Unsupported(`${which} lists a warmup set, which upstream's workout simulation can't record`);
+      }
+      if (set.variation !== variation) {
+        const shown = `set variation ${variation}`;
+        throw new Unsupported(`upstream presents ${shown} of ${which} on that day, not set variation ${set.variation}`);
+      }
+      if (set.set > sets) {
+        throw new Unsupported(`upstream presents ${sets} sets of ${which} on that day, so it has no set ${set.set}`);
+      }
+      const at = `${places[0] + 1}, ${set.set}`;
+      commands.push(`change_reps(${at}, ${set.reps})`);
+      if (set.weight !== null) commands.push(`change_weight(${at}, ${Number(set.weight.amount)}${set.weight.unit})`);
+      if (set.rpe !== null) commands.push(`change_rpe(${at}, ${Number(set.rpe)})`);
+      commands.push(`complete_set(${at})`);
+    }
+  });
+  return commands;
+}
+
+// Started workouts record the current timestamp and upstream generates random
+// IDs, so both are pinned while a workout runs: `Date` returns WORKOUT_CLOCK_MS
+// and `Math.random` resets to the same deterministic sequence for every workout.
+function withFixedClockAndIds(run) {
+  const RealDate = global.Date;
+  const realRandom = Math.random;
+  function FixedDate(...args) {
+    if (!new.target) return new RealDate(WORKOUT_CLOCK_MS).toString();
+    return new RealDate(...(args.length === 0 ? [WORKOUT_CLOCK_MS] : args));
+  }
+  FixedDate.prototype = RealDate.prototype;
+  FixedDate.now = () => WORKOUT_CLOCK_MS;
+  FixedDate.parse = RealDate.parse;
+  FixedDate.UTC = RealDate.UTC;
+  let state = 1;
+  global.Date = FixedDate;
+  Math.random = () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 2 ** 32;
+  };
+  try {
+    return run();
+  } finally {
+    global.Date = RealDate;
+    Math.random = realRandom;
+  }
+}
+
 function requireNoUndefined(value, where) {
   if (value === undefined) {
     throw new Error(`upstream gave no value for ${where}, which the comparer would skip`);
@@ -347,13 +532,7 @@ function exercise(e) {
     current: Boolean(d.isCurrent),
   }));
   const shown = descriptions.find((d) => d.current) || descriptions[0];
-  const projected = {
-    exercise: {
-      label: e.label != null ? e.label.toLowerCase() : null,
-      names: variations.map((v) => v.name.toLowerCase()),
-      equipment: variations.map((v) => writtenEquipment(v.exerciseType && v.exerciseType.equipment)),
-    },
-  };
+  const projected = { exercise: identity(e) };
   // Upstream flags every marked variant and set variation. Workload reports which
   // one is current: the first marked. Which of several the app uses is a pending
   // in-app test, so only the first mark is compared.
@@ -383,6 +562,14 @@ function exercise(e) {
         setVariations: e.evaluatedSetVariations.map((v) => Boolean(v.isCurrent)),
       },
     },
+  };
+}
+
+function identity(e) {
+  return {
+    label: e.label != null ? e.label.toLowerCase() : null,
+    names: e.exerciseVariations.map((v) => v.name.toLowerCase()),
+    equipment: e.exerciseVariations.map((v) => writtenEquipment(v.exerciseType && v.exerciseType.equipment)),
   };
 }
 

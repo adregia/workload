@@ -1,6 +1,6 @@
 //! The completed workout: what an athlete did in one session, set by set. It's
-//! the input to [`evaluate`](crate::evaluate), and it's a public format so that
-//! workout logs can store the same record.
+//! the input to [`write_back`](crate::write_back()), and it's a public format so
+//! that workout logs can store the same record.
 //!
 //! # Rules
 //!
@@ -30,7 +30,7 @@
 //! - Reading is as strict as [`Program::from_json`](crate::model::Program::from_json):
 //!   every object has exactly the keys of its shape, in any order.
 //! - Whether the addresses exist in a program isn't checked here, because that
-//!   needs the program. [`evaluate`](crate::evaluate) checks it.
+//!   needs the program. [`write_back`](crate::write_back()) checks it.
 
 use std::collections::HashSet;
 use std::fmt;
