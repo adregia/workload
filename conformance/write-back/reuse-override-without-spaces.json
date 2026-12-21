@@ -1,0 +1,10 @@
+{
+  "rules": ["write-back.reuse-own-exercise"],
+  "diagnostics": [],
+  "exercises": [
+    {"name": "Bench Press", "equipment": "barbell"},
+    {"name": "Squat", "equipment": "barbell"}
+  ],
+  "resolution": [],
+  "written": "# Week 1\n## Day 1\nSquat / 2x5 / 3x5 / progress: lp(5lb)\nBench Press / ...Squat / 2x5 85lb / 2x5 85lb, 1x5 80lb\n"
+}

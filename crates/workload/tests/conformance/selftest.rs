@@ -6,6 +6,8 @@ use std::path::Path;
 
 use workload::json;
 
+use crate::check_untouched;
+
 const RULES: &str =
     r#"[{"id": "lines.blank", "rule": "An empty line is blank.", "source": "doc"}]"#;
 const CASE: &str = r#"{"rules": ["lines.blank"], "diagnostics": []}"#;
@@ -95,7 +97,7 @@ fn a_file_that_is_no_part_of_a_case_is_reported_unless_hidden() {
     ];
     assert_one(
         &suite_failures("stray-file", &files),
-        "conformance/notes.txt: not a case file; a case is a `.wkl` input and a `.json` expectation with the same name",
+        "conformance/notes.txt: not a case file; a case is a `.wkl` input and a `.json` expectation with the same name, and may have a `.workout.json` completed workout",
     );
 }
 
@@ -201,7 +203,7 @@ fn a_malformed_expectation_is_reported() {
         (
             "unknown-key",
             r#"{"rules": ["lines.blank"], "diagnostics": [], "three": {}}"#,
-            "unknown key `three`; a case has `rules` and `diagnostics`, and may have `tree`, `structure`, `model`, `exercises`, `equipment`, `resolution`, `resolved`, and `note`",
+            "unknown key `three`; a case has `rules` and `diagnostics`, and may have `tree`, `structure`, `model`, `exercises`, `equipment`, `resolution`, `resolved`, `written`, and `note`",
         ),
         (
             "resolved-without-exercises",
@@ -476,5 +478,164 @@ fn any_other_value_matches_only_when_equal() {
     for (expected, actual) in cases {
         let message = format!(": values differ\n  expected: {expected}\n  actual:   {actual}");
         assert_one(&mismatches(expected, actual), &message);
+    }
+}
+
+const PROGRESSING: &str = "# Base\n## Mon\nPlank / 3x30 10lb / progress: lp(5lb)\n";
+
+const DONE: &str = r#"{"week": 1, "day": 1, "exercises": [{"exercise": {"label": null, "names": ["plank"], "equipment": [null]}, "sets": [
+    {"variation": 1, "set": 1, "reps": 30, "weight": null, "rpe": null},
+    {"variation": 1, "set": 2, "reps": 30, "weight": null, "rpe": null},
+    {"variation": 1, "set": 3, "reps": 30, "weight": null, "rpe": null}
+]}]}"#;
+
+fn written_case(name: &str, expectation: &str, workout: Option<&str>) -> Vec<String> {
+    let mut files = vec![
+        ("rules.json", RULES),
+        ("lines/case.wkl", PROGRESSING),
+        ("lines/case.json", expectation),
+    ];
+    files.extend(workout.map(|workout| ("lines/case.workout.json", workout)));
+    suite_failures(name, &files)
+}
+
+fn expecting_written(text: &str) -> String {
+    format!(
+        r#"{{"rules": ["lines.blank"], "diagnostics": [], "exercises": ["Plank"], "resolution": [], "written": {}}}"#,
+        json::Value::from(text)
+    )
+}
+
+#[test]
+fn a_case_with_a_workout_expects_the_exact_text_written_back() {
+    let raised = "# Base\n## Mon\nPlank / 3x30 15lb / progress: lp(5lb)\n";
+    assert_eq!(
+        written_case("written-passes", &expecting_written(raised), Some(DONE)),
+        [""; 0]
+    );
+    assert_eq!(
+        written_case(
+            "written-differs",
+            &expecting_written(PROGRESSING),
+            Some(DONE)
+        ),
+        [format!(
+            "conformance/lines/case.json: written: the text differs\n  expected: {PROGRESSING:?}\n  actual:   {raised:?}"
+        )]
+    );
+    let elsewhere = DONE.replace(r#""day": 1"#, r#""day": 2"#);
+    assert_eq!(
+        written_case(
+            "written-errors",
+            &expecting_written(PROGRESSING),
+            Some(&elsewhere)
+        ),
+        ["conformance/lines/case.json: write-back: day: expected a day that the week has"]
+    );
+}
+
+#[test]
+fn a_malformed_write_back_case_is_reported() {
+    let at = "conformance/lines/case.json";
+    let without_written = r#"{"rules": ["lines.blank"], "diagnostics": [], "exercises": ["Plank"], "resolution": []}"#;
+    assert_eq!(
+        written_case("written-missing", without_written, Some(DONE)),
+        [format!(
+            "{at}: missing the key `written`, which a case with a `.workout.json` workout needs"
+        )]
+    );
+    assert_eq!(
+        written_case("workout-missing", &expecting_written(PROGRESSING), None),
+        [format!(
+            "{at}: `written` needs a `.workout.json` workout beside the case"
+        )]
+    );
+    assert_eq!(
+        written_case(
+            "workout-not-json",
+            &expecting_written(PROGRESSING),
+            Some("{")
+        ),
+        [format!(
+            "{at}: the `.workout.json` workout: invalid JSON at line 1, column 2: expected a key in double quotes, found the end of the input"
+        )]
+    );
+    assert_eq!(
+        written_case(
+            "workout-not-a-workout",
+            &expecting_written(PROGRESSING),
+            Some("{}")
+        ),
+        [format!(
+            "{at}: the `.workout.json` workout: missing key `week`"
+        )]
+    );
+    let number = r#"{"rules": ["lines.blank"], "diagnostics": [], "exercises": ["Plank"], "resolution": [], "written": 3}"#;
+    assert_eq!(
+        written_case("written-number", number, Some(DONE)),
+        [format!("{at}: written: expected a string, found 3")]
+    );
+    let without_exercises = format!(
+        r#"{{"rules": ["lines.blank"], "diagnostics": [], "written": {}}}"#,
+        json::Value::from(PROGRESSING)
+    );
+    assert_eq!(
+        written_case("written-without-exercises", &without_exercises, Some(DONE)),
+        [format!(
+            "{at}: `written` needs `exercises`, the exercise list that the resolver gets"
+        )]
+    );
+    let files = [
+        ("rules.json", RULES),
+        ("lines/a.wkl", "\n"),
+        ("lines/a.json", CASE),
+        ("lines/b.workout.json", DONE),
+    ];
+    assert_eq!(
+        suite_failures("workout-alone", &files),
+        ["conformance/lines/b.workout.json: no `conformance/lines/b.wkl` beside it"]
+    );
+}
+
+#[test]
+fn edits_are_in_the_order_of_the_text_and_leave_the_rest_as_the_input_has_it() {
+    let (input, text) = ("Plank / 3x5 100lb", "Plank / 3x5 105lb+");
+    assert_eq!(
+        check_untouched(input, text, &[(12..15, 12..15), (17..17, 17..18)]),
+        Ok(())
+    );
+    assert_eq!(check_untouched(input, input, &[]), Ok(()));
+    let differs = |at: &str, input: &str, written: &str| {
+        Err(format!(
+            "written: before the edit of {at}, the text differs from the input\n  input:   {input:?}\n  written: {written:?}"
+        ))
+    };
+    assert_eq!(
+        check_untouched(input, text, &[(17..17, 17..18)]),
+        differs("17..17 into 17..18", input, "Plank / 3x5 105lb")
+    );
+    assert_eq!(
+        check_untouched(input, text, &[(12..15, 12..15)]),
+        differs("17..17 into 18..18", "lb", "lb+")
+    );
+    assert_eq!(
+        check_untouched("abXcd", "aYbcd", &[(2..3, 1..2)]),
+        differs("2..3 into 1..2", "ab", "a"),
+        "each stretch is compared on its own"
+    );
+    let backwards = std::ops::Range { start: 15, end: 12 };
+    for (edits, at) in [
+        (vec![(12..15, 12..15), (5..6, 5..6)], "5..6 into 5..6"),
+        (
+            vec![(12..15, 12..15), (14..17, 15..18)],
+            "14..17 into 15..18",
+        ),
+        (vec![(12..15, 12..19)], "17..17 into 18..18"),
+        (vec![(backwards, 12..15)], "15..12 into 12..15"),
+    ] {
+        let message = format!(
+            "written: the edit of {at} is out of order, overlaps the one before it, or is out of bounds"
+        );
+        assert_eq!(check_untouched(input, text, &edits), Err(message));
     }
 }

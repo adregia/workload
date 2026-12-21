@@ -41,8 +41,8 @@ doc = false
 bench = false
 
 [[bin]]
-name = "evaluate"
-path = "fuzz_targets/evaluate.rs"
+name = "write_back"
+path = "fuzz_targets/write_back.rs"
 test = false
 doc = false
 bench = false

@@ -1,0 +1,9 @@
+{
+  "rules": ["write-back.zero-increase"],
+  "diagnostics": [],
+  "exercises": [
+    {"name": "Squat", "equipment": "barbell"}
+  ],
+  "resolution": [],
+  "written": "# Week 1\n## Day 1\nSquat / 3x5 110lb / progress: lp(0lb)\n"
+}

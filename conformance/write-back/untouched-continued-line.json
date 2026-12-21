@@ -1,0 +1,10 @@
+{
+  "rules": ["write-back.lp-counters"],
+  "note": "Preserving untouched bytes verbatim is Workload's own choice; upstream reprints every exercise line.",
+  "diagnostics": [],
+  "exercises": [
+    {"name": "Squat", "equipment": "barbell"}
+  ],
+  "resolution": [],
+  "written": "# Week 1\n## Day 1\nSquat / 3x5 100lb \\\n  / progress: lp(5lb, 3, 1)\n"
+}

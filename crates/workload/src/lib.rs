@@ -5,6 +5,7 @@
 //! public Liftoscript documentation and behavior observed in an unmodified
 //! Liftosaur build. See the clean-implementation rule in the README.
 
+mod amount;
 mod annotation;
 mod diagnostic;
 mod evaluate;
@@ -21,10 +22,11 @@ mod sets;
 #[cfg(test)]
 mod testing;
 mod workout;
+mod write_back;
 
 pub use annotation::{Annotations, Description, DescriptionContent, DescriptionReuse, Note};
 pub use diagnostic::{Diagnostic, Expected};
-pub use evaluate::{Change, Edit, EvaluateError, EvaluateExpected, Evaluation, evaluate};
+pub use evaluate::{EvaluateError, EvaluateExpected};
 pub use exercise::{ExerciseExpected, ExerciseLine, Section, SectionKind};
 pub use header::{Header, HeaderExpected, Position, Variant, WeekRange};
 pub use line::{Line, LineEnding, LineExpected, LineKind, Parse, Tree, parse};
@@ -45,6 +47,7 @@ pub use sets::{
     Decimal, Load, LoadUnit, Modifier, Overrides, Reps, Rpe, SetGroup, SetList, SetsExpected, Timer,
 };
 pub use workout::{CompletedExercise, CompletedSet, CompletedWorkout, Weight, WeightUnit};
+pub use write_back::{Edit, WriteBack, write_back};
 
 /// The current version of the `workload` crate.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -22,7 +22,23 @@
 
 use crate::diagnostic::Expected;
 use std::fmt;
+use std::hash::{Hash, Hasher};
 use std::ops::Range;
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Uncompared<T>(pub(crate) T);
+
+impl<T> PartialEq for Uncompared<T> {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl<T> Eq for Uncompared<T> {}
+
+impl<T> Hash for Uncompared<T> {
+    fn hash<H: Hasher>(&self, _: &mut H) {}
+}
 
 /// Numeric constraints expected by a parser when an error occurs.
 #[non_exhaustive]
@@ -239,6 +255,11 @@ impl<'a> Cursor<'a> {
     pub(crate) fn error_at(&self, start: usize, expected: impl Into<Expected>) -> SyntaxError {
         SyntaxError::at(self.text, start, expected)
     }
+
+    pub(crate) fn read_since(&self, start: usize) -> Range<usize> {
+        let read = self.text[start..self.pos].trim_end_matches(is_space_or_continuation);
+        start..start + read.len()
+    }
 }
 
 pub(crate) struct Nesting<'a> {
@@ -351,5 +372,27 @@ mod tests {
         assert_eq!(read("2.25"), Some("2.25"));
         assert_eq!(read(".kg"), None);
         assert_eq!(read("kg"), None);
+    }
+
+    #[test]
+    fn an_uncompared_value_takes_no_part_in_comparing_or_hashing() {
+        use std::collections::hash_map::DefaultHasher;
+        let hash = |spans: &Uncompared<Range<usize>>| {
+            let mut hasher = DefaultHasher::new();
+            spans.hash(&mut hasher);
+            hasher.finish()
+        };
+        let (here, there) = (Uncompared(0..3), Uncompared(5..9));
+        assert_eq!(here, there);
+        assert_eq!(hash(&here), hash(&there));
+    }
+
+    #[test]
+    fn the_text_read_leaves_out_the_spaces_and_continuations_after_it() {
+        let text = "5lb \\\n x";
+        let mut c = Cursor::new(text, 0, text.len());
+        c.advance(3);
+        c.skip_whitespace_and_continuations();
+        assert_eq!(c.read_since(0), 0..3);
     }
 }

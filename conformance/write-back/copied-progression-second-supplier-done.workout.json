@@ -1,0 +1,40 @@
+{
+  "week": 1,
+  "day": 2,
+  "exercises": [
+    {
+      "exercise": {
+        "label": null,
+        "names": [
+          "bench press"
+        ],
+        "equipment": [
+          "barbell"
+        ]
+      },
+      "sets": [
+        {
+          "variation": 1,
+          "set": 1,
+          "reps": 5,
+          "weight": null,
+          "rpe": null
+        },
+        {
+          "variation": 1,
+          "set": 2,
+          "reps": 5,
+          "weight": null,
+          "rpe": null
+        },
+        {
+          "variation": 1,
+          "set": 3,
+          "reps": 5,
+          "weight": null,
+          "rpe": null
+        }
+      ]
+    }
+  ]
+}

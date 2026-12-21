@@ -171,7 +171,7 @@ impl SetTimer {
     }
 }
 
-pub(super) fn variations(lists: &[SetList]) -> Vec<SetVariation<'_>> {
+pub(crate) fn variations(lists: &[SetList]) -> Vec<SetVariation<'_>> {
     let Some(current) = current(lists, SetList::is_current) else {
         return vec![SetVariation {
             list: None,

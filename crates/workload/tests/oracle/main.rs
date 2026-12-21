@@ -1,7 +1,9 @@
-//! Compares Workload with the results of an oracle run: for each case,
-//! whether both sides accept the program, where both reject it, and whether
-//! both resolve it the same way. `oracle/upstream.js` writes the results; see
-//! "Oracle runs" in the README.
+//! Compares Workload against the results of an oracle run: whether both sides
+//! accept each program, where both reject it, and whether both resolve it
+//! identically. For cases with a completed workout, it also compares the
+//! rewritten program text from both sides by resolving each with Workload's
+//! resolver and checking that the resulting programs match. `oracle/upstream.js`
+//! generates the results file; see "Oracle runs" in the README.
 
 #[path = "../common/mod.rs"]
 mod common;
@@ -16,9 +18,12 @@ use std::path::Path;
 use common::{expected_id, match_expectation};
 use workload::json::{self, Number, Object, Value};
 use workload::model::Program;
-use workload::{Diagnostic, Exercise, ExerciseList, ExerciseOrigin};
+use workload::{
+    CompletedWorkout, Diagnostic, EvaluateExpected, Exercise, ExerciseList, ExerciseOrigin,
+};
 
 const RESULTS: &str = "WORKLOAD_ORACLE_RESULTS";
+const INPUTS: &str = "WORKLOAD_ORACLE_INPUTS";
 
 /// The cases where Workload differs from upstream on purpose, each with the
 /// decision behind it. Such a case is still compared and shown in the report,
@@ -89,7 +94,9 @@ fn workload_matches_the_oracle_results() {
         io::stderr().write_all(note.as_bytes()).ok();
         return;
     };
-    let comparison = compare_and_write_report(Path::new(&results), &RECORDED_DECISIONS)
+    let inputs = env::var_os(INPUTS);
+    let inputs = inputs.as_deref().map(Path::new);
+    let comparison = compare_and_write_report(Path::new(&results), inputs, &RECORDED_DECISIONS)
         .unwrap_or_else(|error| panic!("{error}"));
     io::stderr()
         .write_all(format!("{}\n", comparison.summary).as_bytes())
@@ -114,6 +121,34 @@ struct Case {
     name: String,
     input: String,
     upstream: Upstream,
+    workout: Option<UpstreamWorkout>,
+}
+
+enum UpstreamWorkout {
+    Text(String),
+    Unsupported(String),
+    Crashed(String),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WorkoutOutcome {
+    Same,
+    Different,
+    Unsupported,
+    Crashed,
+    OutOfScope,
+}
+
+impl WorkoutOutcome {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Same => "same",
+            Self::Different => "different",
+            Self::Unsupported => "unsupported by the harness",
+            Self::Crashed => "crashed upstream",
+            Self::OutOfScope => "out of scope",
+        }
+    }
 }
 
 enum Upstream {
@@ -126,22 +161,27 @@ enum Upstream {
     Crashed(String),
 }
 
-fn compare_and_write_report(path: &Path, decisions: &[Decision]) -> Result<Comparison, String> {
+fn compare_and_write_report(
+    path: &Path,
+    inputs: Option<&Path>,
+    decisions: &[Decision],
+) -> Result<Comparison, String> {
     let shown = path.display();
     let text = fs::read_to_string(path).map_err(|e| format!("cannot read {shown}: {e}"))?;
     let value = json::parse(&text).map_err(|e| format!("{shown}: invalid JSON at {e}"))?;
     let results = Results::from_json(&value).map_err(|e| format!("{shown}: {e}"))?;
-    let comparison = compare(&results, decisions);
+    let comparison = compare(&results, inputs, decisions);
     let report = path.with_extension("report.txt");
     fs::write(&report, &comparison.report)
         .map_err(|e| format!("cannot write {}: {e}", report.display()))?;
     Ok(comparison)
 }
 
-fn compare(results: &Results, decisions: &[Decision]) -> Comparison {
+fn compare(results: &Results, inputs: Option<&Path>, decisions: &[Decision]) -> Comparison {
     let mut report = String::new();
     let mut different = 0;
     let mut decided = 0;
+    let mut workouts = Vec::new();
     for case in &results.cases {
         let mut differences = differences(case, &results.exercises);
         let decision = decisions.iter().find(|(name, _)| *name == case.name);
@@ -159,17 +199,39 @@ fn compare(results: &Results, decisions: &[Decision]) -> Comparison {
             }
         };
         different += usize::from(outcome == "different");
-        writeln!(report, "{}: {outcome}", case.name).expect("a String accepts writes");
+        let mut heading = format!("{}: {outcome}", case.name);
+        if let Some(workout) = &case.workout {
+            let (written, messages) = workout_differences(case, workout, results, inputs);
+            write!(heading, "; workout {}", written.name()).expect("a String accepts writes");
+            let messages = messages.into_iter();
+            differences.extend(messages.map(|message| format!("workout: {message}")));
+            workouts.push(written);
+        }
+        writeln!(report, "{heading}").expect("a String accepts writes");
         for line in differences.iter().flat_map(|difference| difference.lines()) {
             writeln!(report, "  {line}").expect("a String accepts writes");
         }
     }
+    let written = |outcome: WorkoutOutcome| workouts.iter().filter(|w| **w == outcome).count();
+    let workout_summary = if workouts.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "; {} workouts: {} same, {} different, {} unsupported by the harness, {} crashed upstream, {} out of scope",
+            workouts.len(),
+            written(WorkoutOutcome::Same),
+            written(WorkoutOutcome::Different),
+            written(WorkoutOutcome::Unsupported),
+            written(WorkoutOutcome::Crashed),
+            written(WorkoutOutcome::OutOfScope),
+        )
+    };
     let count = |kind: fn(&Upstream) -> bool| {
         let cases = results.cases.iter();
         cases.filter(|case| kind(&case.upstream)).count()
     };
     let summary = format!(
-        "{} cases ({} accepted, {} rejected, and {} crashed upstream): {} identical, {decided} recorded decisions, {different} different; upstream commit {}, dirty: {}",
+        "{} cases ({} accepted, {} rejected, and {} crashed upstream): {} identical, {decided} recorded decisions, {different} different{workout_summary}; upstream commit {}, dirty: {}",
         results.cases.len(),
         count(|upstream| matches!(upstream, Upstream::Accepted(_))),
         count(|upstream| matches!(upstream, Upstream::Rejected { .. })),
@@ -184,8 +246,201 @@ fn compare(results: &Results, decisions: &[Decision]) -> Comparison {
     Comparison {
         report,
         summary,
-        different,
+        different: different + written(WorkoutOutcome::Different),
     }
+}
+
+fn workout_differences(
+    case: &Case,
+    upstream: &UpstreamWorkout,
+    results: &Results,
+    inputs: Option<&Path>,
+) -> (WorkoutOutcome, Vec<String>) {
+    let expected = match upstream {
+        UpstreamWorkout::Unsupported(reason) => {
+            return (
+                WorkoutOutcome::Unsupported,
+                vec![format!("unsupported: {reason}")],
+            );
+        }
+        UpstreamWorkout::Crashed(crash) => {
+            return (
+                WorkoutOutcome::Crashed,
+                vec![format!("upstream crashed: {crash}")],
+            );
+        }
+        UpstreamWorkout::Text(text) => text,
+    };
+    let workout = match read_workout(&case.name, inputs) {
+        Ok(workout) => workout,
+        Err(error) => return (WorkoutOutcome::Different, vec![error]),
+    };
+    let parse = workload::parse(&case.input);
+    let program = Program::from_tree(&parse.tree);
+    let resolved = workload::resolve(&program, &results.exercises);
+    let written = workload::write_back(&parse.tree, &resolved, &workout);
+    let errors = written.errors.iter();
+    let errors: Vec<_> = errors.map(|error| format!("Workload: {error}")).collect();
+    if written
+        .errors
+        .iter()
+        .any(|error| out_of_scope(error.expected))
+    {
+        return (WorkoutOutcome::OutOfScope, errors);
+    }
+    if !errors.is_empty() {
+        return (WorkoutOutcome::Different, errors);
+    }
+    let texts = vec![
+        format!("upstream wrote:\n{}", quoted_lines(expected)),
+        format!("Workload wrote:\n{}", quoted_lines(written.text())),
+    ];
+    let (expected, actual) = match (
+        written_program(expected, &results.exercises),
+        written_program(written.text(), &results.exercises),
+    ) {
+        (Ok(expected), Ok(actual)) => (expected, actual),
+        (expected, actual) => {
+            let rejected = [("upstream's", expected), ("its own", actual)];
+            let rejected = rejected.into_iter().filter_map(|(whose, program)| {
+                let at = program.err()?;
+                Some(format!("Workload rejects {whose} text at {at}"))
+            });
+            let messages = rejected.chain(texts).collect();
+            return (WorkoutOutcome::Different, messages);
+        }
+    };
+    let mut messages = Vec::new();
+    match_expectation(&expected, &actual, "", &mut messages);
+    if messages.is_empty() {
+        return (WorkoutOutcome::Same, messages);
+    }
+    messages.extend(texts);
+    (WorkoutOutcome::Different, messages)
+}
+
+fn out_of_scope(expected: EvaluateExpected) -> bool {
+    matches!(
+        expected,
+        EvaluateExpected::IncreaseInWeight
+            | EvaluateExpected::WeightNotPercentage
+            | EvaluateExpected::IncreaseInUnit
+            | EvaluateExpected::WeightUsedInUnit
+            | EvaluateExpected::IncreaseInHalves
+            | EvaluateExpected::WeightInRange
+            | EvaluateExpected::CopiedProgressionOfOneKind
+    )
+}
+
+fn quoted_lines(text: &str) -> String {
+    let lines = text.lines().filter(|line| !line.trim().is_empty());
+    let lines = lines.map(|line| format!("  {line:?}"));
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+fn read_workout(name: &str, inputs: Option<&Path>) -> Result<CompletedWorkout, String> {
+    let inputs = inputs.ok_or(format!(
+        "the case has a workout, so {INPUTS} must name the folder of the inputs"
+    ))?;
+    let path = inputs.join(format!("{name}.workout.json"));
+    let shown = path.display();
+    let text = fs::read_to_string(&path).map_err(|e| format!("cannot read {shown}: {e}"))?;
+    let value = json::parse(&text).map_err(|e| format!("{shown}: invalid JSON at {e}"))?;
+    CompletedWorkout::from_json(&value).map_err(|e| format!("{shown}: {e}"))
+}
+
+fn written_program(text: &str, exercises: &ExerciseList) -> Result<Value, String> {
+    let parse = workload::parse(text);
+    let program = Program::from_tree(&parse.tree);
+    let structure = program.structure_errors();
+    let resolved = workload::resolve(&program, exercises);
+    let mut errors: Vec<&Diagnostic> = (parse.errors.iter())
+        .chain(&structure)
+        .chain(&resolved.errors)
+        .collect();
+    if !errors.is_empty() {
+        errors.sort_by_key(|error| (error.line, error.column));
+        return Err(positions(&errors));
+    }
+    let mut resolved = workload_side(resolved.to_json());
+    if let Value::Object(program) = &mut resolved {
+        let fields = program
+            .fields()
+            .iter()
+            .filter(|(key, _)| key != "progressions");
+        *program = Object::new(fields.cloned().collect()).expect("the keys were unique");
+    }
+    for_each_exercise(&mut resolved, |exercise| {
+        let fields = exercise.fields().iter();
+        let fields = fields.filter(|(key, _)| key != "span");
+        let mut fields: Vec<_> = fields.cloned().collect();
+        for (key, value) in &mut fields {
+            match key.as_str() {
+                "progression" => *value = by_effect(value),
+                "variants" => *value = current_marks(value),
+                _ => {}
+            }
+        }
+        *exercise = Object::new(fields).expect("the keys were unique");
+    });
+    Ok(resolved)
+}
+
+fn current_marks(variants: &Value) -> Value {
+    let Value::Array(variants) = variants else {
+        return variants.clone();
+    };
+    let marks = variants.iter();
+    let marks = marks.map(|variant| variant.get("current").cloned().unwrap_or(Value::Null));
+    Value::Array(marks.collect())
+}
+
+fn by_effect(progression: &Value) -> Value {
+    if progression.get("kind") != Some(&Value::from("lp")) {
+        return progression.clone();
+    }
+    let count = |key: &str, default: i64| match progression.get(key) {
+        Some(Value::Number(number)) => number.as_str().parse().unwrap_or(default),
+        _ => default,
+    };
+    let number = |count: i64| Value::Number(Number::new(&count.to_string()).expect("a count"));
+    let decrease = progression.get("decrease").filter(|decrease| {
+        let amount = decrease.get("amount").map(|amount| match amount {
+            Value::Number(amount) => amount.as_str().parse::<f64>().unwrap_or(0.0),
+            _ => 0.0,
+        });
+        amount.is_some_and(|amount| amount > 0.0)
+    });
+    let failed_needed = count("failedAttemptsNeeded", 1);
+    let mut fields = vec![
+        ("kind".to_owned(), Value::from("lp")),
+        (
+            "increase".to_owned(),
+            progression.get("increase").cloned().unwrap_or(Value::Null),
+        ),
+        (
+            "attemptsNeeded".to_owned(),
+            number(count("attemptsNeeded", 1).max(1)),
+        ),
+        (
+            "currentAttempt".to_owned(),
+            number(count("currentAttempt", 0)),
+        ),
+    ];
+    if let (Some(decrease), true) = (decrease, failed_needed > 0) {
+        fields.extend([
+            ("decrease".to_owned(), decrease.clone()),
+            (
+                "failedAttemptsNeeded".to_owned(),
+                number(failed_needed.max(1)),
+            ),
+            (
+                "currentFailedAttempt".to_owned(),
+                number(count("currentFailedAttempt", 0)),
+            ),
+        ]);
+    }
+    Value::Object(Object::new(fields).expect("the keys are unique"))
 }
 
 fn differences(case: &Case, exercises: &ExerciseList) -> Vec<String> {
@@ -472,10 +727,37 @@ impl Case {
                 ));
             }
         };
+        let workout = match value.get("workout") {
+            None | Some(Value::Null) => None,
+            Some(workout) => Some(
+                UpstreamWorkout::from_json(workout)
+                    .map_err(|error| format!("{name}: workout: {error}"))?,
+            ),
+        };
         Ok(Self {
             name,
             input,
             upstream,
+            workout,
         })
+    }
+}
+
+impl UpstreamWorkout {
+    fn from_json(value: &Value) -> Result<Self, String> {
+        let field = |key: &str| match value.get(key) {
+            Some(Value::String(text)) => Ok(Some(text.clone())),
+            Some(Value::Null) => Ok(None),
+            _ => Err(format!("{key}: expected a string or null")),
+        };
+        match (field("text")?, field("unsupported")?, field("crash")?) {
+            (Some(text), None, None) => Ok(Self::Text(text)),
+            (None, Some(reason), None) => Ok(Self::Unsupported(reason)),
+            (None, None, Some(crash)) => Ok(Self::Crashed(crash)),
+            _ => Err(
+                "expected exactly one of `text`, `unsupported`, and `crash` to be set, and the others null"
+                    .to_owned(),
+            ),
+        }
     }
 }

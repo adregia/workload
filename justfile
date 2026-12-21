@@ -115,6 +115,7 @@ oracle upstream inputs="":
     compare() {
         "{{just_executable()}}" _oracle-upstream {{quote(upstream)}} "$1" "$(realpath "$2")"
         WORKLOAD_ORACLE_RESULTS="{{justfile_directory()}}/target/oracle/$1.json" \
+        WORKLOAD_ORACLE_INPUTS="$(realpath "$2")" \
             cargo test -p workload --test oracle --locked -- --exact workload_matches_the_oracle_results
     }
     if [ -n {{quote(inputs)}} ]; then

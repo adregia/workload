@@ -161,11 +161,12 @@
 //!   equal value. (Our own choice.)
 
 use crate::scan::{
-    Cursor, Number, NumberExpected, STANDALONE, SyntaxError, Trimmed, is_space,
+    Cursor, Number, NumberExpected, STANDALONE, SyntaxError, Trimmed, Uncompared, is_space,
     is_space_or_continuation, is_word_character,
 };
 use std::fmt;
 use std::mem;
+use std::ops::Range;
 
 /// The characters that start nothing in a set list. An error for text that
 /// starts with one is always at that character.
@@ -229,6 +230,7 @@ pub struct SetList {
     current: bool,
     groups: Vec<SetGroup>,
     wide: Vec<Vec<Modifier>>,
+    wide_spans: Uncompared<Vec<Vec<Range<usize>>>>,
 }
 
 impl SetList {
@@ -248,6 +250,10 @@ impl SetList {
     pub fn section_wide(&self) -> &[Vec<Modifier>] {
         &self.wide
     }
+
+    pub(crate) fn section_wide_spans(&self) -> &[Vec<Range<usize>>] {
+        &self.wide_spans.0
+    }
 }
 
 impl fmt::Display for SetList {
@@ -264,6 +270,7 @@ impl fmt::Display for SetList {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Overrides {
     groups: Vec<Vec<Modifier>>,
+    spans: Uncompared<Vec<Vec<Range<usize>>>>,
 }
 
 impl Overrides {
@@ -272,6 +279,10 @@ impl Overrides {
     /// in a section of its own.
     pub fn groups(&self) -> &[Vec<Modifier>] {
         &self.groups
+    }
+
+    pub(crate) fn spans(&self) -> &[Vec<Range<usize>>] {
+        &self.spans.0
     }
 }
 
@@ -457,6 +468,14 @@ pub struct SetGroup {
     reps: Reps,
     second: Option<(u32, bool, Reps)>,
     modifiers: Vec<Modifier>,
+    spans: Uncompared<GroupSpans>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct GroupSpans {
+    pub(crate) group: Range<usize>,
+    pub(crate) count_and_reps: Range<usize>,
+    pub(crate) modifiers: Vec<Range<usize>>,
 }
 
 impl SetGroup {
@@ -486,6 +505,10 @@ impl SetGroup {
     /// The group's modifiers in written order.
     pub fn modifiers(&self) -> &[Modifier] {
         &self.modifiers
+    }
+
+    pub(crate) fn spans(&self) -> &GroupSpans {
+        &self.spans.0
     }
 }
 
@@ -590,6 +613,10 @@ pub struct Load {
 }
 
 impl Load {
+    pub(crate) fn new(amount: Decimal, unit: LoadUnit, ask: bool) -> Self {
+        Self { amount, unit, ask }
+    }
+
     /// The numeric magnitude of the load.
     pub fn amount(&self) -> &Decimal {
         &self.amount
@@ -744,19 +771,23 @@ fn plus(on: bool) -> &'static str {
 pub(crate) fn parse(c: &mut Cursor<'_>) -> Result<SetList, SyntaxError> {
     let current = c.eat("!");
     let (groups, wide) = groups(c, Place::SetList, Unreadable::AtItsText)?;
+    let (wide, wide_spans) = wide.into_iter().unzip();
     Ok(SetList {
         current,
         groups,
         wide,
+        wide_spans: Uncompared(wide_spans),
     })
 }
 
 pub(crate) fn warmup(c: &mut Cursor<'_>, after_colon: usize) -> Result<SetList, SyntaxError> {
     let (groups, wide) = groups(c, Place::Warmup, Unreadable::After(after_colon, true))?;
+    let (wide, wide_spans) = wide.into_iter().unzip();
     Ok(SetList {
         current: false,
         groups,
         wide,
+        wide_spans: Uncompared(wide_spans),
     })
 }
 
@@ -777,6 +808,8 @@ fn section_wide_parts(
     let end = c.pos() + c.rest().len();
     let mut groups = Vec::new();
     let mut group = Vec::new();
+    let mut spans = Vec::new();
+    let mut group_spans = Vec::new();
     loop {
         c.skip_whitespace_and_continuations();
         let start = c.pos();
@@ -802,7 +835,10 @@ fn section_wide_parts(
             _ => error,
         })?;
         match (modifier, after_separator) {
-            (Some(modifier), _) => group.push(modifier),
+            (Some(modifier), _) => {
+                group.push(modifier);
+                group_spans.push(c.read_since(start));
+            }
             (None, after) if after.is_some() || group.is_empty() => {
                 // A part with no value is an error immediately after its
                 // separator.
@@ -815,12 +851,17 @@ fn section_wide_parts(
             }
             (None, _) => {
                 groups.push(group);
-                return Ok(Overrides { groups });
+                spans.push(group_spans);
+                return Ok(Overrides {
+                    groups,
+                    spans: Uncompared(spans),
+                });
             }
         }
         c.skip_whitespace_and_continuations();
         if c.eat(",") {
             groups.push(mem::take(&mut group));
+            spans.push(mem::take(&mut group_spans));
             after = Some(c.pos());
         }
     }
@@ -862,13 +903,13 @@ impl Place {
     }
 }
 
-/// The groups of a set list, and the modifiers of its groups that have no count
-/// and reps.
+type WideParts = Vec<(Vec<Modifier>, Vec<Range<usize>>)>;
+
 fn groups(
     c: &mut Cursor<'_>,
     place: Place,
     mut unreadable: Unreadable,
-) -> Result<(Vec<SetGroup>, Vec<Vec<Modifier>>), SyntaxError> {
+) -> Result<(Vec<SetGroup>, WideParts), SyntaxError> {
     let mut groups = Vec::new();
     let mut wide = Vec::new();
     let end = c.pos() + c.rest().len();
@@ -878,7 +919,7 @@ fn groups(
         let token = unreadable_token(c, place);
         match group(c, place) {
             Ok(Group::Sets(group)) => groups.push(group),
-            Ok(Group::Modifiers(modifiers)) => wide.push(modifiers),
+            Ok(Group::Modifiers(modifiers, spans)) => wide.push((modifiers, spans)),
             Err(error) => {
                 let (Unreadable::After(before, or_a_word), Some(token)) = (unreadable, token)
                 else {
@@ -996,8 +1037,7 @@ fn eat_plus(c: &mut Cursor<'_>) -> bool {
 /// One group of a set list.
 enum Group {
     Sets(SetGroup),
-    /// A group of modifiers only, with no count and reps.
-    Modifiers(Vec<Modifier>),
+    Modifiers(Vec<Modifier>, Vec<Range<usize>>),
 }
 
 fn group(c: &mut Cursor<'_>, place: Place) -> Result<Group, SyntaxError> {
@@ -1005,8 +1045,10 @@ fn group(c: &mut Cursor<'_>, place: Place) -> Result<Group, SyntaxError> {
     let group_start = c.pos();
     let mut sets = Vec::new();
     let mut modifiers = Vec::new();
+    let mut spans = GroupSpans::default();
     loop {
         c.skip_whitespace_and_continuations();
+        let start = c.pos();
         let sign = sign(c);
         let modifier = match c.number() {
             Some(number) => match measured(c, &number, sign, place)? {
@@ -1036,6 +1078,9 @@ fn group(c: &mut Cursor<'_>, place: Place) -> Result<Group, SyntaxError> {
                             return Err(bare_number(c, &number, c.pos() > plus, expected));
                         }
                     };
+                    if sets.is_empty() {
+                        spans.count_and_reps = c.read_since(start);
+                    }
                     sets.push(set);
                     continue;
                 }
@@ -1045,8 +1090,10 @@ fn group(c: &mut Cursor<'_>, place: Place) -> Result<Group, SyntaxError> {
                 None => break,
             },
         };
+        spans.modifiers.push(c.read_since(start));
         modifiers.push(modifier);
     }
+    spans.group = c.read_since(group_start);
     if place == Place::Warmup && !is_one_load_and_one_rest(&modifiers) {
         return Err(c.error_at(group_start, SetsExpected::WarmupOnce));
     }
@@ -1054,12 +1101,15 @@ fn group(c: &mut Cursor<'_>, place: Place) -> Result<Group, SyntaxError> {
     let mut sets = sets.into_iter();
     let Some((count, _, reps)) = sets.next() else {
         return match place {
-            Place::SetList if !modifiers.is_empty() => Ok(Group::Modifiers(modifiers)),
+            Place::SetList if !modifiers.is_empty() => {
+                Ok(Group::Modifiers(modifiers, spans.modifiers))
+            }
             Place::Warmup if weighted => Ok(Group::Sets(SetGroup {
                 count: 1,
                 reps: Reps::exactly(1),
                 second: None,
                 modifiers,
+                spans: Uncompared(spans),
             })),
             _ => Err(c.error_at(group_start, SetsExpected::CountAndReps)),
         };
@@ -1069,6 +1119,7 @@ fn group(c: &mut Cursor<'_>, place: Place) -> Result<Group, SyntaxError> {
         reps,
         second: sets.next(),
         modifiers,
+        spans: Uncompared(spans),
     }))
 }
 

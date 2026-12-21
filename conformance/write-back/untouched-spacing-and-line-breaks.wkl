@@ -1,0 +1,16 @@
+#   Base  
+##	Day A
+
+// Keep the bar close.
+/// A private note
+top:  Squat ,  barbell[1-2] /  3x5   100lb  /progress:lp(5lb) / warmup : 1x5 50lb
+Bench Press / 3x8 60lb \
+  / 90s
+
+
+Deadlift / 1x5 200lb / progress: custom(step: 5lb) {~
+  // nothing
+~}
+# Deload
+## Day A
+Bench Press / 2x8 50lb
