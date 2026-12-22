@@ -1,0 +1,18 @@
+{
+  "week": 1,
+  "day": 1,
+  "exercises": [
+    {
+      "exercise": {
+        "label": null,
+        "names": ["front squat"],
+        "equipment": [null]
+      },
+      "sets": [
+        { "variation": 1, "set": 1, "reps": 5, "weight": { "amount": "100", "unit": "kg" }, "rpe": null },
+        { "variation": 1, "set": 2, "reps": 5, "weight": { "amount": "100", "unit": "kg" }, "rpe": null },
+        { "variation": 1, "set": 3, "reps": 5, "weight": { "amount": "100", "unit": "kg" }, "rpe": null }
+      ]
+    }
+  ]
+}

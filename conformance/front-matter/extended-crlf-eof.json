@@ -1,0 +1,26 @@
+{
+  "rules": ["front-matter.extended-accepted"],
+  "mode": "extended",
+  "diagnostics": [],
+  "structure": [],
+  "tree": {
+    "lines": [
+      {
+        "kind": "front-matter",
+        "text": "---\r\ntitle: Peak\r\n---",
+        "ending": "eof",
+        "frontMatter": "title: Peak\r\n"
+      }
+    ]
+  },
+  "model": {
+    "frontMatter": {
+      "span": {
+        "start": { "line": 1, "column": 0 },
+        "end": { "line": 3, "column": 3 }
+      },
+      "text": "title: Peak\r\n"
+    },
+    "weeks": []
+  }
+}

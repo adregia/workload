@@ -1,0 +1,26 @@
+{
+  "rules": ["front-matter.strict-rejected"],
+  "mode": "strict",
+  "note": "In strict mode, an unclosed leading `---` falls through to ordinary line classification instead of opening front matter.",
+  "diagnostics": [],
+  "structure": [
+    {
+      "line": 1,
+      "column": 0,
+      "found": "---",
+      "expected": "program.day-line",
+      "week": null
+    }
+  ],
+  "tree": {
+    "lines": [
+      { "kind": "exercise", "text": "---", "ending": "lf" },
+      { "kind": "week", "text": "# Week 1", "ending": "lf" },
+      { "kind": "day", "text": "## Lower", "ending": "lf" },
+      { "kind": "exercise", "text": "Front Squat / 3x5", "ending": "lf" }
+    ]
+  },
+  "model": {
+    "frontMatter": null
+  }
+}

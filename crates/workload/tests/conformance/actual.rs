@@ -38,12 +38,14 @@ fn diagnostic(diagnostic: &Diagnostic) -> Value {
 
 fn line(line: &Line) -> Value {
     let kind = match line.kind() {
+        LineKind::FrontMatter => "front-matter",
         LineKind::Blank => "blank",
         LineKind::Week => "week",
         LineKind::Day => "day",
         LineKind::Note => "note",
         LineKind::Description => "description",
         LineKind::Exercise => "exercise",
+        other => panic!("the conformance suite does not handle line kind {other:?}"),
     };
     let ending = match line.ending() {
         LineEnding::Eof => "eof",
@@ -55,6 +57,9 @@ fn line(line: &Line) -> Value {
         ("text", line.text().into()),
         ("ending", ending.into()),
     ];
+    if line.kind() == LineKind::FrontMatter {
+        fields.push(("frontMatter", line.front_matter().into()));
+    }
     if let Some(exercise) = line.exercise() {
         let sections = array(exercise.sections(), |s| section(line.text(), s));
         fields.push(("header", exercise.header().map(header).into()));
@@ -542,6 +547,14 @@ mod tests {
             (
                 Expected::Line(LineExpected::ScriptBlockClose),
                 "line.script-block-close",
+            ),
+            (
+                Expected::Line(LineExpected::FrontMatterClose),
+                "line.front-matter-close",
+            ),
+            (
+                Expected::Line(LineExpected::NoFrontMatter),
+                "line.no-front-matter",
             ),
             (
                 Expected::Exercise(ExerciseExpected::SectionBeforeContinuation),

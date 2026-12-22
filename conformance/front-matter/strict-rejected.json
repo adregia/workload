@@ -1,0 +1,33 @@
+{
+  "rules": ["front-matter.strict-rejected"],
+  "mode": "strict",
+  "diagnostics": [
+    {
+      "line": 1,
+      "column": 0,
+      "found": "---",
+      "expected": "line.no-front-matter",
+      "week": null
+    }
+  ],
+  "structure": [],
+  "tree": {
+    "lines": [
+      {
+        "kind": "front-matter",
+        "frontMatter": null
+      },
+      { "kind": "week", "text": "# Week 1" },
+      { "kind": "day", "text": "## Lower" },
+      { "kind": "exercise", "text": "Front Squat / 3x5 100kg" }
+    ]
+  },
+  "model": {
+    "frontMatter": null,
+    "weeks": [
+      {
+        "heading": { "name": "Week 1" }
+      }
+    ]
+  }
+}

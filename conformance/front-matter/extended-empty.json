@@ -1,0 +1,20 @@
+{
+  "rules": ["front-matter.extended-accepted"],
+  "mode": "extended",
+  "diagnostics": [],
+  "structure": [],
+  "model": {
+    "frontMatter": {
+      "span": {
+        "start": { "line": 1, "column": 0 },
+        "end": { "line": 2, "column": 4 }
+      },
+      "text": ""
+    },
+    "weeks": [
+      {
+        "heading": { "name": "Week 1" }
+      }
+    ]
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "rules": ["front-matter.extended-accepted"],
+  "mode": "extended",
+  "diagnostics": [],
+  "structure": [],
+  "tree": {
+    "lines": [
+      {
+        "kind": "front-matter",
+        "text": "---\ntitle: Base Accumulation\nauthor: Coach\n---",
+        "ending": "lf",
+        "frontMatter": "title: Base Accumulation\nauthor: Coach\n"
+      },
+      { "kind": "week", "text": "# Week 1", "ending": "lf" },
+      { "kind": "day", "text": "## Lower", "ending": "lf" },
+      { "kind": "exercise", "text": "Front Squat / 3x5 100kg", "ending": "lf" }
+    ]
+  },
+  "model": {
+    "frontMatter": {
+      "span": {
+        "start": { "line": 1, "column": 0 },
+        "end": { "line": 4, "column": 3 }
+      },
+      "text": "title: Base Accumulation\nauthor: Coach\n"
+    },
+    "weeks": [
+      {
+        "heading": {
+          "name": "Week 1",
+          "span": {
+            "start": { "line": 5, "column": 0 },
+            "end": { "line": 5, "column": 8 }
+          }
+        }
+      }
+    ]
+  },
+  "exercises": ["Front Squat"],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "week": 1,
+        "name": "Week 1",
+        "days": [
+          {
+            "day": 1,
+            "name": "Lower",
+            "exercises": [
+              {
+                "exercise": {
+                  "label": null,
+                  "names": ["front squat"],
+                  "equipment": [null]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

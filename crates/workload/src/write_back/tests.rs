@@ -897,3 +897,22 @@ fn a_removed_override_section_leaves_a_header_that_ends_in_a_backslash_whole() {
         assert_eq!(exercise_lines(written.text()), [expected], "{line}");
     }
 }
+
+#[test]
+fn write_back_preserves_front_matter_in_extended_mode() {
+    let source =
+        "---\ntitle: Block A\n---\n# Base\n## Mon\nPlank / 3x30 10lb / progress: lp(5lb)\n";
+    let expected =
+        "---\ntitle: Block A\n---\n# Base\n## Mon\nPlank / 3x30 15lb / progress: lp(5lb)\n";
+    let parsed = crate::parse_with_mode(source, crate::ParseMode::Extended);
+    assert_eq!(parsed.errors, []);
+    let program = Program::from_tree(&parsed.tree);
+    let list = ExerciseList::new([Exercise::new("Plank", ExerciseOrigin::Custom)]);
+    let resolved = resolve(&program, &list);
+    let done = with_weights("1", &[(30, "10lb"), (30, "10lb"), (30, "10lb")]);
+    let completed = workout(&session(1, 1, &[did("plank", &done)]));
+    let written = write_back(&parsed.tree, &resolved, &completed);
+    assert_eq!(written.errors, []);
+    assert_eq!(written.text(), expected);
+    assert_untouched(source, &written);
+}

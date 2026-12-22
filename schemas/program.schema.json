@@ -5,12 +5,25 @@
   "$ref": "#/$defs/Program",
   "$defs": {
     "Program": {
-      "description": "A complete program, containing its weeks in source order.",
+      "description": "A complete program, containing any leading front matter block (accepted in extended mode) and its weeks in source order.",
       "type": "object",
-      "required": ["weeks"],
+      "required": ["frontMatter", "weeks"],
       "additionalProperties": false,
       "properties": {
+        "frontMatter": {
+          "anyOf": [{ "$ref": "#/$defs/FrontMatter" }, { "type": "null" }]
+        },
         "weeks": { "type": "array", "items": { "$ref": "#/$defs/Week" } }
+      }
+    },
+    "FrontMatter": {
+      "description": "Opaque document metadata enclosed between leading `---` fence lines in extended mode.",
+      "type": "object",
+      "required": ["span", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "span": { "$ref": "#/$defs/Span" },
+        "text": { "type": "string" }
       }
     },
     "Week": {

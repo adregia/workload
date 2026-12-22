@@ -61,8 +61,24 @@
 //!   written above it as [`Annotations`], along with any notes. (Our own
 //!   choice for the notes.) Other line kinds carry no annotations; see the
 //!   annotation module for the attachment and parsing rules.
+//! - A leading front matter block is a Workload extension (our own choice):
+//!   an opening physical line at the very start of the document consisting of
+//!   `---` followed only by spaces or tabs, zero or more opaque UTF-8 lines,
+//!   and a closing line consisting of `---` followed only by spaces or tabs.
+//!   - In [`ParseMode::Extended`], a closed front matter block is accepted as
+//!     a single [`LineKind::FrontMatter`] logical line, and an opening `---`
+//!     with no closing `---` consumes the rest of the input and emits a single
+//!     [`LineExpected::FrontMatterClose`] diagnostic at line 1, column 0.
+//!   - In [`ParseMode::Strict`] (the default), a closed front matter block is
+//!     rejected with a single [`LineExpected::NoFrontMatter`] diagnostic at
+//!     line 1, column 0 while still consuming the block as
+//!     [`LineKind::FrontMatter`] so the rest of the program parses without
+//!     cascading errors. An unclosed leading `---` in strict mode falls
+//!     through to normal line classification, preserving strict compatibility
+//!     with upstream Liftoscript.
 
 use std::fmt;
+use std::ops::Range;
 
 use crate::annotation::{Annotations, Gap, Pending};
 use crate::diagnostic::{Diagnostic, Locator};
@@ -70,31 +86,106 @@ use crate::exercise::{self, ExerciseExpected, ExerciseLine, LineEnd};
 use crate::property::BeforeScript;
 use crate::scan::{SyntaxError, Trimmed, is_space, script_block_end};
 
+/// Controls whether Workload extensions beyond strict Liftoscript
+/// compatibility are accepted during parsing.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ParseMode {
+    /// Strict Liftoscript compatibility mode (the default). Front matter is
+    /// rejected.
+    #[default]
+    Strict,
+    /// Extended mode, accepting a leading `---` front matter block before the
+    /// program body.
+    Extended,
+}
+
 /// Syntax elements expected by the line layer when an error occurs.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LineExpected {
     /// A closing `~}` for a script block that was opened but never closed.
     ScriptBlockClose,
+    /// A closing `---` line for a front matter block opened at the start of
+    /// the document in extended mode.
+    FrontMatterClose,
+    /// A program without front matter when parsing in strict mode.
+    NoFrontMatter,
 }
 
 impl fmt::Display for LineExpected {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::ScriptBlockClose => "`~}` to close the script block",
+            Self::FrontMatterClose => "`---` to close the front matter block",
+            Self::NoFrontMatter => {
+                "a program without front matter (front matter requires extended mode)"
+            }
         })
     }
 }
 
-/// Splits `source` into classified logical lines, parses each exercise line,
-/// and attaches preceding descriptions and notes to the line below them.
-/// Any errors encountered are collected in [`Parse::errors`].
+/// Splits `source` into classified logical lines in [`ParseMode::Strict`],
+/// parses each exercise line, and attaches preceding descriptions and notes to
+/// the line below them. Any errors encountered are collected in
+/// [`Parse::errors`].
 pub fn parse(source: &str) -> Parse {
+    parse_with_mode(source, ParseMode::Strict)
+}
+
+/// Splits `source` into classified logical lines using the specified
+/// [`ParseMode`], parses each exercise line, and attaches preceding
+/// descriptions and notes to the line below them. Any errors encountered are
+/// collected in [`Parse::errors`].
+pub fn parse_with_mode(source: &str, mode: ParseMode) -> Parse {
     let mut lines = Vec::new();
     let mut errors = Vec::new();
     let mut locator = Locator::new(source);
     let mut pending = Pending::default();
     let mut start = 0;
+    if let Some(scan) = scan_front_matter(source) {
+        match (mode, scan) {
+            (ParseMode::Extended, FrontMatterScan::Closed { end, body }) => {
+                let (text, ending) = split_ending(&source[..end]);
+                lines.push(Line {
+                    kind: LineKind::FrontMatter,
+                    text: text.to_owned(),
+                    ending,
+                    exercise: None,
+                    annotations: None,
+                    front_matter: Some(source[body].to_owned()),
+                });
+                start = end;
+            }
+            (ParseMode::Extended, FrontMatterScan::Unclosed) => {
+                let (text, ending) = split_ending(source);
+                errors.push(locator.diagnostic(0, 3, LineExpected::FrontMatterClose.into()));
+                lines.push(Line {
+                    kind: LineKind::FrontMatter,
+                    text: text.to_owned(),
+                    ending,
+                    exercise: None,
+                    annotations: None,
+                    front_matter: None,
+                });
+                start = source.len();
+            }
+            (ParseMode::Strict, FrontMatterScan::Closed { end, .. }) => {
+                let (text, ending) = split_ending(&source[..end]);
+                errors.push(locator.diagnostic(0, 3, LineExpected::NoFrontMatter.into()));
+                lines.push(Line {
+                    kind: LineKind::FrontMatter,
+                    text: text.to_owned(),
+                    ending,
+                    exercise: None,
+                    annotations: None,
+                    front_matter: None,
+                });
+                start = end;
+            }
+            (ParseMode::Strict, FrontMatterScan::Unclosed) => {}
+        }
+    }
     while start < source.len() {
         let physical_end = physical_line_end(source, start);
         let kind = classify(split_ending(&source[start..physical_end]).0);
@@ -108,7 +199,7 @@ pub fn parse(source: &str) -> Parse {
         let (text, ending) = split_ending(&source[start..end]);
         let index = lines.len();
         let annotations = match kind {
-            LineKind::Blank => {
+            LineKind::Blank | LineKind::FrontMatter => {
                 pending.gap();
                 None
             }
@@ -161,13 +252,50 @@ pub fn parse(source: &str) -> Parse {
             ending,
             exercise,
             annotations,
+            front_matter: None,
         });
         start = end;
     }
     Parse {
-        tree: Tree { lines },
+        tree: Tree { lines, mode },
         errors,
     }
+}
+
+enum FrontMatterScan {
+    Closed { end: usize, body: Range<usize> },
+    Unclosed,
+}
+
+fn scan_front_matter(source: &str) -> Option<FrontMatterScan> {
+    let first_end = physical_line_end(source, 0);
+    let (first_line, first_ending) = split_ending(&source[..first_end]);
+    if !is_front_matter_fence(first_line) {
+        return None;
+    }
+    if first_ending == LineEnding::Eof {
+        return Some(FrontMatterScan::Unclosed);
+    }
+    let body_start = first_end;
+    let mut pos = first_end;
+    while pos < source.len() {
+        let line_end = physical_line_end(source, pos);
+        let (physical, _) = split_ending(&source[pos..line_end]);
+        if is_front_matter_fence(physical) {
+            return Some(FrontMatterScan::Closed {
+                end: line_end,
+                body: body_start..pos,
+            });
+        }
+        pos = line_end;
+    }
+    Some(FrontMatterScan::Unclosed)
+}
+
+fn is_front_matter_fence(physical: &str) -> bool {
+    physical
+        .strip_prefix("---")
+        .is_some_and(|rest| rest.bytes().all(|b| b == b' ' || b == b'\t'))
 }
 
 fn physical_line_end(source: &str, start: usize) -> usize {
@@ -235,12 +363,18 @@ pub struct Parse {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tree {
     lines: Vec<Line>,
+    mode: ParseMode,
 }
 
 impl Tree {
     /// The logical lines in source order.
     pub fn lines(&self) -> &[Line] {
         &self.lines
+    }
+
+    /// The [`ParseMode`] used to parse this tree.
+    pub fn mode(&self) -> ParseMode {
+        self.mode
     }
 }
 
@@ -261,6 +395,7 @@ pub struct Line {
     ending: LineEnding,
     exercise: Option<ExerciseLine>,
     annotations: Option<Annotations>,
+    front_matter: Option<String>,
 }
 
 impl Line {
@@ -292,12 +427,22 @@ impl Line {
     pub fn annotations(&self) -> Option<&Annotations> {
         self.annotations.as_ref()
     }
+
+    /// The raw UTF-8 body between the opening and closing `---` fences of a
+    /// valid [`LineKind::FrontMatter`] block in extended mode, or `None` for
+    /// other lines and rejected or unclosed front matter.
+    pub fn front_matter(&self) -> Option<&str> {
+        self.front_matter.as_deref()
+    }
 }
 
 /// The classification of a logical line, determined by the start of its first
 /// physical line.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LineKind {
+    /// A leading `---` front matter block.
+    FrontMatter,
     /// Empty or containing only whitespace.
     Blank,
     /// Begins with `#` (after optional leading whitespace).
@@ -717,6 +862,22 @@ mod tests {
     }
 
     #[test]
+    fn every_short_front_matter_input_round_trips() {
+        const FM_ALPHABET: [char; 6] = ['-', ' ', '\t', '\n', '\r', 'a'];
+        let mut source = String::new();
+        for len in 0..=7_u32 {
+            for mut n in 0..FM_ALPHABET.len().pow(len) {
+                source.clear();
+                for _ in 0..len {
+                    source.push(FM_ALPHABET[n % FM_ALPHABET.len()]);
+                    n /= FM_ALPHABET.len();
+                }
+                check_lossless(&source);
+            }
+        }
+    }
+
+    #[test]
     fn every_short_sequence_of_lines_round_trips() {
         let pieces = [
             "// Grip.",
@@ -740,6 +901,18 @@ mod tests {
                 check_description_errors(&source);
             }
         }
+        let fm_pieces = ["---", "--- ", "----", "a: 1", "", "# Base", "Row / 3x8"];
+        for len in 0..=4 {
+            for mut n in 0..fm_pieces.len().pow(len) {
+                source.clear();
+                for _ in 0..len {
+                    source.push_str(fm_pieces[n % fm_pieces.len()]);
+                    source.push('\n');
+                    n /= fm_pieces.len();
+                }
+                check_lossless(&source);
+            }
+        }
     }
 
     fn check_description_errors(source: &str) {
@@ -747,7 +920,13 @@ mod tests {
     }
 
     fn check_lossless(source: &str) {
-        let parse = parse(source);
+        for mode in [ParseMode::Strict, ParseMode::Extended] {
+            check_lossless_in_mode(source, mode);
+        }
+    }
+
+    fn check_lossless_in_mode(source: &str, mode: ParseMode) {
+        let parse = parse_with_mode(source, mode);
         assert_eq!(parse.tree.to_string(), source);
 
         let lines = parse.tree.lines();
@@ -860,5 +1039,122 @@ mod tests {
             };
             assert!(taken, "{source:?}");
         }
+    }
+
+    #[test]
+    fn front_matter_is_accepted_in_extended_mode_and_preserves_bytes() {
+        let source = "--- \t\ntitle: Four-Day Split\nauthor: Coach\n---\n# Base\n## Push\nPlank\n";
+        let parsed = parse_with_mode(source, ParseMode::Extended);
+        assert_eq!(parsed.errors, []);
+        assert_eq!(parsed.tree.mode(), ParseMode::Extended);
+        assert_eq!(parsed.tree.to_string(), source);
+        let lines = parsed.tree.lines();
+        assert_eq!(lines.len(), 4);
+        assert_eq!(lines[0].kind(), FrontMatter);
+        assert_eq!(
+            lines[0].text(),
+            "--- \t\ntitle: Four-Day Split\nauthor: Coach\n---"
+        );
+        assert_eq!(lines[0].ending(), Lf);
+        assert_eq!(
+            lines[0].front_matter(),
+            Some("title: Four-Day Split\nauthor: Coach\n")
+        );
+        assert_eq!(lines[1].kind(), Week);
+        assert_eq!(lines[1].text(), "# Base");
+        assert_eq!(lines[1].front_matter(), None);
+    }
+
+    #[test]
+    fn empty_and_crlf_front_matter_round_trip_in_extended_mode() {
+        for (source, expected_body, expected_ending) in [
+            ("---\n---", "", Eof),
+            ("---\r\n---\r\n", "", CrLf),
+            ("---\r\ntitle: Block\r\n---  \r\n", "title: Block\r\n", CrLf),
+            ("---\n\n---\n", "\n", Lf),
+        ] {
+            let parsed = parse_with_mode(source, ParseMode::Extended);
+            assert_eq!(parsed.errors, [], "{source:?}");
+            assert_eq!(parsed.tree.to_string(), source);
+            assert_eq!(parsed.tree.lines().len(), 1);
+            assert_eq!(parsed.tree.lines()[0].kind(), FrontMatter);
+            assert_eq!(parsed.tree.lines()[0].ending(), expected_ending);
+            assert_eq!(parsed.tree.lines()[0].front_matter(), Some(expected_body));
+        }
+    }
+
+    #[test]
+    fn unclosed_front_matter_in_extended_mode_reports_one_error() {
+        for (source, ending) in [
+            ("---", Eof),
+            ("---\n", Lf),
+            ("---\ntitle: Draft\n# Base\n", Lf),
+        ] {
+            let parsed = parse_with_mode(source, ParseMode::Extended);
+            assert_eq!(parsed.tree.to_string(), source);
+            assert_eq!(parsed.tree.lines().len(), 1);
+            assert_eq!(parsed.tree.lines()[0].kind(), FrontMatter);
+            assert_eq!(parsed.tree.lines()[0].ending(), ending);
+            assert_eq!(parsed.tree.lines()[0].front_matter(), None);
+            assert_eq!(
+                parsed.errors,
+                [Diagnostic {
+                    line: 1,
+                    column: 0,
+                    found: "---".to_owned(),
+                    expected: Expected::Line(LineExpected::FrontMatterClose),
+                    week: None,
+                }],
+                "{source:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn front_matter_is_rejected_in_strict_mode_without_cascading_errors() {
+        let source = "---\ntitle: Four-Day Split\ntags: [a, b]\n---\n# Base\n## Push\nPlank\n";
+        let parsed = parse(source);
+        assert_eq!(parsed.tree.mode(), ParseMode::Strict);
+        assert_eq!(parsed.tree.to_string(), source);
+        assert_eq!(parsed.tree.lines()[0].kind(), FrontMatter);
+        assert_eq!(parsed.tree.lines()[0].front_matter(), None);
+        assert_eq!(parsed.tree.lines()[1].kind(), Week);
+        assert_eq!(
+            parsed.errors,
+            [Diagnostic {
+                line: 1,
+                column: 0,
+                found: "---".to_owned(),
+                expected: Expected::Line(LineExpected::NoFrontMatter),
+                week: None,
+            }]
+        );
+    }
+
+    #[test]
+    fn non_fence_lines_and_unclosed_dashes_in_strict_mode_are_ordinary_lines() {
+        for source in [
+            " ---\n---\n",
+            "----\n---\n",
+            "--- title\n---\n",
+            "\n---\n---\n",
+        ] {
+            let parsed = parse_with_mode(source, ParseMode::Extended);
+            assert_eq!(parsed.tree.to_string(), source);
+            assert_ne!(parsed.tree.lines()[0].kind(), FrontMatter, "{source:?}");
+        }
+        let strict_unclosed = parse("---\n# Base\n");
+        assert_eq!(strict_unclosed.errors, []);
+        assert_eq!(strict_unclosed.tree.lines()[0].kind(), Exercise);
+        assert_eq!(strict_unclosed.tree.lines()[1].kind(), Week);
+    }
+
+    #[test]
+    fn diagnostics_after_front_matter_report_accurate_line_numbers() {
+        let source = "---\ntitle: Split\n---\n# Base\n## Push\nPlank / 3x\n";
+        let parsed = parse_with_mode(source, ParseMode::Extended);
+        assert_eq!(parsed.errors.len(), 1);
+        assert_eq!(parsed.errors[0].line, 6);
+        assert_eq!(parsed.errors[0].column, 10);
     }
 }

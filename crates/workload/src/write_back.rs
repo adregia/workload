@@ -175,7 +175,7 @@ impl Edit {
 pub fn write_back(tree: &Tree, resolved: &Resolved<'_>, workout: &CompletedWorkout) -> WriteBack {
     let source = tree.to_string();
     let structure = Program::from_tree(tree).structure_errors();
-    if !resolved.errors.is_empty() || !structure.is_empty() || has_errors(&source) {
+    if !resolved.errors.is_empty() || !structure.is_empty() || has_errors(&source, tree.mode()) {
         let error = error(String::new(), EvaluateExpected::ProgramWithoutErrors);
         return WriteBack::unchanged(source, error);
     }
@@ -211,8 +211,8 @@ pub fn write_back(tree: &Tree, resolved: &Resolved<'_>, workout: &CompletedWorko
     }
 }
 
-fn has_errors(text: &str) -> bool {
-    !crate::parse(text).errors.is_empty()
+fn has_errors(text: &str, mode: crate::ParseMode) -> bool {
+    !crate::parse_with_mode(text, mode).errors.is_empty()
 }
 
 struct Text<'t> {
@@ -510,7 +510,7 @@ impl<'x, 't, 'a, 'p, 'o> Plan<'x, 't, 'a, 'p, 'o> {
 
     fn reparsed(&self) -> Planned {
         let (written, _) = self.text.written(&self.edits);
-        let parse = crate::parse(&written);
+        let parse = crate::parse_with_mode(&written, self.text.tree.mode());
         Planned {
             tree: parse.tree,
             parses: parse.errors.is_empty(),

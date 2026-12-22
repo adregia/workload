@@ -70,9 +70,11 @@
 //!   (open question 92), and a `\` directly after the `(` and whitespace
 //!   (open question 93). **(observed)** Upstream also parses several argument
 //!   forms that Workload currently rejects as syntax (a leading `+`, an `@`
-//!   before a number, a spaced sign before a unitless number, `1 - 2`, and a
-//!   tab around the `:` of a state variable); these are listed under
-//!   "Observed, not yet applied" in the Parser Design Notes.
+//!   before a number, a spaced sign before a unitless number, and `1 - 2`),
+//!   and treats a tab around the `:` of a state variable differently (keeping
+//!   a tab before `:` in the name, and reading the value after `:\t` as `0`);
+//!   these are listed under "Observed, not yet applied" in the Parser Design
+//!   Notes.
 //! - **(observed)** Calling a function that the key doesn't accept is an
 //!   error at the function's name, and so is every error in a function's
 //!   arguments: their number, an increase without a unit, a state variable

@@ -1,0 +1,8 @@
+{
+  "rules": ["front-matter.extended-accepted", "write-back.raise"],
+  "mode": "extended",
+  "diagnostics": [],
+  "exercises": ["Front Squat"],
+  "resolution": [],
+  "written": "---\ntitle: Linear Block\n---\n# Week 1\n## Lower\nFront Squat / 3x5 102.5kg / progress: lp(2.5kg)\n"
+}

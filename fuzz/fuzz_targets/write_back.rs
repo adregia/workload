@@ -4,7 +4,7 @@ use libfuzzer_sys::fuzz_target;
 use workload::json::{Object, Value};
 use workload::model::Program;
 use workload::{
-    CompletedWorkout, Exercise, ExerciseList, ExerciseOrigin, LoadUnit, Resolved,
+    CompletedWorkout, Exercise, ExerciseList, ExerciseOrigin, LoadUnit, ParseMode, Resolved,
     ResolvedExercise, WriteBack,
 };
 
@@ -74,48 +74,54 @@ fuzz_target!(|data: &[u8]| {
     let Ok(text) = std::str::from_utf8(data) else {
         return;
     };
-    let parse = workload::parse(text);
-    let (tree, parses) = (parse.tree, parse.errors.is_empty());
-    let program = Program::from_tree(&tree);
-    let unknown = workload::resolve(&program, &ExerciseList::default());
-    let resolved = workload::resolve(&program, &known(&unknown.to_json()));
-    if printed_sets(&resolved) > LISTED_SETS {
-        return;
-    }
-    let printed = resolved.to_json();
-    for (w, week) in resolved.weeks().iter().enumerate() {
-        for (d, day) in week.days().iter().enumerate() {
-            let identities = identities(&printed, w, d);
-            for style in STYLES {
-                let value = whole_day(w + 1, d + 1, day.exercises(), &identities, style);
-                let workout = CompletedWorkout::from_json(&value)
+    for mode in [ParseMode::Strict, ParseMode::Extended] {
+        let parse = workload::parse_with_mode(text, mode);
+        let (tree, parses) = (parse.tree, parse.errors.is_empty());
+        let program = Program::from_tree(&tree);
+        let unknown = workload::resolve(&program, &ExerciseList::default());
+        let resolved = workload::resolve(&program, &known(&unknown.to_json()));
+        if printed_sets(&resolved) > LISTED_SETS {
+            continue;
+        }
+        let printed = resolved.to_json();
+        for (w, week) in resolved.weeks().iter().enumerate() {
+            for (d, day) in week.days().iter().enumerate() {
+                let identities = identities(&printed, w, d);
+                for style in STYLES {
+                    let value = whole_day(w + 1, d + 1, day.exercises(), &identities, style);
+                    let workout = CompletedWorkout::from_json(&value)
+                        .unwrap_or_else(|error| panic!("{error} in {text:?}"));
+                    assert_eq!(workout.to_json(), value, "{text:?}");
+                    let written = workload::write_back(&tree, &resolved, &workout);
+                    for error in &written.errors {
+                        let about_exercise = error.path.starts_with("exercises[")
+                            && error.path.ends_with(']')
+                            && !error.path.contains('.');
+                        assert!(
+                            error.path.is_empty() || about_exercise,
+                            "{error} in {text:?}"
+                        );
+                    }
+                    assert_untouched(text, &written);
+                    if parses {
+                        let parse = workload::parse_with_mode(written.text(), mode);
+                        assert_eq!(parse.errors, [], "{text:?}");
+                    }
+                }
+                let no_exercises = whole_day(w + 1, d + 1, &[], &[], AS_WRITTEN);
+                let workout = CompletedWorkout::from_json(&no_exercises)
                     .unwrap_or_else(|error| panic!("{error} in {text:?}"));
-                assert_eq!(workout.to_json(), value, "{text:?}");
                 let written = workload::write_back(&tree, &resolved, &workout);
-                for error in &written.errors {
-                    let about_exercise = error.path.starts_with("exercises[")
-                        && error.path.ends_with(']')
-                        && !error.path.contains('.');
-                    assert!(error.path.is_empty() || about_exercise, "{error} in {text:?}");
-                }
-                assert_untouched(text, &written);
-                if parses {
-                    let parse = workload::parse(written.text());
-                    assert_eq!(parse.errors, [], "{text:?}");
-                }
+                assert_eq!(written.text(), text, "{text:?}");
+                let last = week.days().len() + 1;
+                let past_last_day =
+                    whole_day(w + 1, last, day.exercises(), &identities, AS_WRITTEN);
+                let workout = CompletedWorkout::from_json(&past_last_day)
+                    .unwrap_or_else(|error| panic!("{error} in {text:?}"));
+                let written = workload::write_back(&tree, &resolved, &workout);
+                assert_eq!(written.text(), text, "{text:?}");
+                assert_eq!(written.errors.len(), 1, "{text:?}");
             }
-            let no_exercises = whole_day(w + 1, d + 1, &[], &[], AS_WRITTEN);
-            let workout = CompletedWorkout::from_json(&no_exercises)
-                .unwrap_or_else(|error| panic!("{error} in {text:?}"));
-            let written = workload::write_back(&tree, &resolved, &workout);
-            assert_eq!(written.text(), text, "{text:?}");
-            let last = week.days().len() + 1;
-            let past_last_day = whole_day(w + 1, last, day.exercises(), &identities, AS_WRITTEN);
-            let workout = CompletedWorkout::from_json(&past_last_day)
-                .unwrap_or_else(|error| panic!("{error} in {text:?}"));
-            let written = workload::write_back(&tree, &resolved, &workout);
-            assert_eq!(written.text(), text, "{text:?}");
-            assert_eq!(written.errors.len(), 1, "{text:?}");
         }
     }
 });

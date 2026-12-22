@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use jsonschema::Validator;
 use serde_json::{Map, Value, json};
 use workload::model::Program;
-use workload::{CompletedWorkout, Exercise, ExerciseList, ExerciseOrigin, resolve, write_back};
+use workload::{
+    CompletedWorkout, Exercise, ExerciseList, ExerciseOrigin, ParseMode, resolve, write_back,
+};
 
 struct Schema {
     file: &'static str,
@@ -408,6 +410,40 @@ fn the_program_schema_rejects_a_changed_shape() {
     ];
     let source = "# Base\n## Monday\nFront Squat / 5x3 120.5kg / progress: lp(2.5kg) / id: tags(3)";
     assert_rejects(&PROGRAM, source, cases);
+}
+
+#[test]
+fn the_program_schema_accepts_and_validates_front_matter() {
+    let source = "---\ntitle: Four-Day Split\nauthor: Coach\n---\n# Base\n## Monday\nFront Squat / 5x3 120.5kg\n";
+    let parsed = workload::parse_with_mode(source, ParseMode::Extended);
+    assert_eq!(parsed.errors, []);
+    let program = Program::from_tree(&parsed.tree);
+    let printed = program.to_json().to_string();
+    let valid: Value = serde_json::from_str(&printed).expect("the printed output is JSON");
+    let validator = PROGRAM.validator();
+    let failed = failures(&validator, "front matter output", &valid);
+    assert!(failed.is_empty(), "\n{}", failed.join("\n"));
+    let cases = [
+        ("a removed text", "/frontMatter", "text", Remove),
+        ("a removed span", "/frontMatter", "span", Remove),
+        ("an added key", "/frontMatter", "extra", Add(json!(true))),
+        ("a number for text", "/frontMatter", "text", Set(json!(7))),
+        (
+            "a string for frontMatter",
+            "",
+            "frontMatter",
+            Set(json!("raw")),
+        ),
+    ];
+    for (case, parent, key, how) in cases {
+        let pointer = format!("{parent}/{key}");
+        let mut instance = valid.clone();
+        change(&mut instance, &pointer, how);
+        assert!(
+            !validator.is_valid(&instance),
+            "{case}: at {pointer:?}: the schema accepted it"
+        );
+    }
 }
 
 #[test]
