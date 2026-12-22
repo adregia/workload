@@ -29,7 +29,9 @@ pub use diagnostic::{Diagnostic, Expected};
 pub use evaluate::{EvaluateError, EvaluateExpected};
 pub use exercise::{ExerciseExpected, ExerciseLine, Section, SectionKind};
 pub use header::{Header, HeaderExpected, Position, Variant, WeekRange};
-pub use line::{Line, LineEnding, LineExpected, LineKind, Parse, Tree, parse};
+pub use line::{
+    Line, LineEnding, LineExpected, LineKind, Parse, ParseMode, Tree, parse, parse_with_mode,
+};
 pub use model::ProgramExpected;
 pub use property::{
     CustomCall, CustomScript, DoubleProgression, Increment, LinearProgression, Progress, Property,

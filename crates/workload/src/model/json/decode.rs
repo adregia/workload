@@ -67,11 +67,18 @@
 //! ## Line ordering
 //!
 //! - Every week, day, and exercise line must start on a strictly later line
-//!   than where the preceding one ends. This guarantees that diagnostics
-//!   derived from array order (such as [`Program::structure_errors`]) remain in
-//!   source order.
+//!   than where the preceding one (or any front matter block) ends. This
+//!   guarantees that diagnostics derived from array order (such as
+//!   [`Program::structure_errors`]) remain in source order.
 //! - Lines needn't be adjacent, since blank lines, descriptions, and notes may
 //!   intervene.
+//!
+//! ## Front matter
+//!
+//! - When `frontMatter` is present, its `span.start` must be line 1, column 0,
+//!   its `text` must parse back cleanly between `---` fences in extended mode
+//!   (empty or ending in a line break, with no embedded `---` fence line), and
+//!   its `span.end` must land on the closing fence line with column at least 3.
 //!
 //! ## Reparsed text termination
 //!
@@ -88,10 +95,13 @@ use super::{content as encode_content, entry as encode_entry};
 use crate::annotation::Gap;
 use crate::json::{Object, Value};
 use crate::model::{
-    Day, Description, Entry, Heading, Location, Note, Program, Span, Week, entry_text,
+    Day, Description, Entry, FrontMatter, Heading, Location, Note, Program, Span, Week, entry_text,
     heading_line, heading_name,
 };
-use crate::{Annotations, DescriptionContent, DescriptionReuse, Line, Reuse, Tree, parse};
+use crate::{
+    Annotations, DescriptionContent, DescriptionReuse, Line, ParseMode, Reuse, Tree, parse,
+    parse_with_mode,
+};
 
 /// An error returned by [`Program::from_json`], identifying the rejected value
 /// and the reason it failed validation.
@@ -183,20 +193,55 @@ impl fmt::Display for Path<'_> {
 }
 
 fn program(value: &Value, path: &Path<'_>) -> Result<Program, JsonError> {
-    let [weeks] = object(value, path, ["weeks"])?;
-    let path = path.key("weeks");
-    let weeks = items(weeks, &path, week)?;
+    let [front_matter, weeks] = object(value, path, ["frontMatter", "weeks"])?;
+    let front_matter = optional(front_matter, &path.key("frontMatter"), self::front_matter)?;
+    let weeks_path = path.key("weeks");
+    let weeks = items(weeks, &weeks_path, week)?;
     let slots = weeks.iter().map(|week| Slot {
         unwritten: week.heading.is_none(),
         empty: week.days.is_empty(),
     });
-    check_unwritten(&path, slots, &WEEKS)?;
-    check_order(&path, &weeks)?;
-    Ok(Program::new(weeks))
+    check_unwritten(&weeks_path, slots, &WEEKS)?;
+    let after = front_matter.as_ref().map_or(0, |fm| fm.span().end().line());
+    check_order(&weeks_path, after, &weeks)?;
+    Ok(Program::new(front_matter, weeks))
 }
 
-fn check_order(path: &Path<'_>, weeks: &[Week]) -> Result<(), JsonError> {
-    let mut last = 0;
+fn front_matter(value: &Value, path: &Path<'_>) -> Result<FrontMatter, JsonError> {
+    let [span, text] = object(value, path, ["span", "text"])?;
+    let span_path = path.key("span");
+    let span = self::span(span, &span_path)?;
+    if span.start != Location::new(1, 0) {
+        return Err(span_path
+            .key("start")
+            .error("front matter must start at line 1, column 0"));
+    }
+    let text_path = path.key("text");
+    let text = string(text, &text_path)?;
+    let candidate = format!("---\n{text}---");
+    let reparsed = parse_with_mode(&candidate, ParseMode::Extended);
+    if !reparsed.errors.is_empty() || reparsed.tree.lines().len() != 1 {
+        return Err(text_path.error("is not valid front matter body text"));
+    }
+    let breaks = u32::try_from(text.matches('\n').count()).unwrap_or(u32::MAX);
+    let end_line = 2_u32.saturating_add(breaks);
+    if span.end.line != end_line {
+        let message = format!(
+            "ends on line {}, but front matter closes on line {end_line}",
+            span.end.line
+        );
+        return Err(span_path.key("end").key("line").error(message));
+    }
+    if span.end.column < 3 {
+        return Err(span_path
+            .key("end")
+            .key("column")
+            .error("is less than 3, but a closing `---` fence is at least 3 columns wide"));
+    }
+    Ok(FrontMatter::new(span, text.to_owned()))
+}
+
+fn check_order(path: &Path<'_>, mut last: u32, weeks: &[Week]) -> Result<(), JsonError> {
     let mut check = |path: &Path<'_>, span: Span| {
         let start = span.start.line;
         if start <= last {
@@ -968,7 +1013,7 @@ mod tests {
             rejected("", "expected an object, found an array")
         );
         assert_eq!(
-            error(&json(r#"{"weeks": {}}"#)),
+            error(&json(r#"{"frontMatter": null, "weeks": {}}"#)),
             rejected("weeks", "expected an array, found an object")
         );
         let source = "# Base\n/// Felt fine.\n// Brace.\nPlank";
@@ -1024,19 +1069,20 @@ mod tests {
     #[test]
     fn an_object_has_exactly_the_keys_of_its_shape_in_any_order() {
         let cases = [
-            ("{}", "", "missing key `weeks`"),
+            ("{}", "", "missing key `frontMatter`"),
+            (r#"{"frontMatter": null}"#, "", "missing key `weeks`"),
             (
-                r#"{"weeks": [], "days": []}"#,
+                r#"{"frontMatter": null, "weeks": [], "days": []}"#,
                 "days",
-                "unknown key; expected only `weeks`",
+                "unknown key; expected only `frontMatter`, `weeks`",
             ),
             (
-                r#"{"weeks": [{"heading": null}]}"#,
+                r#"{"frontMatter": null, "weeks": [{"heading": null}]}"#,
                 "weeks[0]",
                 "missing key `days`",
             ),
             (
-                r#"{"weeks": [{"days": [], "heading": null, "name": ""}]}"#,
+                r#"{"frontMatter": null, "weeks": [{"days": [], "heading": null, "name": ""}]}"#,
                 "weeks[0].name",
                 "unknown key; expected only `heading`, `days`",
             ),
@@ -1047,7 +1093,7 @@ mod tests {
         let backwards = json(
             r#"{"weeks": [{"days": [], "heading": {"notes": [], "descriptions": [],
                 "span": {"end": {"column": 6, "line": 1}, "start": {"column": 0, "line": 1}},
-                "name": "Base"}}]}"#,
+                "name": "Base"}}], "frontMatter": null}"#,
         );
         assert_eq!(Program::from_json(&backwards), Ok(model("# Base")));
     }
@@ -1532,5 +1578,65 @@ mod tests {
         assert_eq!(top.to_string(), "missing key `weeks`");
         let error: Box<dyn std::error::Error> = Box::new(error);
         assert!(error.source().is_none());
+    }
+
+    #[test]
+    fn front_matter_decodes_and_validates_strictly() {
+        for source in [
+            "---\n---\n",
+            "---\ntitle: Split\nauthor: Coach\n---\n# Base\n## Mon\nPlank\n",
+            "---\r\ntitle: Split\r\n---  \r\n# Base\r\n",
+        ] {
+            let parsed = parse_with_mode(source, ParseMode::Extended);
+            assert_eq!(parsed.errors, [], "{source:?}");
+            let program = Program::from_tree(&parsed.tree);
+            let value = program.to_json();
+            assert_eq!(Program::from_json(&value), Ok(program), "{source:?}");
+        }
+        let cases = [
+            (
+                r#"{"frontMatter": {"span": 7, "text": ""}, "weeks": []}"#,
+                "frontMatter.span",
+                "expected an object, found a number",
+            ),
+            (
+                r#"{"frontMatter": {"span": {"start": {"line": 1, "column": 0}, "end": {"line": 2, "column": 3}}, "text": 7}, "weeks": []}"#,
+                "frontMatter.text",
+                "expected a string, found a number",
+            ),
+            (
+                r#"{"frontMatter": {"span": {"start": {"line": 2, "column": 0}, "end": {"line": 3, "column": 3}}, "text": ""}, "weeks": []}"#,
+                "frontMatter.span.start",
+                "front matter must start at line 1, column 0",
+            ),
+            (
+                r#"{"frontMatter": {"span": {"start": {"line": 1, "column": 0}, "end": {"line": 2, "column": 3}}, "text": "missing newline"}, "weeks": []}"#,
+                "frontMatter.text",
+                "is not valid front matter body text",
+            ),
+            (
+                r#"{"frontMatter": {"span": {"start": {"line": 1, "column": 0}, "end": {"line": 4, "column": 3}}, "text": "a: 1\n---\nb: 2\n"}, "weeks": []}"#,
+                "frontMatter.text",
+                "is not valid front matter body text",
+            ),
+            (
+                r#"{"frontMatter": {"span": {"start": {"line": 1, "column": 0}, "end": {"line": 4, "column": 3}}, "text": "a: 1\n"}, "weeks": []}"#,
+                "frontMatter.span.end.line",
+                "ends on line 4, but front matter closes on line 3",
+            ),
+            (
+                r#"{"frontMatter": {"span": {"start": {"line": 1, "column": 0}, "end": {"line": 2, "column": 2}}, "text": ""}, "weeks": []}"#,
+                "frontMatter.span.end.column",
+                "is less than 3, but a closing `---` fence is at least 3 columns wide",
+            ),
+            (
+                r#"{"frontMatter": {"span": {"start": {"line": 1, "column": 0}, "end": {"line": 3, "column": 3}}, "text": "a: 1\n"}, "weeks": [{"heading": {"name": "Base", "span": {"start": {"line": 3, "column": 0}, "end": {"line": 3, "column": 6}}, "descriptions": [], "notes": []}, "days": []}]}"#,
+                "weeks[0].heading.span",
+                "starts on line 3, but the one before it ends on line 3",
+            ),
+        ];
+        for (text, path, message) in cases {
+            assert_eq!(error(&json(text)), rejected(path, message), "{text}");
+        }
     }
 }

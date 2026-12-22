@@ -272,6 +272,8 @@ mod tests {
     fn every_expectation_has_its_own_message() {
         let all = [
             Expected::Line(LineExpected::ScriptBlockClose),
+            Expected::Line(LineExpected::FrontMatterClose),
+            Expected::Line(LineExpected::NoFrontMatter),
             Expected::Exercise(ExerciseExpected::SectionBeforeContinuation),
             Expected::Exercise(ExerciseExpected::LineBreakAfterContinuation),
             Expected::Exercise(ExerciseExpected::ContinuationOutsideBrackets),

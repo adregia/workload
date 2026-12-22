@@ -63,6 +63,11 @@
 //!   UTF-16 code units, matching diagnostics. End positions are exclusive, and
 //!   a line's span excludes its trailing line ending. (Our own choice for these
 //!   two.)
+//! - A valid [`LineKind::FrontMatter`] block (accepted in
+//!   [`ParseMode::Extended`](crate::ParseMode::Extended)) is stored on
+//!   [`Program::front_matter`] as a [`FrontMatter`] carrying its source span
+//!   and raw UTF-8 body. Rejected or unclosed front matter leaves
+//!   [`Program::front_matter`] as `None`. (Our own choice.)
 
 pub(crate) mod json;
 
@@ -148,15 +153,46 @@ impl Span {
     }
 }
 
+/// Opaque document metadata enclosed between leading `---` fence lines in
+/// extended mode.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FrontMatter {
+    span: Span,
+    text: String,
+}
+
+impl FrontMatter {
+    pub(crate) fn new(span: Span, text: String) -> Self {
+        Self { span, text }
+    }
+
+    /// The span covering the front matter block from its opening `---` to the
+    /// end of its closing `---` line, excluding its trailing line ending.
+    pub fn span(&self) -> Span {
+        self.span
+    }
+
+    /// The raw UTF-8 text between the opening and closing `---` fence lines,
+    /// preserving line breaks verbatim. Empty when the closing fence
+    /// immediately follows the opening fence.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+}
+
 /// A program as written, before repeats and reuse are resolved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Program {
+    front_matter: Option<FrontMatter>,
     weeks: Vec<Week>,
 }
 
 impl Program {
-    pub(crate) fn new(weeks: Vec<Week>) -> Self {
-        Self { weeks }
+    pub(crate) fn new(front_matter: Option<FrontMatter>, weeks: Vec<Week>) -> Self {
+        Self {
+            front_matter,
+            weeks,
+        }
     }
 
     /// Builds a program model from the lines of a parsed syntax tree. Syntax
@@ -167,6 +203,7 @@ impl Program {
         let source = tree.to_string();
         let mut locator = Locator::new(&source);
         let mut line_spans = Vec::with_capacity(tree.lines().len());
+        let mut front_matter = None;
         let mut weeks = Vec::new();
         let mut offset = 0;
         for line in tree.lines() {
@@ -178,6 +215,11 @@ impl Program {
             let descriptions = descriptions(line, &line_spans);
             let notes = notes(line, &line_spans);
             match line.kind() {
+                LineKind::FrontMatter => {
+                    if let Some(body) = line.front_matter() {
+                        front_matter = Some(FrontMatter::new(span, body.to_owned()));
+                    }
+                }
                 LineKind::Week => {
                     let span = heading_span(text, span);
                     let heading = Heading::new(heading_name(text), span, descriptions, notes);
@@ -201,7 +243,13 @@ impl Program {
             }
             offset += text.len() + ending_len(line.ending());
         }
-        Self::new(weeks)
+        Self::new(front_matter, weeks)
+    }
+
+    /// The document's front matter block, when parsed in extended mode and
+    /// properly closed.
+    pub fn front_matter(&self) -> Option<&FrontMatter> {
+        self.front_matter.as_ref()
     }
 
     /// The weeks of the program, in source order.
@@ -1241,5 +1289,30 @@ Row
         let program = program("Ring Dip\n// Spare.\n/// Late.\n");
         let entry = only_entry(&program);
         assert_eq!((entry.descriptions(), entry.notes()), (&[][..], &[][..]));
+    }
+
+    #[test]
+    fn front_matter_is_recorded_only_when_valid_in_extended_mode() {
+        let source = "---\ntitle: Winter Block\n---\n# Base\n## Mon\nRow\n";
+        let extended = crate::parse_with_mode(source, crate::ParseMode::Extended);
+        assert_eq!(extended.errors, []);
+        let program = Program::from_tree(&extended.tree);
+        let front_matter = program.front_matter().expect("extended front matter");
+        assert_eq!(front_matter.text(), "title: Winter Block\n");
+        assert_eq!(
+            front_matter.span(),
+            Span::new(Location::new(1, 0), Location::new(3, 3))
+        );
+        assert_eq!(program.weeks().len(), 1);
+        assert_eq!(
+            program.weeks()[0].heading().unwrap().span().start().line(),
+            4
+        );
+
+        let strict = crate::parse(source);
+        assert_eq!(strict.errors.len(), 1);
+        let strict_program = Program::from_tree(&strict.tree);
+        assert_eq!(strict_program.front_matter(), None);
+        assert_eq!(strict_program.weeks().len(), 1);
     }
 }

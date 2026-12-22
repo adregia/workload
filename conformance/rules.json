@@ -783,5 +783,20 @@
     "id": "write-back.shortest-number",
     "rule": "A weight after a progression change is exact, formatted in its shortest form in the existing unit.",
     "source": "observed, session 22"
+  },
+  {
+    "id": "front-matter.extended-accepted",
+    "rule": "In extended mode, a leading front matter block delimited by `---` lines at the start of the document is accepted and stored verbatim as opaque UTF-8 text.",
+    "source": "workload extension (own choice)"
+  },
+  {
+    "id": "front-matter.strict-rejected",
+    "rule": "In strict mode (the default), a leading `---` front matter block is rejected at line 1, column 0 without cascading errors into the program body.",
+    "source": "workload extension (own choice)"
+  },
+  {
+    "id": "front-matter.unclosed",
+    "rule": "In extended mode, an opening `---` line at the start of the document with no closing `---` line is rejected at line 1, column 0.",
+    "source": "workload extension (own choice)"
   }
 ]

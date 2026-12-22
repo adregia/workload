@@ -37,16 +37,19 @@ tool, and a browser package.
 
 > **Status: early.** The library currently provides the following components:
 >
-> - `workload::parse` splits program text into lines and parses each
->   exercise line, extracting its header and classifying every section as a
->   set list, section-wide overrides, a reuse, or a property. It also
->   attaches descriptions and notes to the exercise, week, or day line
->   immediately beneath them.
+> - `workload::parse` (strict Liftoscript compatibility, the default) and
+>   `workload::parse_with_mode` (`ParseMode::Strict` or `ParseMode::Extended`)
+>   split program text into lines and parse each exercise line, extracting its
+>   header and classifying every section as a set list, section-wide overrides,
+>   a reuse, or a property. They also attach descriptions and notes to the
+>   exercise, week, or day line immediately beneath them. Extended mode
+>   accepts a leading opaque `---` front matter block; strict mode rejects it.
 > - `workload::model::Program::from_tree` constructs the program model from
->   a parse tree: weeks, days, and exercise entries, each retaining its
->   source span. `Program::structure_errors` reports structural violations
->   (exercise lines without a preceding day line in their week, and day lines
->   without a preceding week line) once for each run of them.
+>   a parse tree: any leading front matter, weeks, days, and exercise entries,
+>   each retaining its source span. `Program::structure_errors` reports
+>   structural violations (exercise lines without a preceding day line in their
+>   week, and day lines without a preceding week line) once for each run of
+>   them.
 > - `Program::to_json` serializes the model to JSON, and `Program::from_json`
 >   deserializes and strictly validates it. The format is defined in
 >   `schemas/program.schema.json`.
@@ -92,6 +95,10 @@ tool, and a browser package.
 >   different kind of progression from the one its exercise copies.
 > - `workload::json` provides `Value`, the model's JSON representation,
 >   along with `json::parse` for parsing JSON text.
+> - `docs/spec.md` and `docs/grammar.ebnf` publish the language-neutral v0.1.0
+>   specification and ISO/IEC 14977 EBNF grammar, citing the conformance cases
+>   for every rule, documenting the address scheme and training-record
+>   boundary, and listing every deliberate difference from upstream.
 >
 > The conformance suite includes at least one test case for every observed
 > parsing, resolution, and write-back rule, and Workload agrees with upstream
@@ -142,6 +149,7 @@ as **(observed)**, just like any other observed behavior.
 | --------------------- | ---------------------------------------------------------------- |
 | `crates/workload`     | Core library (zero dependencies)                                 |
 | `crates/workload-cli` | The `workload` command-line tool                                 |
+| `docs`                | Language specification (`spec.md`) and EBNF grammar (`grammar.ebnf`) |
 | `conformance`         | Conformance test suite, detailed below                           |
 | `oracle`              | Oracle runs against a local Liftosaur checkout, detailed below   |
 | `schemas`             | JSON Schemas for the model, resolved output, and workouts        |
@@ -217,7 +225,8 @@ same cases. The Rust test runner lives in
 
 - `conformance/rules.json` catalogs the conformance rules. Each entry has
   exactly three keys: `id`, `rule` (the rule's prose description), and
-  `source` (citing the oracle sessions that demonstrated it).
+  `source` (citing the oracle sessions that demonstrated it, or marking a
+  Workload extension).
 - `conformance/<area>/<name>.wkl` is a case's input program, where `<area>`
   is the prefix of the rule id before the `.` (such as `header` or `sets`).
 - `conformance/<area>/<name>.json` is the expected result for that input.
@@ -243,6 +252,8 @@ Each `.json` file contains a single object with the following keys:
 
 - `rules` (required): a non-empty array of ids from `rules.json` exercised by
   the case.
+- `mode` (optional): `"strict"` (the default) or `"extended"`, selecting
+  whether the parser accepts leading `---` front matter.
 - `diagnostics` (required): the parser's reported errors in source order (`[]`
   asserts that the input has no syntax errors).
 - `structure` (optional): structural layout errors returned by
@@ -316,8 +327,9 @@ parse tree:
 
 ```text
 Tree         { lines: [Line] }
-Line         { kind: "blank" | "week" | "day" | "note" | "description" | "exercise",
+Line         { kind: "front-matter" | "blank" | "week" | "day" | "note" | "description" | "exercise",
                text, ending: "eof" | "lf" | "crlf" }
+               A front matter line adds  frontMatter: string | null
                An exercise line adds  header: Header | null, sections: [Section]
                An exercise, week, or day line adds  descriptions: [Description], notes: [Note]
 Header       { label, variants: [{ name, equipment, current }], order, weeks: { first, last } | null }
@@ -372,7 +384,8 @@ modifiers, values, progressions, scripts, and description content share the
 same shapes as in the parse tree):
 
 ```text
-Program      { weeks: [Week] }
+Program      { frontMatter: FrontMatter | null, weeks: [Week] }
+FrontMatter  { span: Span, text }
 Week         { heading: Heading | null, days: [Day] }
 Day          { heading: Heading | null, entries: [Entry] }
 Heading      { name, span: Span, descriptions: [Description], notes: [Note] }

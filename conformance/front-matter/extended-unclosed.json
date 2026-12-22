@@ -1,0 +1,17 @@
+{
+  "rules": ["front-matter.unclosed"],
+  "mode": "extended",
+  "diagnostics": [
+    {
+      "line": 1,
+      "column": 0,
+      "found": "---",
+      "expected": "line.front-matter-close",
+      "week": null
+    }
+  ],
+  "model": {
+    "frontMatter": null,
+    "weeks": []
+  }
+}

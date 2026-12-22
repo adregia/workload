@@ -1,0 +1,629 @@
+(* ============================================================================
+ * Workload Language Grammar (EBNF)
+ *
+ * Specification version : 0.1.0
+ * Pinned upstream commit: e473a6cd08db2979e7a4150acd46ab9f30af9723
+ * Notation              : ISO/IEC 14977 Extended Backus-Naur Form
+ *
+ * Conventions:
+ *   =          definition
+ *   ,          concatenation
+ *   |          alternation
+ *   [ ... ]    optional (0 or 1)
+ *   { ... }    repetition (0 or more)
+ *   ( ... )    grouping
+ *   -          set exception
+ *   "..."      terminal string (case-sensitive)
+ *   ? ... ?    special sequence (prose-defined character class or constraint)
+ *   (* ... *)  comment
+ *   ;          rule terminator
+ *
+ * Modes:
+ *   - Strict mode (default): front_matter is rejected at line 1, column 0.
+ *     Programs match strict Liftoscript compatibility.
+ *   - Extended mode: an optional leading front_matter block is accepted at
+ *     byte offset 0 before any program lines.
+ *
+ * Context-sensitive constraints that cannot be captured by a context-free
+ * grammar alone are noted inline in comments and defined normatively in
+ * docs/spec.md.
+ * ============================================================================ *)
+
+
+(* ----------------------------------------------------------------------------
+ * 1. Document and Logical Lines
+ * ---------------------------------------------------------------------------- *)
+
+program
+    = [ front_matter ] , { logical_line } ;
+
+(* Extended mode only. Must begin at byte 0 (line 1, column 0) with no leading
+ * whitespace or preceding blank lines. In strict mode, a closed front_matter
+ * block is rejected with a single diagnostic at line 1, column 0. *)
+front_matter
+    = fm_fence , line_break , { fm_body_line , line_break } , fm_fence , line_ending ;
+
+fm_fence
+    = "---" , { space_or_tab } ;
+
+fm_body_line
+    = ? any sequence of UTF-8 scalar values excluding LF (U+000A) and CR before LF,
+        whose text does not match fm_fence ? ;
+
+logical_line
+    = blank_line
+    | week_line
+    | day_line
+    | note_line
+    | description_line
+    | exercise_line ;
+
+(* Line classification inspects the first physical line of each logical line
+ * after skipping leading spaces, tabs, and carriage returns, in this order:
+ * empty -> blank_line; "///" -> note_line; "//" -> description_line;
+ * "##" -> day_line; "#" -> week_line; anything else -> exercise_line.
+ * Only exercise_line participates in "\" continuations and "{~ ... ~}" blocks. *)
+
+blank_line
+    = { blank_char } , line_ending ;
+
+week_line
+    = { blank_char } , "#" , [ heading_not_hash , { physical_char } ] , line_ending ;
+
+heading_not_hash
+    = physical_char - "#" ;
+
+day_line
+    = { blank_char } , "##" , { "#" } , { physical_char } , line_ending ;
+
+note_line
+    = { blank_char } , "///" , { physical_char } , line_ending ;
+
+description_line
+    = { blank_char } , "//" , [ description_not_slash , { physical_char } ] , line_ending ;
+
+description_not_slash
+    = physical_char - "/" ;
+
+
+(* ----------------------------------------------------------------------------
+ * 2. Descriptions (Parsed Above Exercise Lines)
+ *
+ * Consecutive description_line entries form one description block. Above an
+ * exercise line, blank_line and note_line separate blocks; above a week_line
+ * or day_line, all preceding description_line entries merge into a single
+ * plain-text description where "!" and "..." carry no special meaning.
+ * ---------------------------------------------------------------------------- *)
+
+exercise_description
+    = description_reuse_block
+    | description_empty_block
+    | description_text_block ;
+
+(* A single-line description (after stripping "//", optional "!", and
+ * whitespace) that parses as a reuse without "_" wildcards and without any
+ * trailing text or "\" is a description reuse. Otherwise it stays plain text. *)
+description_reuse_block
+    = { blank_char } , "//" , [ desc_mark ] , { space_or_tab } ,
+      description_reuse , { space_or_tab } , line_ending ;
+
+description_empty_block
+    = { blank_char } , "//" , [ desc_mark ] , { desc_padding } , line_ending ;
+
+description_text_block
+    = description_line , { description_line } ;
+
+desc_mark
+    = { desc_padding } , "!" , [ space_or_tab ] ;
+
+description_reuse
+    = "..." , { space_or_tab } , reuse_target ,
+      [ { space_or_tab } , "[" , ws , uint , ws , [ ":" , ws , uint , ws ] , "]" ] ;
+
+
+(* ----------------------------------------------------------------------------
+ * 3. Exercise Lines and Section Splitting
+ *
+ * Within an exercise_line, "/" splits the header and sections only at nesting
+ * depth 0: outside "( ... )", "{ ... }", and "{~ ... ~}".
+ *
+ * A "\" after section text followed only by spaces/tabs and a line_break joins
+ * the next physical line onto the same logical line. The next non-whitespace
+ * text after a continuation must be "/" or the end of the line. Inside a
+ * header, a "\" immediately after non-space text is literal name/equipment
+ * text and never continues onto the next physical line.
+ * ---------------------------------------------------------------------------- *)
+
+exercise_line
+    = header , { "/" , section } , line_ending ;
+
+section
+    = empty_section
+    | reuse_section
+    | property_section
+    | set_list_section
+    | overrides_section ;
+
+empty_section
+    = sec_ws ;
+
+
+(* ----------------------------------------------------------------------------
+ * 4. Exercise Header
+ * ---------------------------------------------------------------------------- *)
+
+header
+    = variant , { "|" , variant } , [ "[" , position_list , "]" , ws ] ;
+
+(* The first variant's label is the line's label; labels on later variants are
+ * accepted and discarded. When a label is present, the exercise name after ":"
+ * may be empty. Without a label, at least one non-space character is required
+ * in the name. *)
+variant
+    = ws , [ "!" , ws ] ,
+      ( variant_label , ":" , [ name_text ]
+      | required_name_text ) ,
+      [ "," , [ equipment_text ] ] , ws ;
+
+variant_label
+    = { label_char } ;
+
+name_text
+    = { name_char } ;
+
+required_name_text
+    = name_non_space , { name_char } ;
+
+equipment_text
+    = { equipment_char } ;
+
+position_list
+    = position_item , { ws , "," , ws , position_item } , ws ;
+
+(* The first order_number and the first week_range are kept; any subsequent
+ * items are accepted and ignored. Values exceeding u32::MAX saturate. *)
+position_item
+    = ws , ( week_range | order_number ) ;
+
+order_number
+    = digits ;
+
+week_range
+    = digits , ws , "-" , ws , digits ;
+
+
+(* ----------------------------------------------------------------------------
+ * 5. Reuse Section
+ * ---------------------------------------------------------------------------- *)
+
+reuse_section
+    = sec_ws , "..." , sec_ws , reuse_target ,
+      [ sec_ws , reuse_bracket ] , sec_ws ;
+
+(* At least one of label ":" (even empty), name, or "," equipment must follow
+ * "...". *)
+reuse_target
+    = ( variant_label , ":" , sec_ws , [ reuse_name_text ] , [ "," , [ reuse_equipment_text ] ] )
+    | ( required_reuse_name_text , [ "," , [ reuse_equipment_text ] ] )
+    | ( "," , [ reuse_equipment_text ] ) ;
+
+reuse_name_text
+    = { reuse_name_char } ;
+
+required_reuse_name_text
+    = reuse_name_non_space , { reuse_name_char } ;
+
+reuse_equipment_text
+    = { reuse_equipment_char } ;
+
+reuse_bracket
+    = "[" , sec_ws , reuse_slot , sec_ws ,
+      [ ":" , sec_ws , reuse_slot , sec_ws ] , "]" ;
+
+(* "_" stands for the current week (in the first slot) or any day (in the
+ * second or sole slot). *)
+reuse_slot
+    = "_"
+    | uint ;
+
+
+(* ----------------------------------------------------------------------------
+ * 6. Set Lists and Section-Wide Overrides
+ * ---------------------------------------------------------------------------- *)
+
+(* A set_list_section must contain at least one set_group; comma-separated
+ * items without a count_and_reps are modifier_groups acting as section-wide
+ * overrides. *)
+set_list_section
+    = sec_ws , [ "!" , sec_ws ] , set_list_item ,
+      { sec_ws , "," , sec_ws , set_list_item } , sec_ws ;
+
+set_list_item
+    = set_group
+    | modifier_group ;
+
+(* A set_group has one primary count_and_reps, optional modifiers on either
+ * side in any order, and zero or more additional count_and_reps items without
+ * a separating comma (the second is retained for digit concatenation; any
+ * further ones are parsed and dropped). *)
+set_group
+    = { modifier , sec_ws } , count_and_reps ,
+      { sec_ws , ( modifier | count_and_reps ) } ;
+
+(* Whitespace is optional around "+" and "x". On a second count_and_reps, a "+"
+ * immediately before "x" marks the group's sets as AMRAP. *)
+count_and_reps
+    = uint , sec_ws , [ "+" , sec_ws ] , "x" , sec_ws , reps ;
+
+reps
+    = uint , [ sec_ws , "-" , sec_ws , uint ] , [ sec_ws , "+" ] ;
+
+overrides_section
+    = sec_ws , [ "!" , sec_ws ] , modifier_group ,
+      { sec_ws , "," , sec_ws , modifier_group } , sec_ws ;
+
+modifier_group
+    = modifier , { sec_ws , modifier } ;
+
+modifier
+    = load
+    | ask_load
+    | rpe
+    | set_timer
+    | rest
+    | auto_modifier
+    | set_label ;
+
+(* "auto" must be a whole word: it cannot be immediately followed by an ASCII
+ * letter, digit, or "_" (so "auto1", "auto60s", and "auto3x8" are rejected). *)
+auto_modifier
+    = "auto" , ? not followed by ident_continue ? ;
+
+(* A leading "-" negates the load; a leading "+" or trailing "+" prompts for
+ * the weight used. A number and its unit form a single token with no internal
+ * whitespace. *)
+load
+    = [ "-" | "+" ] , decimal , load_unit , [ sec_ws , "+" ] ;
+
+load_unit
+    = "lb" | "kg" | "%" ;
+
+ask_load
+    = "?+" ;
+
+rpe
+    = "@" , sec_ws , ( decimal , [ sec_ws , "+" ] | "+" ) ;
+
+(* A set timer contains no internal whitespace. *)
+set_timer
+    = uint , "s" , [ "+" ] , "|" , ( uint , "s" | "?" ) ;
+
+(* Whitespace is permitted between the duration and "s" when written alone as
+ * a rest (not part of a set_timer). *)
+rest
+    = uint , sec_ws , "s" ;
+
+(* After trimming spaces and tabs inside the parentheses, the label must be
+ * non-empty (and at most 8 UTF-16 code units, validated during resolution).
+ * A leading "!" before a set label is only accepted as the section's own
+ * leading "!" mark on set_list_section or overrides_section. *)
+set_label
+    = "(" , { space_or_tab } , label_body , { space_or_tab } , ")" ;
+
+label_body
+    = label_start_char , { label_inner_char } ;
+
+
+(* ----------------------------------------------------------------------------
+ * 7. Properties
+ *
+ * A section starting with an identifier followed by optional spaces/tabs and
+ * ":" is parsed as a property_section. Keys are case-sensitive.
+ * ---------------------------------------------------------------------------- *)
+
+property_section
+    = progress_property
+    | update_property
+    | warmup_property
+    | superset_property
+    | used_property
+    | id_property ;
+
+progress_property
+    = sec_ws , "progress" , { space_or_tab } , ":" , sec_ws ,
+      progress_value , sec_ws ;
+
+progress_value
+    = "none"
+    | lp_call , [ sec_ws , script ]
+    | dp_call , [ sec_ws , script ]
+    | sum_call , [ sec_ws , script ]
+    | custom_progress_call ;
+
+(* An optional script after lp, dp, sum, or tags is parsed and ignored. *)
+lp_call
+    = "lp" , [ sec_ws , "(" , sec_ws , [ lp_args ] , sec_ws , ")" ] ;
+
+(* Up to 6 arguments: increase (weight/percentage, or named arg with unit
+ * yielding 0lb), attempts_needed, current_attempt, decrease (weight/percentage
+ * or named arg with unit yielding 0lb), failed_attempts_needed,
+ * current_failed_attempt. One leading comma is permitted before the first
+ * argument. *)
+lp_args
+    = [ "," , sec_ws ] , lp_amount_arg ,
+      [ sec_ws , "," , sec_ws , count_arg ,
+        [ sec_ws , "," , sec_ws , count_arg ,
+          [ sec_ws , "," , sec_ws , lp_amount_arg ,
+            [ sec_ws , "," , sec_ws , count_arg ,
+              [ sec_ws , "," , sec_ws , count_arg ] ] ] ] ] ;
+
+dp_call
+    = "dp" , sec_ws , "(" , sec_ws , [ "," , sec_ws ] ,
+      lp_amount_arg , sec_ws , "," , sec_ws ,
+      count_arg , sec_ws , "," , sec_ws ,
+      count_arg , sec_ws , ")" ;
+
+sum_call
+    = "sum" , sec_ws , "(" , sec_ws , [ "," , sec_ws ] ,
+      count_arg , sec_ws , "," , sec_ws ,
+      lp_amount_arg , sec_ws , ")" ;
+
+custom_progress_call
+    = "custom" , [ sec_ws , "(" , sec_ws , [ state_var_list ] , sec_ws , ")" ] ,
+      sec_ws , script ;
+
+update_property
+    = sec_ws , "update" , { space_or_tab } , ":" , sec_ws ,
+      "custom" , [ sec_ws , "(" , sec_ws , ")" ] , sec_ws , script , sec_ws ;
+
+state_var_list
+    = [ "," , sec_ws ] , state_var , { sec_ws , "," , sec_ws , state_var } ;
+
+state_var
+    = identifier , sec_ws , [ "+" , sec_ws ] , ":" , sec_ws ,
+      signed_state_value ;
+
+signed_state_value
+    = [ "-" ] , decimal , [ load_unit ] ;
+
+lp_amount_arg
+    = [ "-" ] , decimal , load_unit
+    | identifier , sec_ws , [ "+" , sec_ws ] , ":" , sec_ws ,
+      [ "-" ] , decimal , load_unit ;
+
+(* Counts keep only the whole part of the number (clamped to i32) and drop any
+ * fractional digits or unit; a leading digit before "." is required. *)
+count_arg
+    = [ "-" ] , digits , [ "." , digits ] , [ load_unit ] ;
+
+script
+    = script_block
+    | script_reuse ;
+
+(* Closed by the first "~}" after "{~", even inside comments. "{~}" is
+ * unclosed; "{~~}" is a closed empty script block. *)
+script_block
+    = "{~" , ? any sequence of UTF-8 scalar values not containing "~}" ? , "~}" ;
+
+(* Script reuse takes no week/day bracket. *)
+script_reuse
+    = "{" , sec_ws , "..." , sec_ws , reuse_target , sec_ws , "}" ;
+
+warmup_property
+    = sec_ws , "warmup" , { space_or_tab } , ":" , sec_ws ,
+      warmup_value , sec_ws ;
+
+(* Any single identifier word in place of "none" disables warmups just like
+ * "none". *)
+warmup_value
+    = identifier
+    | warmup_set_list ;
+
+warmup_set_list
+    = warmup_group , { sec_ws , "," , sec_ws , warmup_group } ;
+
+(* Each warmup_group contains at most one warmup_reps, at most one warmup_load,
+ * and at most one rest, in any order, with at least one of warmup_reps or
+ * warmup_load present. *)
+warmup_group
+    = warmup_reps , [ sec_ws , warmup_load ] , [ sec_ws , rest ]
+    | warmup_reps , sec_ws , rest , [ sec_ws , warmup_load ]
+    | warmup_load , [ sec_ws , warmup_reps ] , [ sec_ws , rest ]
+    | warmup_load , sec_ws , rest , [ sec_ws , warmup_reps ]
+    | rest , sec_ws , warmup_reps , [ sec_ws , warmup_load ]
+    | rest , sec_ws , warmup_load , [ sec_ws , warmup_reps ] ;
+
+warmup_reps
+    = uint , sec_ws , "x" , sec_ws , uint
+    | uint ;
+
+warmup_load
+    = [ "-" | "+" ] , decimal , load_unit ;
+
+superset_property
+    = sec_ws , "superset" , { space_or_tab } , ":" , sec_ws ,
+      superset_name , sec_ws ;
+
+(* Trimmed of spaces and tabs only; cannot contain any of the eight standalone
+ * syntax characters. *)
+superset_name
+    = superset_non_space , { superset_char } ;
+
+(* Any value matching the general property value grammar marks the exercise as
+ * an unused template. *)
+used_property
+    = sec_ws , "used" , { space_or_tab } , ":" , sec_ws ,
+      general_property_value , sec_ws ;
+
+general_property_value
+    = "none"
+    | number_list
+    | general_call , [ sec_ws , script ] ;
+
+general_call
+    = call_name , [ sec_ws , "(" , sec_ws , [ general_arg_list ] , sec_ws , ")" ] ;
+
+call_name
+    = identifier - "none" ;
+
+general_arg_list
+    = [ "," , sec_ws ] , general_arg , { sec_ws , "," , sec_ws , general_arg } ;
+
+general_arg
+    = state_var
+    | signed_state_value ;
+
+number_list
+    = number_list_item , { number_list_sep , number_list_item } ;
+
+number_list_sep
+    = sec_ws , "," , sec_ws
+    | sec_ws_required ;
+
+number_list_item
+    = [ "-" | "+" ] , decimal , load_unit
+    | digits , "s"
+    | digits , sec_ws , "x" , sec_ws , digits
+    | digits ;
+
+id_property
+    = sec_ws , "id" , { space_or_tab } , ":" , sec_ws ,
+      "tags" , sec_ws , "(" , sec_ws , tags_args , sec_ws , ")" ,
+      [ sec_ws , script ] , sec_ws ;
+
+(* At least one argument is required. Named arguments are parsed and dropped.
+ * Unlike count_arg, a tag number may start with a decimal point (e.g. ".5",
+ * whose whole part is 0). *)
+tags_args
+    = [ "," , sec_ws ] , tag_arg , { sec_ws , "," , sec_ws , tag_arg } ;
+
+tag_arg
+    = state_var
+    | signed_state_value ;
+
+
+(* ----------------------------------------------------------------------------
+ * 8. Lexical Rules and Character Classes
+ * ---------------------------------------------------------------------------- *)
+
+identifier
+    = ident_start , { ident_continue } ;
+
+ident_start
+    = ascii_letter | "_" ;
+
+ident_continue
+    = ascii_letter | digit | "_" ;
+
+ascii_letter
+    = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H" | "I" | "J" | "K" | "L" | "M"
+    | "N" | "O" | "P" | "Q" | "R" | "S" | "T" | "U" | "V" | "W" | "X" | "Y" | "Z"
+    | "a" | "b" | "c" | "d" | "e" | "f" | "g" | "h" | "i" | "j" | "k" | "l" | "m"
+    | "n" | "o" | "p" | "q" | "r" | "s" | "t" | "u" | "v" | "w" | "x" | "y" | "z" ;
+
+digit
+    = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" ;
+
+digits
+    = digit , { digit } ;
+
+(* Whole number bounded to u32 (0 .. 4294967295) in set counts, reps,
+ * durations, and reuse brackets; saturates at u32::MAX in header positions. *)
+uint
+    = digits ;
+
+(* A decimal may begin with "." (e.g. ".5") and may not end with "." *)
+decimal
+    = digits , [ "." , digits ]
+    | "." , digits ;
+
+line_break
+    = ? LF (U+000A) ?
+    | ? CRLF (U+000D U+000A) ? ;
+
+line_ending
+    = line_break
+    | ? end of input (EOF) ? ;
+
+space_or_tab
+    = ? SPACE (U+0020) or TAB (U+0009) ? ;
+
+blank_char
+    = ? SPACE (U+0020), TAB (U+0009), or CR (U+000D) ? ;
+
+ws
+    = { blank_char } ;
+
+(* Inside sections, line continuations act as whitespace between tokens. A "\"
+ * continuation is valid only after section text (not directly after "/"),
+ * outside parentheses and braces, and followed on the next line by "/" or end
+ * of line. *)
+continuation
+    = "\" , { space_or_tab } , line_break ;
+
+sec_ws
+    = { blank_char | continuation } ;
+
+sec_ws_required
+    = ( blank_char | continuation ) , sec_ws ;
+
+physical_char
+    = ? any UTF-8 scalar value except LF (U+000A), and not CR immediately
+        preceding LF ? ;
+
+desc_padding
+    = ? any Unicode White_Space scalar value except NEXT LINE (U+0085),
+        plus BYTE ORDER MARK (U+FEFF) ? ;
+
+(* Forbidden in header labels: / { } ( ) # [ ] | ! :
+ * A "\" immediately after non-space text is literal text; a "\" at the start
+ * or after whitespace is an error. *)
+label_char
+    = ? any physical_char except "/", "{", "}", "(", ")", "#", "[", "]", "|",
+        "!", ":", and not a leading or post-whitespace "\" ? ;
+
+(* Forbidden in header names: / { } ( ) # [ ] | ! ,
+ * "," ends the name and begins equipment; ":" after the label is name text.
+ * A "\" immediately after non-space text is literal text. *)
+name_char
+    = ? any physical_char except "/", "{", "}", "(", ")", "#", "[", "]", "|",
+        "!", ",", and not a leading or post-whitespace "\" ? ;
+
+name_non_space
+    = ? any name_char that is not blank_char ? ;
+
+(* Forbidden in header equipment: / { } ( ) # [ ] | !
+ * Additional "," characters stay part of equipment text.
+ * A "\" immediately after non-space text is literal text. *)
+equipment_char
+    = ? any physical_char except "/", "{", "}", "(", ")", "#", "[", "]", "|",
+        "!", and not a leading or post-whitespace "\" ? ;
+
+reuse_name_char
+    = ? any physical_char except "/", "{", "}", "(", ")", "#", "[", "]", "|",
+        "!", ",", and not "\" ? ;
+
+reuse_name_non_space
+    = ? any reuse_name_char that is not blank_char ? ;
+
+reuse_equipment_char
+    = ? any physical_char except "/", "{", "}", "(", ")", "#", "[", "]", "|",
+        "!", and not "\" ? ;
+
+(* Inside set labels: forbids ( ) / { } [ ] ! | #. A "\" immediately after
+ * another label character is literal text unless it ends the physical line; a
+ * "\" at the start or after whitespace is an error. *)
+label_start_char
+    = ? any physical_char except space_or_tab, "(", ")", "/", "{", "}", "[",
+        "]", "!", "|", "#", and "\" ? ;
+
+label_inner_char
+    = ? any physical_char except "(", ")", "/", "{", "}", "[", "]", "!", "|",
+        "#", and not a post-whitespace "\" or line-ending "\" ? ;
+
+superset_char
+    = ? any physical_char except "/", "!", "(", ")", "[", "]", "{", "|", "}",
+        and not "\" ? ;
+
+superset_non_space
+    = ? any superset_char that is not blank_char ? ;

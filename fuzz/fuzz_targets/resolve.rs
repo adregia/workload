@@ -6,21 +6,23 @@ use std::ptr;
 use libfuzzer_sys::fuzz_target;
 use workload::model::{Entry, Program};
 use workload::{
-    Exercise, ExerciseList, ExerciseOrigin, Position, Progress, PropertyValue, ResolveExpected,
-    Resolved, ResolvedDay, ResolvedExercise, SectionKind,
+    Exercise, ExerciseList, ExerciseOrigin, ParseMode, Position, Progress, PropertyValue,
+    ResolveExpected, Resolved, ResolvedDay, ResolvedExercise, SectionKind,
 };
 
 fuzz_target!(|data: &[u8]| {
     let Ok(text) = std::str::from_utf8(data) else {
         return;
     };
-    let program = Program::from_tree(&workload::parse(text).tree);
     let row = Exercise::new("Row", ExerciseOrigin::BuiltIn).with_default_equipment("barbell");
     let exercises = ExerciseList::new([row]).with_equipment(["barbell", "band"]);
-    let resolved = workload::resolve(&program, &exercises);
-    check_places(text, &program, &exercises, &resolved);
-    check_errors(text, &resolved);
-    check_sets(text, &resolved);
+    for mode in [ParseMode::Strict, ParseMode::Extended] {
+        let program = Program::from_tree(&workload::parse_with_mode(text, mode).tree);
+        let resolved = workload::resolve(&program, &exercises);
+        check_places(text, &program, &exercises, &resolved);
+        check_errors(text, &resolved);
+        check_sets(text, &resolved);
+    }
 });
 
 const PRINTED_SETS: usize = 10_000;

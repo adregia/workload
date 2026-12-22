@@ -1,6 +1,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
+use workload::ParseMode;
 use workload::json::{self, Object, Value};
 use workload::model::Program;
 
@@ -37,14 +38,16 @@ fuzz_target!(|data: &[u8]| {
     let Ok(text) = std::str::from_utf8(data) else {
         return;
     };
-    let program = Program::from_tree(&workload::parse(text).tree);
-    let value = program.to_json();
-    assert_eq!(Program::from_json(&value), Ok(program.clone()), "{text:?}");
-    assert_eq!(
-        Program::from_json(&reversed(&value)),
-        Ok(program),
-        "{text:?}"
-    );
+    for mode in [ParseMode::Strict, ParseMode::Extended] {
+        let program = Program::from_tree(&workload::parse_with_mode(text, mode).tree);
+        let value = program.to_json();
+        assert_eq!(Program::from_json(&value), Ok(program.clone()), "{text:?}");
+        assert_eq!(
+            Program::from_json(&reversed(&value)),
+            Ok(program),
+            "{text:?}"
+        );
+    }
     let Ok(value) = json::parse(text) else {
         return;
     };

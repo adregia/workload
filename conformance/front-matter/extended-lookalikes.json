@@ -1,0 +1,19 @@
+{
+  "rules": ["front-matter.extended-accepted"],
+  "mode": "extended",
+  "note": "Leading whitespace, extra dashes, or trailing non-whitespace text on line 1 do not open a front matter block.",
+  "diagnostics": [],
+  "tree": {
+    "lines": [
+      { "kind": "exercise", "text": " ---", "ending": "lf" },
+      { "kind": "exercise", "text": "----", "ending": "lf" },
+      { "kind": "exercise", "text": "--- title", "ending": "lf" },
+      { "kind": "week", "text": "# Week 1", "ending": "lf" },
+      { "kind": "day", "text": "## Lower", "ending": "lf" },
+      { "kind": "exercise", "text": "Front Squat / 3x5", "ending": "lf" }
+    ]
+  },
+  "model": {
+    "frontMatter": null
+  }
+}

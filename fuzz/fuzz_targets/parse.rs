@@ -2,24 +2,28 @@
 
 use libfuzzer_sys::fuzz_target;
 use workload::{
-    Description, DescriptionContent, ExerciseLine, Expected, Line, LineExpected, Parse,
-    PropertyValue, SectionKind,
+    Description, DescriptionContent, ExerciseLine, Expected, Line, Parse, ParseMode, PropertyValue,
+    SectionKind,
 };
 
 fuzz_target!(|data: &[u8]| {
     let Ok(text) = std::str::from_utf8(data) else {
         return;
     };
-    let parse = workload::parse(text);
-    assert_eq!(parse.tree.to_string(), text);
-    let invalid = invalid_headers_and_sections(&parse);
-    let unclosed = Expected::Line(LineExpected::ScriptBlockClose);
-    let unclosed = parse.errors.iter().filter(|e| e.expected == unclosed);
-    let errors = invalid..=invalid + unclosed.count();
-    assert!(errors.contains(&parse.errors.len()), "{text:?}");
-    check_exercise_lines_join_and_print_back(&parse);
-    check_description_reuses_print_back(&parse);
-    check_positions(text, &parse);
+    for mode in [ParseMode::Strict, ParseMode::Extended] {
+        let parse = workload::parse_with_mode(text, mode);
+        assert_eq!(parse.tree.to_string(), text);
+        let invalid = invalid_headers_and_sections(&parse);
+        let line_errors = parse
+            .errors
+            .iter()
+            .filter(|e| matches!(e.expected, Expected::Line(_)));
+        let errors = invalid..=invalid + line_errors.count();
+        assert!(errors.contains(&parse.errors.len()), "{text:?}");
+        check_exercise_lines_join_and_print_back(&parse);
+        check_description_reuses_print_back(&parse);
+        check_positions(text, &parse);
+    }
 });
 
 fn exercise_lines(parse: &Parse) -> impl Iterator<Item = (&str, &ExerciseLine)> {

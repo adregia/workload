@@ -29,7 +29,11 @@ const INPUTS: &str = "WORKLOAD_ORACLE_INPUTS";
 /// decision behind it. Such a case is still compared and shown in the report,
 /// and it fails the comparison only once it stops differing, so that a
 /// decision that no longer applies gets removed from here.
-const RECORDED_DECISIONS: [Decision; 13] = [
+const RECORDED_DECISIONS: [Decision; 14] = [
+    (
+        "front-matter/strict-rejected-interior-syntax",
+        "Workload rejects a closed front matter block in strict mode with a single `line.no-front-matter` diagnostic at 1:0 without cascading into its body; upstream has no front matter and reports the interior syntax error on line 3",
+    ),
     (
         "inheritance/follow-on-script-error-at-section",
         "Workload reports the reuse that fails; upstream reports another line's script reuse as not found, which follows from that failure",

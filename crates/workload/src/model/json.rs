@@ -10,7 +10,9 @@ pub(crate) mod decode;
 
 pub use decode::JsonError;
 
-use super::{Day, Description, Entry, Heading, Location, Note, Program, Section, Span, Week};
+use super::{
+    Day, Description, Entry, FrontMatter, Heading, Location, Note, Program, Section, Span, Week,
+};
 use crate::json::{Object, Value};
 use crate::{
     CustomCall, CustomScript, Decimal, DescriptionContent, Header, Increment, LoadUnit, Modifier,
@@ -31,7 +33,8 @@ impl Program {
     /// platform-independent parsing, while whole numbers are JSON numbers.
     ///
     /// ```text
-    /// Program      { weeks: [Week] }
+    /// Program      { frontMatter: FrontMatter | null, weeks: [Week] }
+    /// FrontMatter  { span: Span, text }
     /// Week         { heading: Heading | null, days: [Day] }
     /// Day          { heading: Heading | null, entries: [Entry] }
     /// Heading      { name, span: Span, descriptions: [Description], notes: [Note] }
@@ -99,8 +102,18 @@ impl Program {
     /// `overrides` section's `groups` contains one inner list for each part
     /// between its commas. An RPE's `value` is `null` for `@+`.
     pub fn to_json(&self) -> Value {
-        object(vec![("weeks", array(self.weeks(), week))])
+        object(vec![
+            ("frontMatter", self.front_matter().map(front_matter).into()),
+            ("weeks", array(self.weeks(), week)),
+        ])
     }
+}
+
+fn front_matter(front_matter: &FrontMatter) -> Value {
+    object(vec![
+        ("span", span(front_matter.span())),
+        ("text", front_matter.text().into()),
+    ])
 }
 
 fn week(week: &Week) -> Value {
@@ -454,7 +467,7 @@ pub(crate) mod tests {
     #[test]
     fn every_key_of_the_program_shape_is_present() {
         let source = "// Base block.\n/// Coach's pick.\n# Base\n//! Upper.\n## Push\n/// Felt slow.\n// Brace.\n!main: Bench Press | Floor Press, barbell [1, 2-3] / 3x5 100kg";
-        let json = r#"{"weeks": [{
+        let json = r#"{"frontMatter": null, "weeks": [{
             "heading": {
                 "name": "Base",
                 "span": {"start": {"line": 3, "column": 0}, "end": {"line": 3, "column": 6}},
@@ -521,8 +534,11 @@ pub(crate) mod tests {
 
     #[test]
     fn a_week_and_a_day_that_were_not_written_have_a_null_heading() {
-        assert_eq!(program("").to_json(), expected(r#"{"weeks": []}"#));
-        let json = r#"{"weeks": [{"heading": null, "days": [{"heading": null, "entries": [{
+        assert_eq!(
+            program("").to_json(),
+            expected(r#"{"frontMatter": null, "weeks": []}"#)
+        );
+        let json = r#"{"frontMatter": null, "weeks": [{"heading": null, "days": [{"heading": null, "entries": [{
             "span": {"start": {"line": 1, "column": 0}, "end": {"line": 1, "column": 5}},
             "header": {
                 "label": null,
@@ -543,7 +559,7 @@ pub(crate) mod tests {
     fn an_entry_whose_header_has_an_error_has_a_null_header_and_keeps_its_text() {
         let parse = parse("Lunge | / 2X9");
         assert_eq!(parse.errors.len(), 2);
-        let json = r#"{"weeks": [{"heading": null, "days": [{"heading": null, "entries": [{
+        let json = r#"{"frontMatter": null, "weeks": [{"heading": null, "days": [{"heading": null, "entries": [{
             "span": {"start": {"line": 1, "column": 0}, "end": {"line": 1, "column": 13}},
             "header": null,
             "headerText": "Lunge | ",
@@ -919,5 +935,28 @@ pub(crate) mod tests {
         let value = Program::from_tree(&parse(source).tree).to_json();
         assert!(depth(&value) > 8, "{}", depth(&value));
         assert!(depth(&value) <= json::MAX_DEPTH);
+    }
+
+    #[test]
+    fn front_matter_serializes_with_its_span_and_raw_body() {
+        let source = "---\ntitle: Hypertrophy\n---\n# Base\n";
+        let parsed = crate::parse_with_mode(source, crate::ParseMode::Extended);
+        assert_eq!(parsed.errors, []);
+        let json = r#"{
+            "frontMatter": {
+                "span": {"start": {"line": 1, "column": 0}, "end": {"line": 3, "column": 3}},
+                "text": "title: Hypertrophy\n"
+            },
+            "weeks": [{
+                "heading": {
+                    "name": "Base",
+                    "span": {"start": {"line": 4, "column": 0}, "end": {"line": 4, "column": 6}},
+                    "descriptions": [],
+                    "notes": []
+                },
+                "days": []
+            }]
+        }"#;
+        assert_eq!(Program::from_tree(&parsed.tree).to_json(), expected(json));
     }
 }

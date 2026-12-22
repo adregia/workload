@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use common::match_expectation;
 use workload::json::{self, Object, Value};
 use workload::model::Program;
-use workload::{CompletedWorkout, Exercise, ExerciseList, ExerciseOrigin, WriteBack};
+use workload::{CompletedWorkout, Exercise, ExerciseList, ExerciseOrigin, ParseMode, WriteBack};
 
 #[test]
 fn conformance_cases_pass() {
@@ -26,6 +26,134 @@ fn conformance_cases_pass() {
         "conformance failures: {}\n\n{}\n",
         failures.len(),
         failures.join("\n\n")
+    );
+}
+
+#[test]
+fn spec_cites_every_rule_and_valid_conformance_cases() {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let spec_path = repo.join("docs/spec.md");
+    let ebnf_path = repo.join("docs/grammar.ebnf");
+    let spec = fs::read_to_string(&spec_path).expect("docs/spec.md can be read");
+    let ebnf = fs::read_to_string(&ebnf_path).expect("docs/grammar.ebnf can be read");
+    assert!(!ebnf.trim().is_empty(), "docs/grammar.ebnf is empty");
+
+    let mut rule_failures = Vec::new();
+    let rules = rule_ids(&repo.join("conformance"), &mut rule_failures);
+    assert!(rule_failures.is_empty(), "{rule_failures:?}");
+
+    let missing_rules: Vec<_> = rules
+        .iter()
+        .filter(|id| !spec.contains(&format!("`{id}`")))
+        .collect();
+    assert!(
+        missing_rules.is_empty(),
+        "docs/spec.md does not cite these rule ids from conformance/rules.json:\n  {}",
+        missing_rules
+            .iter()
+            .map(|id| id.as_str())
+            .collect::<Vec<_>>()
+            .join("\n  ")
+    );
+
+    let mut missing_cases = Vec::new();
+    let mut mismatched_citations = Vec::new();
+    let mut case_rules_cache: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut active_rule: Option<String> = None;
+    for (line_idx, line) in spec.lines().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with("- ") {
+            active_rule = None;
+        }
+        let mut rest = line;
+        while let Some(open) = rest.find('(') {
+            let after_open = &rest[open + 1..];
+            let Some(close) = after_open.find(')') else {
+                break;
+            };
+            let group = &after_open[..close];
+            rest = &after_open[close + 1..];
+            if !group.contains("conformance/") && !group.contains('`') {
+                continue;
+            }
+            for clause in group.split(';') {
+                let mut clause_rules = Vec::new();
+                let mut clause_cases = Vec::new();
+                let mut scan = clause;
+                while let Some(start) = scan.find('`') {
+                    let after_tick = &scan[start + 1..];
+                    let Some(end) = after_tick.find('`') else {
+                        break;
+                    };
+                    let token = &after_tick[..end];
+                    scan = &after_tick[end + 1..];
+                    if rules.contains(token) {
+                        clause_rules.push(token.to_owned());
+                    } else if token.starts_with("conformance/") && token.ends_with(".wkl") {
+                        clause_cases.push(token.to_owned());
+                    }
+                }
+                if !clause_rules.is_empty() {
+                    active_rule = Some(clause_rules.last().unwrap().clone());
+                }
+                for case_path in clause_cases {
+                    if !repo.join(&case_path).exists() {
+                        missing_cases.push(case_path);
+                        continue;
+                    }
+                    let expected_rules: Vec<String> = if !clause_rules.is_empty() {
+                        clause_rules.clone()
+                    } else if let Some(rule) = &active_rule {
+                        vec![rule.clone()]
+                    } else {
+                        Vec::new()
+                    };
+                    if expected_rules.is_empty() {
+                        mismatched_citations.push(format!(
+                            "docs/spec.md:{}: `{case_path}` has no associated rule id",
+                            line_idx + 1
+                        ));
+                        continue;
+                    }
+                    let declared = case_rules_cache
+                        .entry(case_path.clone())
+                        .or_insert_with(|| {
+                            let json_path =
+                                repo.join(case_path.trim_end_matches(".wkl").to_owned() + ".json");
+                            let value = read_json(&json_path)
+                                .unwrap_or_else(|e| panic!("{}: {e}", json_path.display()));
+                            match value.get("rules") {
+                                Some(Value::Array(items)) => items
+                                    .iter()
+                                    .filter_map(|item| match item {
+                                        Value::String(id) => Some(id.clone()),
+                                        _ => None,
+                                    })
+                                    .collect(),
+                                _ => BTreeSet::new(),
+                            }
+                        });
+                    if !expected_rules.iter().any(|rule| declared.contains(rule)) {
+                        mismatched_citations.push(format!(
+                            "docs/spec.md:{}: `{case_path}` is cited under {:?}, but its JSON declares {:?}",
+                            line_idx + 1,
+                            expected_rules,
+                            declared
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        missing_cases.is_empty(),
+        "docs/spec.md cites conformance cases that do not exist:\n  {}",
+        missing_cases.join("\n  ")
+    );
+    assert!(
+        mismatched_citations.is_empty(),
+        "docs/spec.md cites conformance cases under rules they do not declare:\n  {}",
+        mismatched_citations.join("\n  ")
     );
 }
 
@@ -188,6 +316,7 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
         return vec!["expected a JSON object".to_owned()];
     };
     let mut messages = Vec::new();
+    let mut mode = ParseMode::Strict;
     let mut expected = Vec::new();
     let mut expected_model = None;
     let mut expected_structure = None;
@@ -198,6 +327,13 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
     for (key, value) in object.fields() {
         match key.as_str() {
             "rules" => check_rules(value, rules, cited, &mut messages),
+            "mode" => match value {
+                Value::String(name) if name == "strict" => mode = ParseMode::Strict,
+                Value::String(name) if name == "extended" => mode = ParseMode::Extended,
+                _ => messages.push(format!(
+                    "mode: expected \"strict\" or \"extended\", found {value}"
+                )),
+            },
             "diagnostics" | "tree" => expected.push((key.clone(), value.clone())),
             "structure" => expected_structure = Some(value),
             "model" => expected_model = Some(value),
@@ -211,7 +347,7 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
             "note" if matches!(value, Value::String(_)) => {}
             "note" => messages.push(format!("note: expected a string, found {value}")),
             _ => messages.push(format!(
-                "unknown key `{key}`; a case has `rules` and `diagnostics`, and may have `tree`, `structure`, `model`, `exercises`, `equipment`, `resolution`, `resolved`, `written`, and `note`"
+                "unknown key `{key}`; a case has `rules` and `diagnostics`, and may have `mode`, `tree`, `structure`, `model`, `exercises`, `equipment`, `resolution`, `resolved`, `written`, and `note`"
             )),
         }
     }
@@ -255,7 +391,7 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
             ));
         }
     }
-    let parse = workload::parse(&input);
+    let parse = workload::parse_with_mode(&input, mode);
     let printed = parse.tree.to_string();
     if printed != input {
         messages.push(format!(

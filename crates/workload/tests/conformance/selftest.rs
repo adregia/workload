@@ -203,7 +203,12 @@ fn a_malformed_expectation_is_reported() {
         (
             "unknown-key",
             r#"{"rules": ["lines.blank"], "diagnostics": [], "three": {}}"#,
-            "unknown key `three`; a case has `rules` and `diagnostics`, and may have `tree`, `structure`, `model`, `exercises`, `equipment`, `resolution`, `resolved`, `written`, and `note`",
+            "unknown key `three`; a case has `rules` and `diagnostics`, and may have `mode`, `tree`, `structure`, `model`, `exercises`, `equipment`, `resolution`, `resolved`, `written`, and `note`",
+        ),
+        (
+            "invalid-mode",
+            r#"{"rules": ["lines.blank"], "mode": "relaxed", "diagnostics": []}"#,
+            "mode: expected \"strict\" or \"extended\", found \"relaxed\"",
         ),
         (
             "resolved-without-exercises",
