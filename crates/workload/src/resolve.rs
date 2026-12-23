@@ -233,8 +233,8 @@ pub enum ExerciseOrigin {
 /// caller supplies both in full; Workload ships no built-in list.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ExerciseList {
-    by_name: HashMap<String, Exercise>,
-    equipment: HashSet<String>,
+    by_name: Arc<HashMap<String, Exercise>>,
+    equipment: Arc<HashSet<String>>,
 }
 
 impl ExerciseList {
@@ -242,20 +242,22 @@ impl ExerciseList {
     /// differ only in case, the first one supplied takes precedence. Every
     /// exercise's default equipment becomes a known equipment name.
     pub fn new(exercises: impl IntoIterator<Item = Exercise>) -> Self {
-        let mut list = Self::default();
+        let (mut by_name, mut equipment) = (HashMap::new(), HashSet::new());
         for exercise in exercises {
-            list.equipment
-                .extend(exercise.default_equipment().map(fold));
-            list.by_name.entry(fold(&exercise.name)).or_insert(exercise);
+            equipment.extend(exercise.default_equipment().map(fold));
+            by_name.entry(fold(&exercise.name)).or_insert(exercise);
         }
-        list
+        Self {
+            by_name: Arc::new(by_name),
+            equipment: Arc::new(equipment),
+        }
     }
 
     /// Adds equipment names that a program may write after an exercise name
     /// (such as `trap bar`), compared case-insensitively.
     #[must_use]
     pub fn with_equipment<T: AsRef<str>>(mut self, names: impl IntoIterator<Item = T>) -> Self {
-        self.equipment
+        Arc::make_mut(&mut self.equipment)
             .extend(names.into_iter().map(|name| fold(name.as_ref())));
         self
     }
@@ -284,6 +286,9 @@ impl ExerciseList {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Resolved<'p> {
     weeks: Vec<ResolvedWeek<'p>>,
+    /// The list the program was resolved with, so write-back can resolve the
+    /// text it writes.
+    exercises: ExerciseList,
     /// Diagnostics produced during resolution, in source order.
     pub errors: Vec<Diagnostic>,
 }
@@ -292,6 +297,10 @@ impl<'p> Resolved<'p> {
     /// The resolved weeks that have an explicit week line, in source order.
     pub fn weeks(&self) -> &[ResolvedWeek<'p>] {
         &self.weeks
+    }
+
+    pub(crate) fn exercise_list(&self) -> &ExerciseList {
+        &self.exercises
     }
 }
 
@@ -424,6 +433,7 @@ pub struct ResolvedExercise<'p> {
     reused: Option<&'p Entry>,
     set_lists: Arc<[SetList]>,
     progress: Option<Cow<'p, Progress>>,
+    progresses_over_range: bool,
     copied_progress: Option<CopiedProgress<'p>>,
     update: Option<Cow<'p, CustomCall>>,
     warmup: Warmup<'p>,
@@ -501,6 +511,12 @@ impl<'p> ResolvedExercise<'p> {
         &self.identity
     }
 
+    /// Whether the `dp` that this instance runs is written on a line with a
+    /// rep range.
+    pub(crate) fn progresses_over_range(&self) -> bool {
+        self.progresses_over_range
+    }
+
     pub(crate) fn copied_progress(&self) -> Option<&CopiedProgress<'p>> {
         self.copied_progress.as_ref()
     }
@@ -517,13 +533,16 @@ pub fn resolve<'p>(program: &'p Program, exercises: &ExerciseList) -> Resolved<'
     let targets = reuse::Targets::new(program, &grid, exercises);
     let reused = reuse::resolve(&grid, &targets, &mut errors);
     let lines = properties::of_lines(&grid);
-    let (progress, copied) =
-        progressions::progressions(&grid, &targets, &lines, &reused, &mut errors);
+    let progressions = progressions::progressions(&grid, &targets, &lines, &reused, &mut errors);
     let updates = progressions::updates(&grid, &targets, &lines, &reused, &mut errors);
     let warmups = warmups::warmups(&grid, &lines, &reused);
     let descriptions = descriptions::descriptions(&grid, &targets, &mut errors);
     let mut resolved = Vec::with_capacity(grid.instances.len());
-    let outputs = reused.into_iter().zip(progress).zip(updates).zip(warmups);
+    let outputs = reused
+        .into_iter()
+        .zip(progressions.of_instances)
+        .zip(updates)
+        .zip(warmups);
     for (index, (((reused, progress), update), warmup)) in outputs.enumerate() {
         let instance = &grid.instances[index];
         let line = &grid.lines[instance.line_index];
@@ -538,7 +557,8 @@ pub fn resolve<'p>(program: &'p Program, exercises: &ExerciseList) -> Resolved<'
             reused: target.map(|target| grid.lines[target].entry),
             set_lists: reused.set_lists,
             progress,
-            copied_progress: copied[index].map(|copied| CopiedProgress {
+            progresses_over_range: progressions.is_over_range[index],
+            copied_progress: progressions.copied[index].map(|copied| CopiedProgress {
                 by: grid.lines[copied.by].entry,
                 from: ExerciseKey::of(grid.lines[copied.from].header, exercises),
                 here: copied.here,
@@ -566,7 +586,11 @@ pub fn resolve<'p>(program: &'p Program, exercises: &ExerciseList) -> Resolved<'
         });
     }
     errors.sort_by_key(|error| (error.line, error.column));
-    Resolved { weeks, errors }
+    Resolved {
+        weeks,
+        exercises: exercises.clone(),
+        errors,
+    }
 }
 
 fn unknown_names(

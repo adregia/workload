@@ -141,7 +141,13 @@ fn dp_writes_the_reps_in_place_or_splits_the_group() {
         ("3x8 60kg", [8, 8, 8], "3x9 60kg"),
         ("3x8 / 60kg", [8, 8, 8], "3x9 / 60kg"),
         ("3x8 60kg", [8, 9, 10], "1x9 60kg, 2x10 60kg"),
-        ("3x8-12 60kg", [10, 10, 10], "3x8-12 62.5kg"),
+        ("3x8-12 60kg", [10, 10, 10], "3x11-12 60kg"),
+        ("3x8-12 60kg", [12, 12, 12], "3x8-12 62.5kg"),
+        (
+            "2x8, 1x8-12+ 60kg",
+            [4, 8, 9],
+            "1x5-8, 1x8-8, 1x10-12+ 60kg",
+        ),
         ("3x10+ 60kg", [10, 11, 12], "3x8+ 62.5kg"),
         ("2x8, 1x8+ 60kg", [8, 8, 9], "2x9, 1x10+ 60kg"),
     ] {
@@ -426,28 +432,299 @@ fn a_copy_repeated_into_an_earlier_week_doesnt_decide_the_progression_copied() {
     );
 }
 
-const REPEATED: &str = "# Base\n## Heavy\nKeg Lift / 3x5 100lb / progress: lp(5lb)\nLog Lift [1-2] / ...Keg Lift\n# Next\n## Heavy\nKeg Lift / 3x5 120lb\n";
-
 #[test]
-fn a_change_the_text_cant_say_changes_nothing_and_is_an_error() {
-    let (errors, lines) = errors(REPEATED, &keg_lift(&[5, 5, 5]));
+fn dp_writes_the_bound_that_the_performed_variation_decides_on_every_line() {
+    let progress = "progress: dp(5lb, 3, 6)";
+    let next = "# Next\n## Heavy\nKeg Lift / 1x4, 1x3-6 50lb";
+    let ranged = day(&[&format!("Keg Lift / 2x5-8 100lb / {progress}")]);
     assert_eq!(
-        errors,
+        after(&format!("{ranged}{next}"), &keg_lift(&[5, 6])),
         [
-            "exercises[0]: expected a change that the text can say without changing another line's meaning"
+            "Keg Lift / 1x6-8 100lb, 1x7-8 100lb / progress: dp(5lb, 3, 6)",
+            "Keg Lift / 1x6-4, 1x7-6 50lb",
         ]
     );
-    assert_eq!(lines, exercise_lines(REPEATED));
+    let plain = day(&[&format!("Keg Lift / 2x5 100lb / {progress}")]);
+    assert_eq!(
+        after(&format!("{plain}{next}"), &keg_lift(&[6, 6])),
+        [
+            "Keg Lift / 2x3 105lb / progress: dp(5lb, 3, 6)",
+            "Keg Lift / 1x3 5lb, 1x3-3 55lb",
+        ]
+    );
 }
 
 #[test]
-fn a_line_that_would_need_another_text_in_another_week_is_an_error() {
-    let (errors, lines) = errors(REPEATED, &log_lift(&[5, 5, 5]));
+fn an_entered_weight_replaces_the_weight_of_its_set_on_every_line_before_the_change() {
+    let next = "# Next\n## Heavy\nKeg Lift / 2x5 70% / 2x5 80lb+ / 2x5 100lb";
+    let entered = keg_lift_at(&[(5, "100lb"), (5, "")]);
+    let source = |progress: &str| {
+        let line = format!("Keg Lift / 2x5 / progress: {progress}");
+        format!("{}{next}", day(&[&line]))
+    };
+    assert_eq!(
+        after(&source("sum(90, 5lb)"), &entered),
+        [
+            "Keg Lift / 1x5 100lb, 1x5 / progress: sum(90, 5lb)",
+            "Keg Lift / 1x5 100lb, 1x5 70% / 1x5 100lb+, 1x5 80lb+ / 2x5 100lb",
+        ]
+    );
+    let next = "# Next\n## Heavy\nKeg Lift / 1x5 70%, 1x5 80lb+";
+    let source = format!("{}{next}", day(&["Keg Lift / 2x5 / progress: lp(5lb)"]));
+    assert_eq!(
+        after(&source, &entered),
+        [
+            "Keg Lift / 1x5 105lb, 1x5 5lb / progress: lp(5lb)",
+            "Keg Lift / 1x5 105lb, 1x5 85lb+",
+        ]
+    );
+}
+
+const REPEATED: &str = "# Base\n## Heavy\nKeg Lift / 3x5 100lb / progress: lp(5lb)\nLog Lift [1-2] / ...Keg Lift\n# Next\n## Heavy\nKeg Lift / 3x5 120lb\n";
+
+#[test]
+fn a_repeated_line_that_needs_other_text_in_other_weeks_becomes_a_line_in_each() {
+    assert_eq!(
+        after(REPEATED, &keg_lift(&[5, 5, 5])),
+        [
+            "Keg Lift / 3x5 105lb / progress: lp(5lb)",
+            "Log Lift / ...Keg Lift / 100lb",
+            "Keg Lift / 3x5 125lb",
+            "Log Lift / ...Keg Lift / 120lb",
+        ]
+    );
+    let expected = [
+        "Keg Lift / 3x5 100lb / progress: lp(5lb)",
+        "Log Lift / ...Keg Lift / 105lb",
+        "Keg Lift / 3x5 120lb",
+        "Log Lift / ...Keg Lift / 125lb",
+    ];
+    assert_eq!(after(REPEATED, &log_lift(&[5, 5, 5])), expected);
+    let in_week_2 = session(2, 1, &[did("log lift", &sets("1", &[5, 5, 5]))]);
+    assert_eq!(after(REPEATED, &in_week_2), expected);
+}
+
+fn weeks(weeks: &[&[&str]]) -> String {
+    let weeks = weeks.iter().zip(1..);
+    let weeks = weeks.map(|(lines, week)| format!("# {week}\n## Heavy\n{}\n", lines.join("\n")));
+    weeks.collect()
+}
+
+const LIGHTER: &str = "Keg Lift / 3x5 100lb";
+const HEAVIER: &str = "Keg Lift / 3x5 120lb";
+
+#[test]
+fn a_repeated_line_stays_one_while_one_text_suits_every_week() {
+    let done = log_lift(&[5, 5, 5]);
+    for (line, other_week, expected) in [
+        (
+            "Log Lift[1-2] / ...Keg Lift / progress: lp(5lb, 2)",
+            HEAVIER,
+            "Log Lift[1-2] / ...Keg Lift / progress: lp(5lb, 2, 1)",
+        ),
+        (
+            "Log Lift[1-2] / ...Keg Lift / progress: lp(5lb)",
+            LIGHTER,
+            "Log Lift[1-2] / ...Keg Lift / 105lb / progress: lp(5lb)",
+        ),
+        (
+            "Log Lift[1-2] / ...Keg Lift / progress: sum(15, 5lb)",
+            HEAVIER,
+            "Log Lift[1-2] / ...Keg Lift / 105lb / progress: sum(15, 5lb)",
+        ),
+    ] {
+        let source = weeks(&[&[LIGHTER, line], &[other_week]]);
+        assert_eq!(after(&source, &done), [LIGHTER, expected, other_week]);
+    }
+}
+
+#[test]
+fn a_line_written_out_keeps_everything_but_its_weeks_and_shared_scripts() {
+    for (line, first, second) in [
+        (
+            "Log Lift [2, 1-2] / ...Keg Lift / 60s / progress: lp(5lb) / warmup: 1x5 / superset: a",
+            "Log Lift [2] / ...Keg Lift / 105lb / 60s / progress: lp(5lb) / warmup: 1x5 / superset: a",
+            "Log Lift [2] / ...Keg Lift / 125lb / 60s / warmup: 1x5 / superset: a",
+        ),
+        (
+            "Log Lift [1-2] / progress: lp(5lb) / update: custom() {~ reps = 3 ~} \\\n / ...Keg Lift",
+            "Log Lift / progress: lp(5lb) / update: custom() {~ reps = 3 ~} \\\n / ...Keg Lift / 105lb",
+            "Log Lift / ...Keg Lift / 125lb",
+        ),
+    ] {
+        let source = weeks(&[&[LIGHTER, line], &[HEAVIER, "Sled Drag / 1x1"]]);
+        let expected = weeks(&[&[LIGHTER, first], &[HEAVIER, second, "Sled Drag / 1x1"]]);
+        let written = written(&source, &log_lift(&[5, 5, 5]));
+        assert_eq!(written.errors, [], "{line}");
+        assert_eq!(written.text(), expected);
+    }
+    let bystander = "Log Lift[1-2] / ...Keg Lift / progress: none";
+    let source = weeks(&[
+        &["Keg Lift / 3x5 100lb / progress: lp(5lb)", bystander],
+        &[HEAVIER],
+    ]);
+    assert_eq!(
+        after(&source, &keg_lift(&[5, 5, 5])),
+        [
+            "Keg Lift / 3x5 105lb / progress: lp(5lb)",
+            "Log Lift / ...Keg Lift / 100lb / progress: none",
+            "Keg Lift / 3x5 125lb",
+            "Log Lift / ...Keg Lift / 120lb / progress: none",
+        ]
+    );
+}
+
+#[test]
+fn a_line_written_out_takes_its_descriptions_and_the_line_break_there() {
+    let line = "Log Lift[1-2] / ...Keg Lift / progress: lp(5lb)";
+    let source = format!(
+        "# 1\n## Heavy\n{LIGHTER}\n\n// Slow\n/// Mine\n\n// Tall\n{line}\n# 2\r\n## Heavy\r\n{HEAVIER}\r\n\r\n// Far\r\nSled Drag / 1x1"
+    );
+    let written_text = written(&source, &log_lift(&[5, 5, 5]));
+    assert_eq!(written_text.errors, []);
+    assert_eq!(
+        written_text.text(),
+        format!(
+            "# 1\n## Heavy\n{LIGHTER}\n\n// Slow\n/// Mine\n\n// Tall\nLog Lift / ...Keg Lift / 105lb / progress: lp(5lb)\n# 2\r\n## Heavy\r\n{HEAVIER}\r\n// Slow\r\n\r\n// Tall\r\nLog Lift / ...Keg Lift / 125lb\r\n\r\n// Far\r\nSled Drag / 1x1"
+        )
+    );
+    let source = format!("# 1\n## Heavy\n{LIGHTER}\n{line}\n# 2\n## Heavy\n{HEAVIER}");
+    let at_the_end = written(&source, &log_lift(&[5, 5, 5]));
+    let expected = format!("{HEAVIER}\nLog Lift / ...Keg Lift / 125lb");
+    assert!(at_the_end.text().ends_with(&expected));
+}
+
+#[test]
+fn a_line_written_out_keeps_its_place_and_writes_out_the_repeated_lines_it_would_pass() {
+    let repeated = "Log Lift[1-3] / ...Keg Lift / progress: lp(5lb)";
+    let source = weeks(&[
+        &[repeated, LIGHTER, "Sled Drag[1-3] / 1x1"],
+        &["Yoke Walk / 1x2", HEAVIER],
+        &[HEAVIER],
+    ]);
+    let done = log_lift(&[5, 5, 5]);
+    assert_eq!(
+        after(&source, &done),
+        [
+            "Log Lift / ...Keg Lift / 105lb / progress: lp(5lb)",
+            LIGHTER,
+            "Sled Drag / 1x1",
+            "Log Lift / ...Keg Lift / 125lb",
+            "Yoke Walk / 1x2",
+            HEAVIER,
+            "Sled Drag / 1x1",
+            "Log Lift / ...Keg Lift / 125lb",
+            HEAVIER,
+            "Sled Drag / 1x1",
+        ]
+    );
+    let source = weeks(&[
+        &[
+            LIGHTER,
+            "Yoke Walk / 1x2",
+            "Sled Drag[1-2] / 1x1",
+            "Atlas Stone / 1x3",
+            repeated,
+        ],
+        &[HEAVIER],
+        &["base: Keg Lift / used: none / 1x1", HEAVIER],
+    ]);
+    assert_eq!(
+        after(&source, &done),
+        [
+            LIGHTER,
+            "Yoke Walk / 1x2",
+            "Sled Drag / 1x1",
+            "Atlas Stone / 1x3",
+            "Log Lift / ...Keg Lift / 105lb / progress: lp(5lb)",
+            HEAVIER,
+            "Sled Drag / 1x1",
+            "Log Lift / ...Keg Lift / 125lb",
+            "base: Keg Lift / used: none / 1x1",
+            HEAVIER,
+            "Log Lift / ...Keg Lift / 125lb",
+        ]
+    );
+}
+
+#[test]
+fn a_line_written_out_in_an_earlier_week_shares_its_exercises_progression() {
+    let source = weeks(&[
+        &[LIGHTER],
+        &[HEAVIER, "Log Lift[1-2] / ...Keg Lift"],
+        &["Log Lift / 1x2 90lb / progress: lp(5lb)"],
+    ]);
+    let done = session(2, 1, &[did("log lift", &sets("1", &[5, 5, 5]))]);
+    assert_eq!(
+        after(&source, &done),
+        [
+            LIGHTER,
+            "Log Lift / ...Keg Lift / 105lb",
+            HEAVIER,
+            "Log Lift / ...Keg Lift / 125lb",
+            "Log Lift / 1x2 95lb / progress: lp(5lb)",
+        ]
+    );
+}
+
+#[test]
+fn a_line_that_would_leave_its_days_once_written_out_is_an_error() {
+    let source = weeks(&[
+        &[LIGHTER],
+        &[HEAVIER],
+        &[LIGHTER, "Log Lift[1-3] / ...Keg Lift / progress: lp(5lb)"],
+        &["Log Lift / 1x2 / used: none"],
+    ]);
+    let (errors, lines) = errors(&source, &log_lift(&[5, 5, 5]));
     assert_eq!(
         errors,
-        ["exercises[0]: expected the same new text for every week that a line is in"]
+        ["exercises[0]: expected a repeated line that can be written out in each of its weeks"]
     );
-    assert_eq!(lines, exercise_lines(REPEATED));
+    assert_eq!(lines, exercise_lines(&source));
+}
+
+#[test]
+fn a_change_that_leaves_a_backslash_to_end_the_header_is_an_error() {
+    let heavier = with_weights("1", &[(5, "110lb"), (5, ""), (5, "")]);
+    let log = "/ 100lb \\\n / ...Keg Lift / progress: lp(5lb)";
+    for source in [
+        weeks(&[&[LIGHTER, &format!("Log Lift {log}")]]),
+        weeks(&[
+            &[LIGHTER, &format!("Log Lift[1-2] {log}")],
+            &["Keg Lift / 3x4 120lb"],
+        ]),
+    ] {
+        let done = session(1, 1, &[did("log lift", &heavier)]);
+        let (errors, lines) = errors(&source, &done);
+        assert_eq!(
+            errors,
+            [
+                "exercises[0]: expected a change that the text can say without changing another line's meaning"
+            ]
+        );
+        assert_eq!(lines, exercise_lines(&source));
+    }
+}
+
+#[test]
+fn an_exercise_that_changes_nothing_isnt_blamed_for_the_line_it_reuses() {
+    let raised = "Keg Lift / 3x5 100lb / progress: lp(5lb)";
+    let source = weeks(&[
+        &[raised],
+        &[HEAVIER],
+        &[LIGHTER, "Log Lift[1-3] / ...Keg Lift / progress: lp(5lb)"],
+        &["Log Lift / 1x2 / used: none"],
+    ]);
+    let both = [
+        did("log lift", &sets("1", &[5, 5, 1])),
+        did("keg lift", &sets("1", &[5, 5, 5])),
+    ];
+    let (errors, lines) = errors(&source, &session(1, 1, &both));
+    assert_eq!(
+        errors,
+        ["exercises[1]: expected a repeated line that can be written out in each of its weeks"]
+    );
+    assert_eq!(lines, exercise_lines(&source));
 }
 
 #[test]

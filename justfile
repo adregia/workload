@@ -103,6 +103,10 @@ fuzz seconds="60":
             -- -max_total_time={{seconds}}
     done
 
+# Check write-back on every program and workout in a bound against the model of section 10 of the spec. Takes about a minute on 16 cores.
+verify-write-back:
+    cargo test --release -p workload --test write_back_exhaustive --locked -- --ignored --nocapture --test-threads=1
+
 # Review changed snapshots and accept or reject each one.
 review:
     cargo insta review

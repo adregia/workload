@@ -6,7 +6,9 @@
 //! Write-back operates in three layers: [`evaluate`](crate::evaluate) decides
 //! what each performed exercise's progression changes, `target` computes the
 //! resulting target sets for every line, and `patch` computes the minimal
-//! edits to the source text needed to express those changes.
+//! edits to the source text needed to express those changes. When a repeated
+//! line needs another text in another week, `unfold` first writes it out in
+//! each week.
 //!
 //! # Rules
 //!
@@ -16,6 +18,10 @@
 //!   names, and equipment across all weeks, days, and set variations. Lines
 //!   with a different label or different equipment belong to a different
 //!   exercise and aren't modified.
+//! - **(observed)** A weight entered for a performed set `i` with no written
+//!   weight becomes the weight of set `i` on every line and set variation of
+//!   the exercise, replacing any weight or percentage and keeping its `+`
+//!   prompt. The changes below then apply to it.
 //! - **(observed)** Let `n` be the number of sets in the performed set
 //!   variation. After a raise, set `i` (for `i <= n`) of every set variation
 //!   of the exercise gains the same delta that performed set `i` gained over
@@ -26,10 +32,14 @@
 //! - **(observed)** After a decrease, every set of the exercise (including
 //!   sets beyond `n`) drops by the decrease amount. Weights can go below `0`.
 //! - **(observed)** After `dp` increments reps, set `i` (for `i <= n`) of
-//!   every set variation takes the new reps of performed set `i`, replacing
-//!   its rep count or the lower bound of its rep range. At the maximum, every
-//!   set resets to the minimum reps. Ranges preserve their upper bound, and
-//!   trailing `+` (AMRAP) markers are kept.
+//!   every set variation takes the new reps of performed set `i`; when `dp`
+//!   raises the weight, every set takes the minimum reps. If the line that
+//!   writes the `dp` has a rep range (see [`evaluate`](crate::evaluate)), the
+//!   reps replace the lower bound, and a set that isn't a range becomes one
+//!   that ends at its old reps. Otherwise, they
+//!   replace the upper bound of a range, or the reps of a set that isn't one.
+//!   The lower bound can come to exceed the upper. Trailing `+` (AMRAP)
+//!   markers are kept.
 //! - **(observed)** Only the effective weight changes: a section-wide weight
 //!   override wins over a group's weight, and when a group has both a weight
 //!   and a percentage, the weight wins. RPE, rest, timers, set labels, `auto`,
@@ -39,6 +49,10 @@
 //!   it keep their original sets. A reusing line whose own exercise changes
 //!   receives those changes. A line reusing another line of the same exercise
 //!   follows the target line.
+//! - **(observed)** A line repeated across weeks that comes to need another
+//!   text in another week, because the lines it reuses differ, becomes one
+//!   line in each week. See `unfold`. It stays repeated when its sets don't
+//!   change, or when one text suits every week.
 //! - **(observed)** Set reuse copies a progression, after which each exercise
 //!   tracks its own counters independently. Once a reusing exercise's counters
 //!   diverge from what its reuse would copy, that line gains its own
@@ -89,8 +103,8 @@
 //!   errors into the same lines, every line must resolve to its target sets,
 //!   every written `progress:` section must match its target progression, and
 //!   every edited line must preserve its header. If an exercise fails this
-//!   check, or would require conflicting text across repeated weeks of the
-//!   same line, it leaves the program unchanged and reports an error. If
+//!   check, or needs a repeated line written out where `unfold` can't, it
+//!   leaves the program unchanged and reports an error. If
 //!   validation fails without identifying a specific exercise, every exercise
 //!   in the workout is rejected with an error and nothing is changed.
 //! - Programs containing parse, structure, or resolution errors aren't
@@ -100,6 +114,7 @@ mod patch;
 mod target;
 #[cfg(test)]
 mod tests;
+mod unfold;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
@@ -109,8 +124,8 @@ use target::{Variation, changed, meaning};
 
 use crate::evaluate::{Counters, EvaluateError, EvaluateExpected, Outcome, error, evaluate};
 use crate::exercise::{self, LineEnd};
-use crate::model::{Entry, Program};
-use crate::resolve::{ExerciseKey, LineSets};
+use crate::model::{Entry, Program, Span};
+use crate::resolve::{ExerciseKey, LineSets, resolve};
 use crate::workout::CompletedWorkout;
 use crate::{ExerciseLine, Progress, PropertyValue, Resolved, ResolvedExercise, SectionKind, Tree};
 
@@ -174,7 +189,8 @@ impl Edit {
 /// without mutating any argument.
 pub fn write_back(tree: &Tree, resolved: &Resolved<'_>, workout: &CompletedWorkout) -> WriteBack {
     let source = tree.to_string();
-    let structure = Program::from_tree(tree).structure_errors();
+    let program = Program::from_tree(tree);
+    let structure = program.structure_errors();
     if !resolved.errors.is_empty() || !structure.is_empty() || has_errors(&source, tree.mode()) {
         let error = error(String::new(), EvaluateExpected::ProgramWithoutErrors);
         return WriteBack::unchanged(source, error);
@@ -185,14 +201,12 @@ pub fn write_back(tree: &Tree, resolved: &Resolved<'_>, workout: &CompletedWorko
     };
     let mut errors = evaluation.errors;
     let mut outcomes = evaluation.outcomes;
-    let text = Text::new(tree);
-    let instances = instances(&text, resolved);
-    let edits = loop {
+    let (written, edits) = loop {
         if outcomes.is_empty() {
-            break Vec::new();
+            break (source, Vec::new());
         }
-        match plan(&text, &instances, &outcomes) {
-            Ok(edits) => break edits,
+        match rewrite(tree, &program, resolved, &outcomes) {
+            Ok(written) => break written,
             Err(Failures(failed)) => {
                 for (&Slot(slot), &expected) in failed.iter().rev() {
                     let outcome = outcomes.remove(slot);
@@ -203,12 +217,76 @@ pub fn write_back(tree: &Tree, resolved: &Resolved<'_>, workout: &CompletedWorko
         }
     };
     errors.sort_by_key(|(index, _)| *index);
-    let (written, edits) = text.written(&edits);
     WriteBack {
         text: written,
         edits,
         errors: errors.into_iter().map(|(_, error)| error).collect(),
     }
+}
+
+/// Writes the outcomes into the text, writing out the repeated lines that need
+/// another text in another week first.
+fn rewrite(
+    tree: &Tree,
+    program: &Program,
+    resolved: &Resolved<'_>,
+    outcomes: &[Outcome<'_, '_>],
+) -> Result<(String, Vec<Edit>), Failures> {
+    let text = Text::new(tree);
+    let folded = match plan(&text, &instances(&text, resolved), outcomes)? {
+        Planning::Done(edits) => return Ok(text.written(&edits)),
+        Planning::Unfold(folded) => folded,
+    };
+    let lines = folded.keys().copied().collect();
+    let Some((unfolded, first)) = unfold::unfold(&text, program, resolved, lines) else {
+        let slots = folded.into_values().flatten();
+        let failures = slots.map(|slot| (slot, EvaluateExpected::OneTextPerLine));
+        return Err(Failures(failures.collect()));
+    };
+    let tree = crate::parse_with_mode(&unfolded, tree.mode()).tree;
+    let program = Program::from_tree(&tree);
+    let resolved = resolve(&program, resolved.exercise_list());
+    let (written, second) = rewrite(&tree, &program, &resolved, outcomes)?;
+    Ok((written, composed(&first, &second)))
+}
+
+/// The edits that do what `first` and then `second` do. Edits that touch or
+/// overlap in the text between the two become one.
+fn composed(first: &[Edit], second: &[Edit]) -> Vec<Edit> {
+    let between = first.iter().map(|edit| &edit.after);
+    let between = between.chain(second.iter().map(|edit| &edit.before));
+    let mut between: Vec<_> = between.cloned().collect();
+    between.sort_by_key(|range| (range.start, range.end));
+    let mut merged: Vec<Range<usize>> = Vec::with_capacity(between.len());
+    for range in between {
+        match merged.last_mut().filter(|last| range.start <= last.end) {
+            Some(last) => last.end = last.end.max(range.end),
+            None => merged.push(range),
+        }
+    }
+    let to_before = |edit: &Edit| (edit.after.end, edit.before.end);
+    let to_after = |edit: &Edit| (edit.before.end, edit.after.end);
+    let edits = merged.into_iter().map(|range| Edit {
+        before: carried(&range, first, to_before),
+        after: carried(&range, second, to_after),
+    });
+    edits.collect()
+}
+
+/// Where a range of the text on one side of `edits` is on the other side.
+/// `ends` gives where an edit ends on both sides. The range holds every edit
+/// that touches it.
+fn carried(
+    range: &Range<usize>,
+    edits: &[Edit],
+    ends: impl Fn(&Edit) -> (usize, usize),
+) -> Range<usize> {
+    let shifted = |at: usize, is_past: &dyn Fn(usize) -> bool| {
+        let past = edits.iter().map(&ends).rfind(|(end, _)| is_past(*end));
+        past.map_or(at, |(from, to)| to + (at - from))
+    };
+    let start = shifted(range.start, &|end| end < range.start);
+    start..shifted(range.end, &|end| end <= range.end)
 }
 
 fn has_errors(text: &str, mode: crate::ParseMode) -> bool {
@@ -242,7 +320,11 @@ impl<'t> Text<'t> {
     }
 
     fn line_of(&self, entry: &Entry) -> usize {
-        self.index_by_physical_line[&entry.span().start().line()]
+        self.line_at(entry.span())
+    }
+
+    fn line_at(&self, span: Span) -> usize {
+        self.index_by_physical_line[&span.start().line()]
     }
 
     fn text(&self, line: usize) -> &'t str {
@@ -300,18 +382,28 @@ impl Failures {
     }
 }
 
-fn plan(
+enum Planning {
+    Done(Vec<(usize, LineEdit)>),
+    /// The repeated lines that need another text in another week, each with
+    /// the outcomes that need it.
+    Unfold(BTreeMap<usize, BTreeSet<Slot>>),
+}
+
+fn plan<'p>(
     text: &Text<'_>,
-    instances: &[Instance<'_, '_>],
-    outcomes: &[Outcome<'_, '_>],
-) -> Result<Vec<(usize, LineEdit)>, Failures> {
+    instances: &[Instance<'_, 'p>],
+    outcomes: &[Outcome<'_, 'p>],
+) -> Result<Planning, Failures> {
     let mut plan = Plan::new(text, instances, outcomes)?;
     plan.own_lists();
     plan.counters();
     plan.reused_lists();
+    if !plan.folded.is_empty() {
+        return Ok(Planning::Unfold(plan.folded));
+    }
     plan.copied_progressions();
     plan.check()?;
-    Ok(plan.edits)
+    Ok(Planning::Done(plan.edits))
 }
 
 struct Plan<'x, 't, 'a, 'p, 'o> {
@@ -319,11 +411,19 @@ struct Plan<'x, 't, 'a, 'p, 'o> {
     instances: &'x [Instance<'a, 'p>],
     outcomes: &'x [Outcome<'o, 'p>],
     slots: HashMap<&'x ExerciseKey, Slot>,
-    targets: Vec<Vec<Variation>>,
+    targets: Vec<Target>,
+    folded: BTreeMap<usize, BTreeSet<Slot>>,
     by_line: BTreeMap<usize, Vec<usize>>,
     edits: Vec<(usize, LineEdit)>,
     owners: HashMap<usize, BTreeSet<Slot>>,
     progressions: Vec<(usize, Progress)>,
+}
+
+/// The sets that an instance must have, and whether its exercise's progression
+/// changes them.
+struct Target {
+    sets: Vec<Variation>,
+    is_changed: bool,
 }
 
 impl<'x, 't, 'a, 'p, 'o> Plan<'x, 't, 'a, 'p, 'o> {
@@ -341,6 +441,7 @@ impl<'x, 't, 'a, 'p, 'o> Plan<'x, 't, 'a, 'p, 'o> {
             outcomes,
             slots,
             targets: Vec::with_capacity(instances.len()),
+            folded: BTreeMap::new(),
             by_line: BTreeMap::new(),
             edits: Vec::new(),
             owners: HashMap::new(),
@@ -349,22 +450,16 @@ impl<'x, 't, 'a, 'p, 'o> Plan<'x, 't, 'a, 'p, 'o> {
         let mut failures = BTreeMap::new();
         for (index, instance) in instances.iter().enumerate() {
             let old = meaning(instance.exercise.set_lists());
-            let target = match plan.slot(instance) {
+            let sets = match plan.slot(instance) {
                 Some(slot) => changed(&old, &outcomes[slot.0].change).unwrap_or_else(|expected| {
                     failures.entry(slot).or_insert(expected);
-                    old
+                    old.clone()
                 }),
-                None => old,
+                None => old.clone(),
             };
-            plan.targets.push(target);
+            let is_changed = sets != old;
+            plan.targets.push(Target { sets, is_changed });
             plan.by_line.entry(instance.line).or_default().push(index);
-        }
-        for of_line in plan.by_line.values() {
-            let wanted = &plan.targets[of_line[0]];
-            if of_line.iter().any(|&other| plan.targets[other] != *wanted) {
-                let slot = plan.slot(&instances[of_line[0]]);
-                failures.extend(slot.map(|slot| (slot, EvaluateExpected::OneTextPerLine)));
-            }
         }
         Failures::unless_empty(failures)?;
         Ok(plan)
@@ -374,9 +469,14 @@ impl<'x, 't, 'a, 'p, 'o> Plan<'x, 't, 'a, 'p, 'o> {
         self.slots.get(instance.exercise.identity()).copied()
     }
 
-    fn slot_at(&self, line: usize) -> Option<Slot> {
-        let at = self.by_line.get(&line).and_then(|of_line| of_line.first());
-        at.and_then(|&index| self.slot(&self.instances[index]))
+    /// The outcomes that change the sets of an instance or of the line it
+    /// reuses.
+    fn changing(&self, index: usize) -> impl Iterator<Item = Slot> {
+        let reused = self.instances[index].reused;
+        let reused = reused.and_then(|line| self.by_line.get(&line)?.first().copied());
+        let changed = [Some(index), reused].into_iter().flatten();
+        let changed = changed.filter(|&index| self.targets[index].is_changed);
+        changed.filter_map(|index| self.slot(&self.instances[index]))
     }
 
     fn add(&mut self, line: usize, edits: Vec<LineEdit>, owners: impl Iterator<Item = Slot>) {
@@ -394,12 +494,12 @@ impl<'x, 't, 'a, 'p, 'o> Plan<'x, 't, 'a, 'p, 'o> {
             .collect();
         for (line, index) in lines {
             let instance = &self.instances[index];
-            let wanted = &self.targets[index];
-            if instance.reused.is_some() || *wanted == meaning(instance.exercise.set_lists()) {
+            let Target { sets, is_changed } = &self.targets[index];
+            if instance.reused.is_some() || !is_changed {
                 continue;
             }
             let (written, exercise) = (self.text.text(line), self.text.exercise(line));
-            let edits = patch::own_lists(written, exercise, wanted, &own_meaning);
+            let edits = patch::own_lists(written, exercise, sets, &own_meaning);
             let slot = self.slot(instance);
             self.add(line, edits, slot.into_iter());
         }
@@ -429,30 +529,38 @@ impl<'x, 't, 'a, 'p, 'o> Plan<'x, 't, 'a, 'p, 'o> {
 
     fn reused_lists(&mut self) {
         let planned = self.reparsed();
-        let lines: Vec<_> = (self.by_line.iter())
-            .map(|(&line, of_line)| (line, of_line[0]))
-            .collect();
-        for (line, index) in lines {
-            let instance = &self.instances[index];
-            let Some(reused) = instance.reused else {
+        for (line, of_line) in self.by_line.clone() {
+            let sets = planned.sets(line);
+            let weeks = of_line.iter().filter_map(|&index| {
+                let target = planned.sets(self.instances[index].reused?);
+                Some((target, &self.targets[index].sets))
+            });
+            let weeks: Vec<_> = weeks.collect();
+            let mut now = weeks.iter().map(|(target, wanted)| {
+                let now = meaning(&sets.reusing(target));
+                (now, target, *wanted)
+            });
+            let Some((now, target, wanted)) = now.find(|(now, _, wanted)| now != *wanted) else {
                 continue;
             };
-            let wanted = &self.targets[index];
-            let sets = planned.sets(line);
-            let target = planned.sets(reused);
-            let now = meaning(&sets.reusing(&target));
-            if now == *wanted {
-                continue;
-            }
             let (written, exercise) = (self.text.text(line), self.text.exercise(line));
-            let meaning = |candidate: &str| reused_meaning(candidate, &target);
+            let meaning = |candidate: &str| reused_meaning(candidate, target);
             let edits = if sets.has_own() {
                 patch::own_lists(written, exercise, wanted, &meaning)
             } else {
                 patch::reused_lists(written, exercise, &now, wanted, &meaning)
             };
-            let owners = self.slot(instance).into_iter().chain(self.slot_at(reused));
-            self.add(line, edits, owners);
+            let owners: BTreeSet<_> = (of_line.iter())
+                .flat_map(|&index| self.changing(index))
+                .collect();
+            let text = patch::apply(written, &edits);
+            let suits_every_week = (weeks.iter())
+                .all(|(target, wanted)| reused_meaning(&text, target).as_ref() == Some(*wanted));
+            if weeks.len() > 1 && !suits_every_week {
+                self.folded.insert(line, owners);
+            } else {
+                self.add(line, edits, owners.into_iter());
+            }
         }
     }
 
@@ -519,15 +627,14 @@ impl<'x, 't, 'a, 'p, 'o> Plan<'x, 't, 'a, 'p, 'o> {
 
     fn check(&self) -> Result<(), Failures> {
         let planned = self.reparsed();
-        let sets = (self.instances.iter().zip(&self.targets)).map(|(instance, wanted)| {
+        let sets = (self.instances.iter().enumerate()).map(|(index, instance)| {
             let sets = planned.sets(instance.line);
             let now = match instance.reused {
                 Some(reused) => sets.reusing(&planned.sets(reused)),
                 None => sets.own(),
             };
-            let blamed = self.slot(instance).into_iter();
-            let blamed = blamed.chain(instance.reused.and_then(|line| self.slot_at(line)));
-            (instance.line, meaning(&now) == *wanted, blamed.collect())
+            let holds = meaning(&now) == self.targets[index].sets;
+            (instance.line, holds, self.changing(index).collect())
         });
         let progressions = self.progressions.iter().map(|(line, wanted)| {
             let now = planned.line(*line).and_then(progress_of);

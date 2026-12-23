@@ -1,0 +1,9 @@
+{
+  "rules": ["write-back.entered-weight"],
+  "diagnostics": [],
+  "exercises": [
+    {"name": "Deadlift", "equipment": "barbell"}
+  ],
+  "resolution": [],
+  "written": "# Week 1\n## Day 1\nDeadlift / 2x4 / progress: lp(5lb, 3, 1)\n## Day 2\nDeadlift / 1x2 185lb\n"
+}

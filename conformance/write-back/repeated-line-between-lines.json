@@ -1,0 +1,12 @@
+{
+  "rules": ["write-back.repeated-line"],
+  "diagnostics": [],
+  "exercises": [
+    {"name": "Squat", "equipment": "barbell"},
+    {"name": "Bench Press", "equipment": "barbell"},
+    {"name": "Bent Over Row", "equipment": "barbell"},
+    {"name": "Overhead Press", "equipment": "barbell"}
+  ],
+  "resolution": [],
+  "written": "# Week 1\n## Day 1\nOverhead Press[1-2] / 2x6 40kg\nBench Press / ...Squat / 92.5kg / progress: lp(2.5kg)\nSquat / 3x4 90kg\n# Week 2\n## Day 1\nBent Over Row / 2x8 50kg\nBench Press / ...Squat / 97.5kg\nSquat / 3x4 95kg\n"
+}

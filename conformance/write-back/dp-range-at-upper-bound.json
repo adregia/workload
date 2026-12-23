@@ -1,0 +1,9 @@
+{
+  "rules": ["write-back.dp-range"],
+  "diagnostics": [],
+  "exercises": [
+    {"name": "Overhead Press", "equipment": "barbell"}
+  ],
+  "resolution": [],
+  "written": "# Week 1\n## Day 1\nOverhead Press / 2x5-9 42.5kg / progress: dp(2.5kg, 5, 12)\n"
+}

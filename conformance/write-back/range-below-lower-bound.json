@@ -1,0 +1,9 @@
+{
+  "rules": ["write-back.lp-failure"],
+  "diagnostics": [],
+  "exercises": [
+    {"name": "Deadlift", "equipment": "barbell"}
+  ],
+  "resolution": [],
+  "written": "# Week 1\n## Day 1\nDeadlift / 2x4-7 130kg / progress: lp(5kg, 2, 0, 10kg)\n"
+}

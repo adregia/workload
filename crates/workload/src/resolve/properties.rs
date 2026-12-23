@@ -14,16 +14,25 @@
 //!   for a line that reuses it, is documented in `progressions` and `warmups`.
 
 use super::repeats::Grid;
-use super::{Warmup, WarmupLists};
-use crate::model::Section;
+use super::{LineSets, Warmup, WarmupLists, variations};
+use crate::model::{Entry, Section};
 use crate::{CustomCall, Progress, PropertyValue, SectionKind};
 
 #[derive(Clone, Default)]
 pub(super) struct Properties<'p> {
-    pub(super) progress: Option<Written<'p, &'p Progress>>,
+    pub(super) progress: Option<Written<'p, WrittenProgress<'p>>>,
     pub(super) update: Option<Written<'p, &'p CustomCall>>,
     pub(super) warmup: Option<Warmup<'p>>,
     pub(super) superset: Option<&'p str>,
+}
+
+/// A progression and the part of its line that belongs to it.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct WrittenProgress<'p> {
+    pub(super) progress: &'p Progress,
+    /// Whether it's a `dp` on a line that writes a rep range. See
+    /// `progressions`.
+    pub(super) is_over_range: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -44,7 +53,12 @@ pub(super) fn of_lines<'p>(grid: &Grid<'p>) -> Vec<Properties<'p>> {
                 continue;
             };
             match property.value() {
-                PropertyValue::Progress(value) => {
+                PropertyValue::Progress(progress) => {
+                    let value = WrittenProgress {
+                        progress,
+                        is_over_range: matches!(progress, Progress::Double(_))
+                            && writes_a_range(placed.entry),
+                    };
                     let section = properties.progress.map_or(section, |first| first.section);
                     properties.progress = Some(Written { value, section });
                 }
@@ -70,6 +84,12 @@ pub(super) fn of_lines<'p>(grid: &Grid<'p>) -> Vec<Properties<'p>> {
         properties
     });
     lines.collect()
+}
+
+fn writes_a_range(entry: &Entry) -> bool {
+    let sets = LineSets::of(entry.sections().iter().map(Section::kind)).own();
+    let mut variations = variations(&sets).into_iter();
+    variations.any(|variation| variation.sets().any(|set| set.max_reps().is_some()))
 }
 
 #[cfg(test)]

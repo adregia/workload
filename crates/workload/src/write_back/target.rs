@@ -4,7 +4,7 @@
 //! of source text.
 
 use crate::amount::Amount;
-use crate::evaluate::{Change, EvaluateExpected, RepsChange, WeightRule, Weights};
+use crate::evaluate::{Bound, Change, EvaluateExpected, Reps, RepsChange, WeightRule, Weights};
 use crate::resolve::variations;
 use crate::{Decimal, LoadUnit, ResolvedSet, Rpe, SetList};
 
@@ -40,6 +40,17 @@ impl Set {
             label: set.label().map(str::to_owned),
         }
     }
+
+    fn take_reps(&mut self, reps: u32, bound: Bound) {
+        match (bound, &mut self.max) {
+            (Bound::Lower, max) => {
+                max.get_or_insert(self.min);
+                self.min = reps;
+            }
+            (Bound::Upper, Some(max)) => *max = reps,
+            (Bound::Upper, None) => self.min = reps,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,17 +82,24 @@ pub(super) fn changed(
     let mut new = old.to_vec();
     for variation in &mut new {
         for (index, set) in variation.sets.iter_mut().enumerate() {
+            if let Some(Some((amount, unit))) = change.entered.get(index) {
+                let is_same = |(old, in_unit): &(Decimal, LoadUnit)| {
+                    in_unit == unit && Amount::of(old) == Amount::of(amount)
+                };
+                set.load = set.load.take().filter(is_same);
+                set.load.get_or_insert_with(|| (amount.clone(), *unit));
+            }
             if let Some(weights) = &change.weights {
                 set.load = weight(set.load.take(), index, weights)?;
             }
-            match &change.reps {
-                Some(RepsChange::PerSet(reps)) => {
-                    if let Some(&reps) = reps.get(index) {
-                        set.min = reps;
-                    }
+            if let Some(Reps { bound, change }) = &change.reps {
+                let reps = match change {
+                    RepsChange::PerSet(reps) => reps.get(index),
+                    RepsChange::Reset(reps) => Some(reps),
+                };
+                if let Some(&reps) = reps {
+                    set.take_reps(reps, *bound);
                 }
-                Some(RepsChange::Reset(reps)) => set.min = *reps,
-                None => {}
             }
         }
     }

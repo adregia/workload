@@ -23,6 +23,11 @@
 //!   of the later line's first `progress:` section, quoting that section's
 //!   first line as written. It names the first week in which the conflict
 //!   occurs and is reported once per line. (Our own choice for how often.)
+//! - **(observed)** A `dp` on a line whose own sets, in any set variation,
+//!   include a rep range is a different progression from the same `dp` on a
+//!   line without one: it progresses differently (see
+//!   [`evaluate`](crate::evaluate)), and an exercise can't write both. Sets
+//!   that the line reuses don't count.
 //! - **(doc)** `progress: none` disables progression for that instance and for
 //!   repeated copies of its line in other weeks. **(observed)** It never
 //!   produces an error, and the exercise's other lines keep the progression.
@@ -93,7 +98,7 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::mem::discriminant;
 
-use super::properties::{Properties, Written};
+use super::properties::{Properties, Written, WrittenProgress};
 use super::repeats::{Grid, Instance};
 use super::reuse::{Lookup, Reused, Targets, reuses};
 use super::{ResolveExpected, line_error, section_error};
@@ -101,17 +106,24 @@ use crate::diagnostic::Diagnostic;
 use crate::scan::Trimmed;
 use crate::{CustomCall, CustomScript, Progress, Reuse, StateVariable};
 
+pub(super) struct Progressions<'p> {
+    pub(super) of_instances: Vec<Option<Cow<'p, Progress>>>,
+    pub(super) copied: Vec<Option<Copied>>,
+    /// Whether the `dp` that each instance runs is one over a rep range.
+    pub(super) is_over_range: Vec<bool>,
+}
+
 pub(super) fn progressions<'p>(
     grid: &Grid<'p>,
     targets: &Targets<'_>,
     lines: &[Properties<'p>],
     reused: &[Reused],
     errors: &mut Vec<Diagnostic>,
-) -> (Vec<Option<Cow<'p, Progress>>>, Vec<Option<Copied>>) {
+) -> Progressions<'p> {
     let kind = Kind {
         of_line: |line_index: usize| lines[line_index].progress,
-        is_none: |progress: &&Progress| **progress == Progress::None,
-        script: |progress: &&Progress| match progress {
+        is_none: |own: &WrittenProgress<'p>| *own.progress == Progress::None,
+        script: |own: &WrittenProgress<'p>| match own.progress {
             Progress::Custom(call) => script_of(grid, targets, call),
             _ => ScriptOf::None,
         },
@@ -119,11 +131,12 @@ pub(super) fn progressions<'p>(
         chain: Some(ResolveExpected::TargetWithOwnProgression),
     };
     let shared = Shared::new(grid, reused, &kind, errors);
-    let resolved = shared.resolved(grid, &kind, errors, |progress, written, reuses_sets| {
+    let resolved = shared.resolved(grid, &kind, errors, |own, written, reuses_sets| {
+        let progress = own.progress;
         let Progress::Custom(call) = progress else {
             return Lookup::Found(Cow::Borrowed(progress));
         };
-        let custom = |identity: usize| match written(identity) {
+        let custom = |identity: usize| match written(identity).map(|own| own.progress) {
             Some(Progress::Custom(call)) => Some(call),
             _ => None,
         };
@@ -149,15 +162,23 @@ pub(super) fn progressions<'p>(
         let ((by, from), copied, here) = shared.copied(grid, index)?;
         let here = match here {
             None => Supplied::Nothing,
-            Some(here) if discriminant(here) == discriminant(copied) => Supplied::SameKind,
+            Some(here) if discriminant(here.progress) == discriminant(copied.progress) => {
+                Supplied::SameKind
+            }
             Some(_) => Supplied::AnotherKind,
         };
         Some(Copied { by, from, here })
     });
-    (
-        shared.of_instances(grid, &kind, &resolved),
-        copied.collect(),
-    )
+    Progressions {
+        of_instances: shared.of_instances(grid, &kind, &resolved),
+        copied: copied.collect(),
+        is_over_range: (0..grid.instances.len())
+            .map(|index| {
+                let own = shared.run_by(grid, index);
+                own.is_some_and(|own| own.is_over_range)
+            })
+            .collect(),
+    }
 }
 
 pub(super) fn updates<'p>(
@@ -415,6 +436,14 @@ impl<'p, T: Copy + PartialEq> Shared<'p, T> {
         Some((*lines, copied, self.supplied.get(&index).map(value)))
     }
 
+    /// What the exercise of this instance writes, or else what the instance's
+    /// own set reuse supplies.
+    fn run_by(&self, grid: &Grid<'p>, index: usize) -> Option<T> {
+        let identity = grid.identity(index);
+        let from = self.supplied.get(&index).unwrap_or(&identity);
+        self.written.get(from).map(|first| first.written.value)
+    }
+
     fn resolved<L, N, S, R: ToOwned + ?Sized>(
         &self,
         grid: &Grid<'p>,
@@ -501,6 +530,12 @@ trait AsWritten<'p, R: ?Sized> {
 impl<'p, R> AsWritten<'p, R> for &'p R {
     fn unresolved(self) -> &'p R {
         self
+    }
+}
+
+impl<'p> AsWritten<'p, Progress> for WrittenProgress<'p> {
+    fn unresolved(self) -> &'p Progress {
+        self.progress
     }
 }
 
