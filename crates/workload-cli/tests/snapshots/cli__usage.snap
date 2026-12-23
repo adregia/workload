@@ -2,4 +2,8 @@
 source: crates/workload-cli/tests/cli.rs
 expression: text(&out.stderr)
 ---
-usage: workload --version
+workload: expected a command
+usage: workload validate [--exercises LIST.json] [--extended] FILE...
+       workload format [--check] [--extended] FILE...
+       workload to-json [--extended] FILE
+       workload --help | --version

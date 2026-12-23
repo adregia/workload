@@ -11,6 +11,7 @@
 <p align="center">Inspired by and compatible with <a href="https://github.com/astashov/liftosaur">Liftoscript</a>. Written in Rust.</p>
 
 <p align="center">
+  <a href="#command-line-tool">Command-line tool</a> ·
   <a href="#building">Building</a> ·
   <a href="#checks">Checks</a> ·
   <a href="#conformance-cases">Conformance cases</a> ·
@@ -104,8 +105,130 @@ tool, and a browser package.
 > parsing, resolution, and write-back rule, and Workload agrees with upstream
 > on every one of its cases. The few places where Workload differs on purpose
 > are the recorded decisions under `oracle/decisions` (see
-> ["Oracle" runs](#oracle-runs)). The command-line tool currently only prints
-> its version.
+> ["Oracle" runs](#oracle-runs)). The [command-line tool](#command-line-tool)
+> validates program files, formats them, and converts them to JSON.
+
+## Command-line tool
+
+Install the `workload` tool from a checkout of this repository:
+
+```sh
+cargo install --path crates/workload-cli
+```
+
+It has three commands:
+
+```sh
+workload validate [--exercises LIST.json] [--extended] FILE...
+workload format [--check] [--extended] FILE...
+workload to-json [--extended] FILE
+```
+
+- `validate` reports the errors in each program.
+- `format` rewrites each program in place with a consistent
+  [layout](#format-rules).
+- `to-json` prints the program model as written, in the format of
+  `schemas/program.schema.json`, on one line.
+
+Options may come before or after the files, and every argument after `--` is a
+file. `--extended` accepts front matter at the start of a program.
+`workload --help` lists the options, and `workload --version` prints the
+version.
+
+### Output and exit codes
+
+| Exit code | Meaning                                                                     |
+| --------- | --------------------------------------------------------------------------- |
+| 0         | Success                                                                     |
+| 1         | A program has errors, or `format --check` found a file to format            |
+| 2         | The arguments, a file, the exercise list, or the output couldn't be used    |
+
+With several files, each one is processed even when another fails, and the
+highest code is returned.
+
+Standard output carries only what a command was asked for: the JSON from
+`to-json`, the paths of the files to format from `format --check`, the help, or
+the version. Errors go to standard error. Each error in a program is one line,
+like this:
+
+```text
+plan.wkl:7:12: error: expected an exercise line that the reuse names, found `...Lunge`, in week 2
+```
+
+The line and the column are both 1-based, as editors and CI log matchers read
+them, and the column counts UTF-16 code units. (In the library's diagnostics,
+columns are 0-based.) The week is present only when the error is scoped to a
+single week.
+
+Other problems start with `workload:`:
+
+- A file or an exercise list that can't be used: `workload: <path>: <reason>`.
+- Output that can't be written: `workload: standard output: <reason>`.
+- Arguments that can't be used: `workload: <reason>`, followed by the usage.
+
+Control characters in any error are escaped, so a line break in a path is shown
+as `\n`.
+
+Every command refuses a program that has a syntax error or a structural error
+(such as an exercise line with no day line above it): the command reports the
+errors, writes nothing to standard output for that program, and leaves the file
+unchanged.
+
+### Validating against an exercise list
+
+`validate` also resolves the program, which finds errors such as a reuse with
+no target. It does so only once the program has no syntax or structural errors,
+because one of those can cause misleading errors on other lines.
+
+Workload ships no exercise list, so by default `validate` doesn't check
+whether exercises and equipment exist. To check them, pass the list as a JSON
+file:
+
+```json
+{
+  "exercises": ["Ring Dip", { "name": "Row", "equipment": "barbell" }],
+  "equipment": ["cable", "dumbbell"]
+}
+```
+
+- `exercises` (required): the exercises. Each is a name, or an object with a
+  `name` and its default `equipment` (which may be `null`). An object needs both
+  keys.
+- `equipment` (optional): the other equipment that a line may name. The default
+  equipment of an exercise is always known.
+
+Any other key, or a value of another type, is an error.
+
+Without a list, the default equipment of an exercise isn't known either, so
+`Row` and `Row, barbell` count as different exercises. For example, a reuse
+written `...Row, barbell` is reported as missing its target when the line it
+names is written `Row`. Pass a list to avoid this.
+
+### Format rules
+
+`format` changes only the layout of a program, never what the program means:
+
+- Spaces, tabs, and carriage returns are removed from the start and the end of
+  each line, apart from the exceptions below.
+- A heading has one space after its marker. The marker is `#` for a week and
+  `##` for a day, so `###Pull` becomes `## Pull`. A heading without a name is
+  only its marker.
+- The header and the sections of an exercise line are separated by ` / `.
+- Consecutive blank lines become one empty line, and blank lines at the start
+  and the end of a file are removed.
+- Every line keeps its own line ending (`\n` or `\r\n`). When the last line has
+  none, it gets the same one as the line above it, or `\n` if it's the only
+  line.
+
+Everything else stays as written, including front matter, the inside of a
+script block, the line breaks and indentation of lines continued with `\`
+(including a `/` that starts a continued line), and the text inside headers,
+sections, descriptions, and notes. `format` isn't Liftosaur's own printer: it
+doesn't reorder or rewrite sections, join continued lines, or drop default
+equipment.
+
+`format --check` changes no files. It prints the path of each file that `format`
+would change, one per line.
 
 ## Contribution
 
