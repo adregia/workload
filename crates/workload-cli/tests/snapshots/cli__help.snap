@@ -1,0 +1,28 @@
+---
+source: crates/workload-cli/tests/cli.rs
+expression: text(&out.stdout)
+---
+Check, format, and convert Workload programs.
+
+usage: workload validate [--exercises LIST.json] [--extended] FILE...
+       workload format [--check] [--extended] FILE...
+       workload to-json [--extended] FILE
+       workload --help | --version
+
+Commands:
+  validate  Report the errors in each program
+  format    Rewrite each program in place with a consistent layout
+  to-json   Print the program model as one line of JSON
+
+Options:
+  --exercises LIST.json  Report exercises and equipment that aren't in this list
+  --check                Print the files that need formatting, and write nothing
+  --extended             Accept front matter at the start of a program
+  --                     Treat every later argument as a file
+  -h, --help             Print this help
+  -V, --version          Print the version
+
+Exit codes:
+  0  Success
+  1  A program has errors, or `format --check` found a file to format
+  2  The arguments, a file, the exercise list, or the output couldn't be used
