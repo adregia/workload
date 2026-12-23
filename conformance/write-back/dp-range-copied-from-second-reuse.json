@@ -1,0 +1,11 @@
+{
+  "rules": ["write-back.dp-range-line"],
+  "diagnostics": [],
+  "exercises": [
+    {"name": "Squat", "equipment": "barbell"},
+    {"name": "Deadlift", "equipment": "barbell"},
+    {"name": "Overhead Press", "equipment": "barbell"}
+  ],
+  "resolution": [],
+  "written": "# Week 1\n## Day 1\nDeadlift / 2x4 90kg / progress: dp(2.5kg, 5, 7)\nOverhead Press / ...Deadlift / 1x8-4 90kg, 1x7-4 90kg\n## Day 2\nSquat / 2x6-9 70kg / progress: dp(2.5kg, 5, 7)\nOverhead Press / ...Squat / 1x8-9 70kg, 1x7-9 70kg\n"
+}

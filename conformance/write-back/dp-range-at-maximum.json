@@ -1,5 +1,5 @@
 {
-  "rules": ["write-back.dp"],
+  "rules": ["write-back.dp-range"],
   "diagnostics": [],
   "exercises": [
     {"name": "Bent Over Row", "equipment": "barbell"}

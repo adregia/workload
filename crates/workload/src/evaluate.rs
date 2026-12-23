@@ -34,11 +34,14 @@
 //! - **(observed)** For `lp`, a workout succeeds when every set of the
 //!   performed variation is recorded with at least its written reps (the upper
 //!   bound of a range, or the number before `+`). Exceeding the written reps
-//!   also succeeds, and the weight used doesn't affect success. If no RPE is
-//!   recorded, written RPE is ignored; if an RPE is recorded, the set succeeds
+//!   also succeeds, and the weight used doesn't affect success. It fails when
+//!   a set is left out or falls short of its written reps (the lower bound of
+//!   a range). Between the two bounds of a range, it neither succeeds nor
+//!   fails, and nothing changes. If no RPE is
+//!   recorded, written RPE is ignored; if an RPE is recorded, the set passes
 //!   only when a numeric RPE is written and the recorded RPE is at most that
-//!   value. RPE values compare as `f64`, so a recorded RPE exceeding the
-//!   written RPE within floating-point precision still succeeds.
+//!   value, and a set that doesn't pass fails the workout. RPE values compare as `f64`, so a recorded RPE exceeding the
+//!   written RPE within floating-point precision still passes.
 //! - **(observed)** A progression copied through set reuse runs only when the
 //!   exercise is performed on a line whose own reuse supplies a progression.
 //!   In that case, the exercise's copied progression runs with its own
@@ -76,12 +79,24 @@
 //! ## `dp`
 //!
 //! - **(doc)** `dp` takes an increase, minimum reps, and maximum reps.
-//! - **(observed)** `dp` acts only when every set of the performed variation
-//!   is recorded with at least its written reps (or the lower bound of a
-//!   range) and passes the same RPE check as `lp`. When every set reaches at
-//!   least the maximum reps, the weight increases and every set resets to the
+//! - **(observed)** `dp` works in one of two ways, by the line that writes it:
+//!   whether any set that the line itself writes, in any set variation, is a
+//!   rep range. The performed line doesn't decide this, and neither do sets
+//!   that the writing line reuses. For a copied `dp`, it's the line that
+//!   writes the progression that the performed line's own reuse supplies.
+//! - **(observed)** Without a rep range there, `dp` acts only when `lp` would
+//!   succeed. When every set reaches at least
+//!   the maximum reps, the weight increases and every set resets to the
 //!   minimum reps (or `0` if the minimum is negative). Otherwise, set `i`
 //!   takes its recorded reps plus 1, capped at the maximum.
+//! - **(observed)** With a rep range there, the maximum reps are ignored. When `lp` would succeed, the weight
+//!   increases and every set resets to the minimum reps. Otherwise, `dp`
+//!   always acts, whatever the RPE: set `i` takes its recorded reps plus 1 (an
+//!   omitted set counts as `0` reps), capped at its written upper bound (or
+//!   its written reps, if it isn't a range).
+//! - **(observed)** The new reps replace the lower bound of a set with a rep
+//!   range there, and the upper bound without one. See
+//!   [`write_back`](crate::write_back).
 //!
 //! ## `sum`
 //!
@@ -98,6 +113,15 @@
 //!   entered uses its written weight, and a set with no written weight counts
 //!   as `0`. Each set's delta from its written weight is retained so
 //!   write-back can apply it to the exercise's other lines and variations.
+//! - **(observed)** A weight other than `0` entered for a set with no written
+//!   weight is written into the program first, whatever the progression then
+//!   changes, even if that's nothing. This requires a progression that runs:
+//!   with `progress: none`, or on a line that doesn't run a copied
+//!   progression, the weight isn't kept.
+//! - **(observed)** Upstream's `sum` starts a set with no weight entered from
+//!   its written weight rounded to what the equipment can load, which depends
+//!   on user settings. Workload starts it from the written weight. (Our own
+//!   choice.)
 //! - **(observed)** A decrease lowers every set of the exercise by the
 //!   decrease, regardless of the weight used.
 //! - Out of scope because upstream resolves them through user settings
@@ -122,7 +146,7 @@ use crate::amount::Amount;
 use crate::resolve::{Supplied, widen};
 use crate::workout::{CompletedExercise, CompletedSet, CompletedWorkout};
 use crate::{
-    DoubleProgression, Increment, LinearProgression, LoadUnit, Progress, Resolved,
+    Decimal, DoubleProgression, Increment, LinearProgression, LoadUnit, Progress, Resolved,
     ResolvedExercise, ResolvedSet, Rpe, SumProgression, Warmup, WeightUnit,
 };
 
@@ -160,7 +184,8 @@ pub enum EvaluateExpected {
     IncreaseInHalves,
     /// Weights small enough to compute exactly.
     WeightInRange,
-    /// Identical rewritten text across every repeated week of the same line.
+    /// A repeated line that either says the same in every week or can be
+    /// written out in each of them.
     OneTextPerLine,
     /// A change expressible in the source text without altering another line's
     /// resolved state.
@@ -191,7 +216,7 @@ impl fmt::Display for EvaluateExpected {
                 "an increase or decrease in `kg` that is a whole number of halves"
             }
             Self::WeightInRange => "weights small enough to compute exactly",
-            Self::OneTextPerLine => "the same new text for every week that a line is in",
+            Self::OneTextPerLine => "a repeated line that can be written out in each of its weeks",
             Self::WritableChange => {
                 "a change that the text can say without changing another line's meaning"
             }
@@ -239,8 +264,10 @@ pub(crate) struct Outcome<'a, 'p> {
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Change {
+    /// The weight entered for each performed set that has no written weight.
+    pub(crate) entered: Vec<Option<(Decimal, LoadUnit)>>,
     pub(crate) weights: Option<Weights>,
-    pub(crate) reps: Option<RepsChange>,
+    pub(crate) reps: Option<Reps>,
     pub(crate) counters: Option<Counters>,
 }
 
@@ -268,6 +295,22 @@ pub(crate) enum WeightRule {
     Difference(Vec<Amount>),
     Value(Vec<Amount>),
     Lower(Amount),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Reps {
+    pub(crate) bound: Bound,
+    pub(crate) change: RepsChange,
+}
+
+/// Which bound of a set's reps a change replaces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Bound {
+    /// The lower bound. A set that isn't a range becomes one that ends at its
+    /// written reps.
+    Lower,
+    /// The upper bound, or the reps of a set that isn't a range.
+    Upper,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -345,6 +388,8 @@ type SetError = (usize, &'static str, EvaluateExpected);
 
 struct Performance<'a> {
     sets: Vec<(ResolvedSet<'a>, Option<&'a CompletedSet>)>,
+    /// Whether the `dp` that runs is written on a line with a rep range.
+    is_over_range: bool,
 }
 
 impl<'a> Performance<'a> {
@@ -381,7 +426,10 @@ impl<'a> Performance<'a> {
             };
             *done = Some(set);
         }
-        Ok(Some(Self { sets }))
+        Ok(Some(Self {
+            sets,
+            is_over_range: exercise.progresses_over_range(),
+        }))
     }
 
     fn all_done(&self, enough: impl Fn(&ResolvedSet<'_>, &CompletedSet) -> bool) -> bool {
@@ -396,8 +444,17 @@ impl<'a> Performance<'a> {
         })
     }
 
-    fn dp_acts(&self) -> bool {
-        self.all_done(|set, done| done.reps() >= set.min_reps() && rpe_reached(set, done))
+    fn lp_failed(&self) -> bool {
+        !self.all_done(|set, done| done.reps() >= set.min_reps() && rpe_reached(set, done))
+    }
+
+    fn entered_weights(&self) -> Vec<Option<(Decimal, LoadUnit)>> {
+        let entered = self.sets.iter().map(|(set, done)| {
+            let weight = done.filter(|_| set.load().is_none())?.weight()?;
+            let is_zero = Amount::of(weight.amount()).is_some_and(Amount::is_zero);
+            (!is_zero).then(|| (weight.amount().clone(), load_unit(weight.unit())))
+        });
+        entered.collect()
     }
 
     fn total_reps(&self) -> u64 {
@@ -414,12 +471,16 @@ fn rpe_reached(set: &ResolvedSet<'_>, done: &CompletedSet) -> bool {
 }
 
 fn change(progress: &Progress, performance: &Performance<'_>) -> Result<Change, EvaluateExpected> {
-    match progress {
+    let change = match progress {
         Progress::Linear(linear) => after_linear(linear, performance),
         Progress::Double(double) => after_double(double, performance),
         Progress::Sum(sum) => after_sum(sum, performance),
-        Progress::None | Progress::Custom(_) => Ok(Change::default()),
-    }
+        Progress::None | Progress::Custom(_) => return Ok(Change::default()),
+    };
+    Ok(Change {
+        entered: performance.entered_weights(),
+        ..change?
+    })
 }
 
 fn after_linear(
@@ -440,7 +501,7 @@ fn after_linear(
         }
         return Ok(change);
     }
-    let Some(decrease) = linear.decrease() else {
+    let Some(decrease) = linear.decrease().filter(|_| performance.lp_failed()) else {
         return Ok(change);
     };
     let amount = Amount::of(decrease.value()).ok_or(EvaluateExpected::WeightInRange)?;
@@ -468,25 +529,34 @@ fn after_double(
     performance: &Performance<'_>,
 ) -> Result<Change, EvaluateExpected> {
     let mut change = Change::default();
-    if !performance.dp_acts() {
-        return Ok(change);
-    }
+    let succeeded = performance.lp_succeeded();
     let max = double.max_reps().max(0).unsigned_abs();
-    if performance.all_done(|_, done| done.reps() >= max) {
-        change.weights = Some(raise(double.increase(), performance)?);
-        let min = double.min_reps().max(0).unsigned_abs();
-        change.reps = Some(RepsChange::Reset(min));
+    let (bound, raises) = if performance.is_over_range {
+        (Bound::Lower, succeeded)
+    } else if succeeded {
+        let raises = performance.all_done(|_, done| done.reps() >= max);
+        (Bound::Upper, raises)
+    } else {
         return Ok(change);
-    }
-    let reps = (performance.sets.iter()).filter_map(|(_, done)| *done);
-    let reps = reps.map(|done| {
-        if done.reps() < max {
-            done.reps() + 1
-        } else {
-            max
-        }
+    };
+    let reps = if raises {
+        change.weights = Some(raise(double.increase(), performance)?);
+        RepsChange::Reset(double.min_reps().max(0).unsigned_abs())
+    } else {
+        let reps = performance.sets.iter().map(|(set, done)| {
+            let most = match bound {
+                Bound::Lower => set.max_reps().unwrap_or(set.min_reps()),
+                Bound::Upper => max,
+            };
+            let reps = done.map_or(0, CompletedSet::reps);
+            reps.saturating_add(1).min(most)
+        });
+        RepsChange::PerSet(reps.collect())
+    };
+    change.reps = Some(Reps {
+        bound,
+        change: reps,
     });
-    change.reps = Some(RepsChange::PerSet(reps.collect()));
     Ok(change)
 }
 
@@ -520,7 +590,10 @@ fn raise(increase: &Increment, performance: &Performance<'_>) -> Result<Weights,
     for (set, done) in &performance.sets {
         let done = done.expect("a raise needs every set done");
         let written = written_weight(set, unit)?;
-        let new = sum_of(used_weight(written, done, unit)?, increase)?;
+        let used = used_weight(written, done, unit)?;
+        let new = sum_of(used, increase)?;
+        // An entered weight is written into a set with none before the raise.
+        let written = set.load().map_or(used, |_| written);
         let difference = new.minus(written);
         differences.push(difference.ok_or(EvaluateExpected::WeightInRange)?);
     }
@@ -569,14 +642,17 @@ fn used_weight(
     let Some(weight) = done.weight() else {
         return Ok(written);
     };
-    let used_unit = match weight.unit() {
-        WeightUnit::Pounds => LoadUnit::Pounds,
-        WeightUnit::Kilograms => LoadUnit::Kilograms,
-    };
-    if used_unit != unit {
+    if load_unit(weight.unit()) != unit {
         return Err(EvaluateExpected::WeightUsedInUnit);
     }
     Amount::of(weight.amount()).ok_or(EvaluateExpected::WeightInRange)
+}
+
+fn load_unit(unit: WeightUnit) -> LoadUnit {
+    match unit {
+        WeightUnit::Pounds => LoadUnit::Pounds,
+        WeightUnit::Kilograms => LoadUnit::Kilograms,
+    }
 }
 
 #[cfg(test)]
@@ -589,6 +665,12 @@ pub(crate) mod tests {
     fn shown(outcome: &Outcome<'_, '_>) -> String {
         let identity = outcome.exercise.identity();
         let mut parts = vec![identity.names().join(" | ")];
+        let entered = outcome.change.entered.iter().zip(1..);
+        for (entered, set) in entered {
+            if let Some((amount, unit)) = entered {
+                parts.push(format!("enter {} {unit} for {set}", amount.as_str()));
+            }
+        }
         let amounts = |amounts: &[Amount]| {
             let amounts: Vec<_> = amounts.iter().map(Amount::to_string).collect();
             amounts.join(" ")
@@ -601,10 +683,15 @@ pub(crate) mod tests {
                 WeightRule::Lower(by) => format!("lower {by} {unit}"),
             });
         }
-        match &outcome.change.reps {
-            Some(RepsChange::PerSet(reps)) => parts.push(format!("reps {reps:?}")),
-            Some(RepsChange::Reset(reps)) => parts.push(format!("reset {reps}")),
-            None => {}
+        if let Some(Reps { bound, change }) = &outcome.change.reps {
+            let bound = match bound {
+                Bound::Lower => "lower ",
+                Bound::Upper => "",
+            };
+            parts.push(match change {
+                RepsChange::PerSet(reps) => format!("{bound}reps {reps:?}"),
+                RepsChange::Reset(reps) => format!("{bound}reset {reps}"),
+            });
         }
         if let Some(counters) = outcome.change.counters {
             parts.push(format!("counters {} {}", counters.current, counters.failed));
@@ -701,7 +788,7 @@ pub(crate) mod tests {
         let unweighted = program("3x5", "lp(5lb)");
         assert_eq!(
             outcomes(&unweighted, &completed),
-            ["keg lift; add 115 5 97.5 lb; counters 0 0"]
+            ["keg lift; enter 110 lb for 1; enter 92.5 lb for 3; add 5 5 5 lb; counters 0 0"]
         );
     }
 
@@ -855,8 +942,107 @@ pub(crate) mod tests {
         let range = program("3x8-10 60kg", "dp(2.5kg, 8, 10)");
         assert_eq!(
             outcomes(&range, &keg_lift(&[8, 8, 8])),
-            ["keg lift; reps [9, 9, 9]"]
+            ["keg lift; lower reps [9, 9, 9]"]
         );
+    }
+
+    #[test]
+    fn lp_neither_succeeds_nor_fails_between_the_bounds_of_a_range() {
+        let source = program("2x5, 1x3-6 100lb", "lp(5lb, 1, 0, 10lb)");
+        for nothing in [[5, 5, 3], [5, 5, 5]] {
+            assert_eq!(outcomes(&source, &keg_lift(&nothing)), ["keg lift"]);
+        }
+        let lowered = ["keg lift; lower 10 lb; counters 0 0"];
+        assert_eq!(outcomes(&source, &keg_lift(&[5, 5, 2])), lowered);
+        assert_eq!(outcomes(&source, &keg_lift(&[4, 5, 6])), lowered);
+        assert_eq!(outcomes(&source, &keg_lift(&[5, 5])), lowered);
+        let rated = [
+            set("1", 1, 5, "", ""),
+            set("1", 2, 5, "", ""),
+            set("1", 3, 4, "", "9"),
+        ];
+        let rated = session(1, 1, &[did("keg lift", &rated.join(","))]);
+        assert_eq!(outcomes(&source, &rated), lowered);
+    }
+
+    #[test]
+    fn dp_with_a_range_always_acts_within_each_sets_own_bounds() {
+        let source = program("1x5, 1x3-6, 1x4-9 100lb", "dp(5lb, 2, 4)");
+        for (done, expected) in [
+            (&[5, 6, 9][..], "keg lift; add 5 5 5 lb; lower reset 2"),
+            (&[7, 8, 11], "keg lift; add 5 5 5 lb; lower reset 2"),
+            (&[5, 6, 8], "keg lift; lower reps [5, 6, 9]"),
+            (&[1, 0, 3], "keg lift; lower reps [2, 1, 4]"),
+            (&[4], "keg lift; lower reps [5, 1, 1]"),
+        ] {
+            assert_eq!(outcomes(&source, &keg_lift(done)), [expected], "{done:?}");
+        }
+        let hard = set("1", 1, 6, "", "9");
+        let hard = session(1, 1, &[did("keg lift", &hard)]);
+        let rated = program("1x3-6 100lb @8", "dp(5lb, 2, 4)");
+        assert_eq!(outcomes(&rated, &hard), ["keg lift; lower reps [6]"]);
+    }
+
+    #[test]
+    fn the_line_that_writes_dp_decides_whether_it_works_over_ranges() {
+        let dp = "progress: dp(5lb, 2, 8)";
+        let done = session(1, 2, &[did("keg lift", &sets("1", &[4, 3]))]);
+        let nothing = "keg lift";
+        let lower = "keg lift; lower reps [4, 4]";
+        for (first, second, expected) in [
+            (
+                format!("Keg Lift / 2x3-6 / {dp}"),
+                "Keg Lift / 2x4".to_owned(),
+                lower,
+            ),
+            (
+                format!("Keg Lift / 2x5 / {dp}"),
+                "Keg Lift / 2x3-6".to_owned(),
+                nothing,
+            ),
+            (
+                format!("Keg Lift / 2x5 / 2x3-6 / {dp}"),
+                "Keg Lift / 2x4".to_owned(),
+                lower,
+            ),
+            (
+                "Log Lift / 2x3-6 / progress: dp(5lb, 2, 8)".to_owned(),
+                "Keg Lift / ...Log Lift[1:1] / 2x4".to_owned(),
+                lower,
+            ),
+        ] {
+            let source = format!("# Base\n## Heavy\n{first}\n## Light\n{second}\n");
+            let outcomes = outcomes(&source, &done);
+            assert_eq!(outcomes, [expected], "{source}");
+        }
+    }
+
+    #[test]
+    fn a_weight_entered_for_a_set_without_one_is_kept_while_a_progression_runs() {
+        let done = [
+            set("1", 1, 5, "110lb", ""),
+            set("1", 2, 0, "50kg", ""),
+            set("1", 3, 5, "0lb", ""),
+            set("1", 4, 5, "", ""),
+            set("1", 5, 5, "90lb", ""),
+        ];
+        let done = session(1, 1, &[did("keg lift", &done.join(","))]);
+        let sets = "4x5, 1x5 70%";
+        for (progress, expected) in [
+            ("lp(5lb)", "keg lift; enter 110 lb for 1; enter 50 kg for 2"),
+            (
+                "dp(5lb, 3, 6)",
+                "keg lift; enter 110 lb for 1; enter 50 kg for 2",
+            ),
+            (
+                "sum(90, 5lb)",
+                "keg lift; enter 110 lb for 1; enter 50 kg for 2",
+            ),
+        ] {
+            let source = program(sets, progress);
+            assert_eq!(outcomes(&source, &done), [expected], "{progress}");
+        }
+        assert_eq!(outcomes(&program(sets, "none"), &done), NOTHING);
     }
 
     #[test]
@@ -1160,7 +1346,7 @@ pub(crate) mod tests {
                 "a weight used in the unit of the weight written",
                 "an increase or decrease in `kg` that is a whole number of halves",
                 "weights small enough to compute exactly",
-                "the same new text for every week that a line is in",
+                "a repeated line that can be written out in each of its weeks",
                 "a change that the text can say without changing another line's meaning",
                 "a line that copies the same kind of progression as its exercise does",
             ]

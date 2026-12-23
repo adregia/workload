@@ -535,6 +535,11 @@
     "source": "observed, sessions 14, 20, and 21"
   },
   {
+    "id": "inheritance.dp-range",
+    "rule": "An exercise that writes the same `dp` on two lines, one with a rep range among its own sets and one without, writes two different progressions. That is an error like any other second progression.",
+    "source": "observed, session 24"
+  },
+  {
     "id": "inheritance.warmup",
     "rule": "A warmup carries to the later lines of its exercise, and a reuse also copies a warmup that its target line inherits.",
     "source": "observed, session 14"
@@ -700,6 +705,11 @@
     "source": "observed, session 22"
   },
   {
+    "id": "write-back.lp-failure",
+    "rule": "For `lp`, a workout fails when a set of the performed variation is left out, falls below its written reps (the lower bound of a range), or has a recorded RPE that doesn't pass. When it neither succeeds nor fails, because a set is between the bounds of its range, nothing changes, counters included.",
+    "source": "observed, session 24"
+  },
+  {
     "id": "write-back.lp-rpe",
     "rule": "If no RPE is recorded, written RPE doesn't affect `lp`. If an RPE is recorded, the set succeeds only when a numeric RPE is written and the recorded value is at most that target. Values compare as floating-point numbers, so a recorded RPE exceeding the target within `f64` precision still succeeds.",
     "source": "observed, session 22"
@@ -713,6 +723,11 @@
     "id": "write-back.raise",
     "rule": "After a raise, set `i` of the performed variation becomes the weight used for it plus the increase. A set with no weight entered uses its written weight, and a set with no written weight counts as 0. Set `i` of every other line and set variation of the exercise gains the same delta (up to the number of sets performed), while later sets stay unchanged.",
     "source": "observed, session 22"
+  },
+  {
+    "id": "write-back.entered-weight",
+    "rule": "When an exercise's progression runs, a weight other than 0 entered for a set with no written weight or percentage becomes the weight of that set on every line and set variation of the exercise, in the unit entered, before any raise or decrease applies. That holds even if nothing else changes. Without a progression that runs, the weight isn't kept.",
+    "source": "observed, session 24"
   },
   {
     "id": "write-back.decrease",
@@ -736,8 +751,23 @@
   },
   {
     "id": "write-back.dp",
-    "rule": "`dp` acts only when every set is recorded with at least its written reps (or the lower bound of its range). Below the maximum, set `i` takes its recorded reps plus 1, capped at the maximum. When every set reaches at least the maximum, the weight increases and every set resets to the minimum reps (or 0 if the minimum is negative); ranges preserve their upper bound, and `+` stays.",
+    "rule": "On a `dp` written on a line without a rep range: it acts only when every set is recorded with at least its written reps. Below the maximum, set `i` takes its recorded reps plus 1, capped at the maximum. When every set reaches at least the maximum, the weight increases and every set resets to the minimum reps (or 0 if the minimum is negative), and `+` stays.",
     "source": "observed, session 22"
+  },
+  {
+    "id": "write-back.dp-range-line",
+    "rule": "Whether `dp` progresses over rep ranges is decided by the line that writes it: any rep range among the sets the line itself writes, in any set variation. The performed line and sets reused by the writing line don't count. A copied `dp` follows the line that writes the progression that the performed line's own reuse supplies.",
+    "source": "observed, session 24"
+  },
+  {
+    "id": "write-back.dp-range",
+    "rule": "A `dp` written on a line with a rep range ignores its maximum. When every set reaches its upper bound (or its written reps, if it isn't a range) and passes the RPE check, the weight increases and every set resets to the minimum reps. Otherwise, whatever the reps and RPE, set `i` takes its recorded reps plus 1 (an omitted set counts as 0), capped at its upper bound or written reps.",
+    "source": "observed, session 24"
+  },
+  {
+    "id": "write-back.dp-reps-bound",
+    "rule": "When the line that writes `dp` has a rep range, the new reps replace the lower bound of each set, and a set that isn't a range becomes one that ends at its old reps. When it has none, they replace the reps of a set that isn't a range and the upper bound of one that is. The lower bound can exceed the upper.",
+    "source": "observed, session 24"
   },
   {
     "id": "write-back.sum",
@@ -763,6 +793,11 @@
     "id": "write-back.reuse-own-exercise",
     "rule": "A reusing line whose own exercise progresses receives those changes, while a line reusing another line of the same exercise follows its target.",
     "source": "observed, session 22"
+  },
+  {
+    "id": "write-back.repeated-line",
+    "rule": "A line repeated across weeks whose sets come to need different text in different weeks becomes one line in each week, without the week range, in the same place in the day. Each line has the order number, descriptions, and sections of the original, but only the original keeps `update:` and a `progress:` other than `none`. A line whose sets one text can still say stays repeated.",
+    "source": "observed, session 24"
   },
   {
     "id": "write-back.copied-progression",

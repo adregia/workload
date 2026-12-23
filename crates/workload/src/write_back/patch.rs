@@ -22,7 +22,7 @@ pub(super) struct LineEdit {
     pub(super) text: String,
 }
 
-fn edit(range: Range<usize>, text: String) -> LineEdit {
+pub(super) fn edit(range: Range<usize>, text: String) -> LineEdit {
     LineEdit { range, text }
 }
 

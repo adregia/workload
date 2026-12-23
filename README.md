@@ -184,11 +184,12 @@ fuzzer.
 
 ### Checks
 
-CI runs all of these checks on every push and pull request using the same
-recipes defined in the `justfile`. Run `just` to list the available targets.
+CI runs all of these checks, except the write-back model, on every push and
+pull request using the same recipes defined in the `justfile`. Run `just` to
+list the available targets.
 
 ```sh
-just check   # runs every check below except MSRV and fuzzing
+just check   # runs every check below except MSRV, fuzzing, and the write-back model
 ```
 
 | Check                | Command                                   | Catches                                                                                                            |
@@ -204,6 +205,7 @@ just check   # runs every check below except MSRV and fuzzing
 | No core dependencies | `just core-deps`                          | Any dependency introduced into `crates/workload`                                                                   |
 | Dependencies         | `just deny`                               | Security advisories, disallowed licenses, and unknown package sources                                              |
 | Fuzzing              | `just fuzz`                               | Crashes on generated input (60 seconds per target by default; pass a duration like `just fuzz 600` for longer runs) |
+| Write-back model     | `just verify-write-back`                  | Write-back departing from section 10 of the spec, on every program and workout in a bound (run by hand)            |
 | Minimum Rust version | `cargo +1.85 build --workspace` (CI only) | Code relying on a newer compiler than the crate's declared MSRV                                                    |
 
 When a snapshot test fails due to changed output, `just review` walks through
@@ -614,6 +616,8 @@ working set, write-back runs in three stages:
    replacing weights, `count x reps` items, and `lp` arguments in place where
    possible, splitting and reprinting set groups only when their sets diverge,
    and inserting overrides immediately after a reusing line's reuse section.
+   When a repeated line (such as `Squat[1-3]`) needs different text in
+   different weeks, it's first written out as one line in each of its weeks.
 
 `WriteBack::edits` reports each edit as a pair of byte ranges (replaced bytes
 in the original text and replacement bytes in the rewritten text); outside

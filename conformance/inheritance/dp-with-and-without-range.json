@@ -1,0 +1,13 @@
+{
+  "rules": ["inheritance.dp-range"],
+  "diagnostics": [],
+  "exercises": [{ "name": "Deadlift", "equipment": "barbell" }],
+  "resolution": [
+    {
+      "line": 5,
+      "column": 24,
+      "expected": "resolve.one-progression-per-exercise",
+      "week": 1
+    }
+  ]
+}
