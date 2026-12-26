@@ -1,5 +1,6 @@
-# rustup reads this file and installs the toolchain and components below the
-# first time `cargo` runs in this repository.
+# rustup reads this file and installs the toolchain, components, and targets
+# below the first time `cargo` runs in this repository.
 [toolchain]
 channel = "stable"
 components = ["rustfmt", "clippy", "llvm-tools-preview"]
+targets = ["wasm32-unknown-unknown"]

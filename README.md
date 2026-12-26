@@ -12,6 +12,7 @@
 
 <p align="center">
   <a href="#command-line-tool">Command-line tool</a> ·
+  <a href="#browser-package">Browser package</a> ·
   <a href="#building">Building</a> ·
   <a href="#checks">Checks</a> ·
   <a href="#conformance-cases">Conformance cases</a> ·
@@ -57,7 +58,8 @@ tool, and a browser package.
 > - `workload::resolve` validates exercise names against a caller-supplied
 >   `ExerciseList`. Each `Exercise` pairs a name with an `ExerciseOrigin`
 >   (built-in or custom) and, optionally, its default equipment. The list also
->   names the equipment that exists. The resolver expands each exercise line
+>   names the equipment that exists, and `ExerciseList::from_json` reads the
+>   whole list from JSON. The resolver expands each exercise line
 >   across every week in its range, orders each day by its lines' order
 >   numbers, resolves reuse between lines, and applies section-wide overrides
 >   so that every `ResolvedExercise` carries its concrete set lists. Each
@@ -106,7 +108,9 @@ tool, and a browser package.
 > on every one of its cases. The few places where Workload differs on purpose
 > are the recorded decisions under `oracle/decisions` (see
 > ["Oracle" runs](#oracle-runs)). The [command-line tool](#command-line-tool)
-> validates program files, formats them, and converts them to JSON.
+> validates program files, formats them, and converts them to JSON. The
+> [browser package](#browser-package) runs the parser and the resolver in a
+> browser.
 
 ## Command-line tool
 
@@ -230,6 +234,23 @@ equipment.
 `format --check` changes no files. It prints the path of each file that `format`
 would change, one per line.
 
+## Browser package
+
+`crates/workload-wasm` builds the npm package `workload-wasm`: the parser and the
+resolver compiled to WebAssembly, with TypeScript types generated from
+`schemas/`. It isn't on npm yet, and `"private": true` in its `package.json`
+prevents publishing it by accident. To build it, first set up the tools as
+[Building](#building) describes, and then run:
+
+```sh
+just wasm
+```
+
+Its [README](crates/workload-wasm/README.md) has a usage example and describes
+each function. The [example page](crates/workload-wasm/example/index.html) shows
+the errors, the resolved program, and the program as written, and updates them
+as you type.
+
 ## Contribution
 
 ### Clean-implementation rule
@@ -272,12 +293,13 @@ as **(observed)**, just like any other observed behavior.
 | --------------------- | ---------------------------------------------------------------- |
 | `crates/workload`     | Core library (zero dependencies)                                 |
 | `crates/workload-cli` | The `workload` command-line tool                                 |
+| `crates/workload-wasm` | The `workload-wasm` npm package for browsers                    |
 | `docs`                | Language specification (`spec.md`) and EBNF grammar (`grammar.ebnf`) |
 | `conformance`         | Conformance test suite, detailed below                           |
 | `oracle`              | Oracle runs against a local Liftosaur checkout, detailed below   |
 | `schemas`             | JSON Schemas for the model, resolved output, and workouts        |
 | `justfile`            | Setup and verification recipes                                   |
-| `rust-toolchain.toml` | Rust toolchain and component specification managed by `rustup`   |
+| `rust-toolchain.toml` | Rust toolchain, components, and targets, managed by `rustup`     |
 | `AGENTS.md`           | Rules for coding agents                                          |
 | `REVIEW.md`           | Code review checklist and severity criteria                      |
 
@@ -293,9 +315,11 @@ cargo test --workspace
 cargo run -p workload-cli -- --version
 ```
 
-Building and running tests require nothing beyond that. To run the full local
-check suite, install [just](https://just.systems) (`cargo install just` or
-`brew install just`), then install the auxiliary tooling once:
+Building and running tests require nothing beyond that. To build the
+[browser package](#browser-package) or run the full local check suite, install
+[just](https://just.systems) (`cargo install just` or `brew install just`) and
+[Node.js](https://nodejs.org) 22.19 or later, then install the auxiliary tooling
+once:
 
 ```sh
 just setup
@@ -303,7 +327,8 @@ just setup
 
 This installs `cargo-llvm-cov`, `cargo-deny`, `cargo-insta`, and `cargo-fuzz`
 for your user account, along with a nightly toolchain used exclusively by the
-fuzzer.
+fuzzer. It also installs the `wasm-bindgen` CLI in `target/wasm-bindgen`, at the
+version that `Cargo.lock` gives for the crate, because the two must match.
 
 ### Checks
 
@@ -324,6 +349,7 @@ just check   # runs every check below except MSRV, fuzzing, and the write-back m
 | Conformance          | `just conformance`                        | Failing cases in `conformance/`, or declared rules that no case cites                                              |
 | Schema               | `just schema`                             | JSON violating its schema, unexercised `kind` variants, or invalid addresses                                       |
 | Oracle comparer      | `just oracle-selftest`                    | Regressions in the oracle comparer or in the test helpers it shares with the conformance runner                    |
+| Browser package      | `just wasm-test`                          | A package that fails to build, or has wrong results, types, or files                                               |
 | Upstream names       | `just upstream-names`                     | An upstream identifier used anywhere but `oracle/upstream.js`, the one file flagged for legal review               |
 | No core dependencies | `just core-deps`                          | Any dependency introduced into `crates/workload`                                                                   |
 | Dependencies         | `just deny`                               | Security advisories, disallowed licenses, and unknown package sources                                              |

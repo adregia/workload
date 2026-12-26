@@ -103,8 +103,9 @@ use crate::{
     parse_with_mode,
 };
 
-/// An error returned by [`Program::from_json`], identifying the rejected value
-/// and the reason it failed validation.
+/// An error returned when JSON is read into a value, such as by
+/// [`Program::from_json`], identifying the rejected value and the reason it
+/// failed validation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JsonError {
     /// JSON path to the offending value from the root (for example,
@@ -638,14 +639,8 @@ pub(crate) fn object<'v, const N: usize>(
 }
 
 fn exact_keys(object: &Object, path: &Path<'_>, keys: &[&str]) -> Result<(), JsonError> {
+    known_keys(object, path, keys)?;
     let fields = object.fields();
-    for (key, _) in fields {
-        if !keys.contains(&key.as_str()) {
-            let shape: Vec<_> = keys.iter().map(|key| format!("`{key}`")).collect();
-            let message = format!("unknown key; expected only {}", shape.join(", "));
-            return Err(path.key(key).error(message));
-        }
-    }
     let missing = keys
         .iter()
         .find(|&&key| fields.iter().all(|(field, _)| field != key));
@@ -655,7 +650,22 @@ fn exact_keys(object: &Object, path: &Path<'_>, keys: &[&str]) -> Result<(), Jso
     }
 }
 
-fn field<'v>(value: &'v Value, path: &Path<'_>, key: &str) -> Result<&'v Value, JsonError> {
+pub(crate) fn known_keys(object: &Object, path: &Path<'_>, keys: &[&str]) -> Result<(), JsonError> {
+    for (key, _) in object.fields() {
+        if !keys.contains(&key.as_str()) {
+            let shape: Vec<_> = keys.iter().map(|key| format!("`{key}`")).collect();
+            let message = format!("unknown key; expected only {}", shape.join(", "));
+            return Err(path.key(key).error(message));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn field<'v>(
+    value: &'v Value,
+    path: &Path<'_>,
+    key: &str,
+) -> Result<&'v Value, JsonError> {
     match value {
         Value::Object(_) => {
             (value.get(key)).ok_or_else(|| path.error(format!("missing key `{key}`")))
@@ -718,7 +728,7 @@ pub(crate) fn whole(value: &Value, path: &Path<'_>) -> Result<u32, JsonError> {
     })
 }
 
-fn expected(path: &Path<'_>, what: &str, value: &Value) -> JsonError {
+pub(crate) fn expected(path: &Path<'_>, what: &str, value: &Value) -> JsonError {
     let found = match value {
         Value::Null => "null",
         Value::Bool(_) => "a boolean",

@@ -1,0 +1,18 @@
+[package]
+name = "workload-wasm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "WebAssembly build of the Workload parser and resolver"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wasm-bindgen = { version = "0.2.130", default-features = false }
+workload = { path = "../workload", version = "0.0.0" }
+
+[lints]
+workspace = true

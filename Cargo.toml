@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/workload", "crates/workload-cli"]
+members = ["crates/workload", "crates/workload-cli", "crates/workload-wasm"]
 # The fuzz crate needs a nightly compiler, so it is built separately.
 exclude = ["fuzz"]
 
@@ -18,3 +18,10 @@ unreachable_pub = "warn"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+
+[profile.wasm]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"

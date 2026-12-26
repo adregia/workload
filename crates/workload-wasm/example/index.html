@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Workload in the browser</title>
+    <style>
+      body { max-width: 60rem; margin: 2rem auto; padding: 0 1rem; font-family: system-ui, sans-serif; }
+      textarea { box-sizing: border-box; width: 100%; font: 1rem/1.5 monospace; }
+      pre { overflow: auto; }
+    </style>
+  </head>
+  <body>
+    <h1>Workload in the browser</h1>
+    <label for="program">Program (the known exercises are Ring Dip and Row)</label>
+    <textarea id="program" rows="10" spellcheck="false">
+# Base
+## Pull
+Row / 4x6 60kg / progress: lp(2.5kg)
+Ring Dip[1-2] / 3x8
+
+# Build
+## Pull
+Row / 5x5 65kg
+</textarea>
+    <h2>Errors</h2>
+    <pre id="errors" aria-live="polite">Loading…</pre>
+    <h2>Resolved program</h2>
+    <pre id="resolved"></pre>
+    <h2>Program as written</h2>
+    <pre id="parsed"></pre>
+    <script type="module">
+      import init, { parse, resolve } from "../index.js";
+
+      const exercises = { exercises: ["Ring Dip", { name: "Row", equipment: "barbell" }] };
+      const [input, errors, resolved, parsed] = ["program", "errors", "resolved", "parsed"].map(
+        (id) => document.getElementById(id),
+      );
+
+      function update() {
+        const result = resolve(input.value, exercises);
+        const lines = result.errors.map(
+          ({ line, column, expected, found, week }) =>
+            `${line}:${column + 1}: expected ${expected}, found ${found || "the end of the line"}${week ? `, in week ${week}` : ""}`,
+        );
+        errors.textContent = lines.join("\n") || "None";
+        resolved.textContent = JSON.stringify(result.resolved, null, 2);
+        parsed.textContent = JSON.stringify(parse(input.value).program, null, 2);
+      }
+
+      await init();
+      input.addEventListener("input", update);
+      update();
+    </script>
+  </body>
+</html>
