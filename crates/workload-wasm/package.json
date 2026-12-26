@@ -1,0 +1,35 @@
+{
+  "name": "workload-wasm",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Parser and resolver for the Workload training program language, compiled to WebAssembly",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/adregia/workload.git",
+    "directory": "crates/workload-wasm"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./workload_wasm_bg.wasm": "./dist/workload_wasm_bg.wasm"
+  },
+  "files": [
+    "dist",
+    "index.d.ts",
+    "index.js",
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "scripts": {
+    "types": "json2ts --unreachableDefinitions -i ../../schemas/program.schema.json -o dist/program.d.ts && json2ts --unreachableDefinitions -i ../../schemas/resolved.schema.json -o dist/resolved.d.ts",
+    "test": "node --test test/package.test.js && tsc --strict --noEmit --module nodenext test/usage.ts"
+  },
+  "devDependencies": {
+    "json-schema-to-typescript": "17.0.2",
+    "typescript": "7.1.2"
+  }
+}

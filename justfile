@@ -6,13 +6,13 @@ default:
     @just --list --unsorted
 
 # Install the tools the other recipes need. Safe to run again.
-setup:
+setup: && wasm-bindgen
     cargo --version
     rustup toolchain install nightly --profile minimal
     cargo install --locked cargo-llvm-cov cargo-deny cargo-insta cargo-fuzz
 
 # Run every CI check except the minimum-Rust-version build and fuzzing.
-check: fmt-check lint coverage conformance schema oracle-selftest upstream-names core-deps deny
+check: fmt-check lint coverage conformance schema oracle-selftest wasm-test upstream-names core-deps deny
 
 # Format the code.
 fmt:
@@ -41,6 +41,32 @@ schema:
 # Run the oracle comparer's own tests, which don't need a Liftosaur checkout.
 oracle-selftest:
     cargo test -p workload --test oracle --locked
+
+# Install the wasm-bindgen CLI into `target/wasm-bindgen`, at the version of the crate in Cargo.lock.
+wasm-bindgen:
+    #!/bin/sh
+    set -eu
+    crate=$(cargo pkgid --locked wasm-bindgen)
+    cargo install --locked --root target/wasm-bindgen --version "=${crate##*@}" wasm-bindgen-cli
+
+# Build the npm package in crates/workload-wasm. Needs Node.js.
+wasm: wasm-bindgen
+    #!/bin/sh
+    set -eu
+    # The panic messages in the binary name source files, so replace the local folders that hold them.
+    RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$(rustc --print sysroot)=/rust" \
+        cargo build --locked -p workload-wasm --profile wasm --target wasm32-unknown-unknown --target-dir target
+    rm -rf crates/workload-wasm/dist
+    target/wasm-bindgen/bin/wasm-bindgen --target web --no-typescript --remove-name-section --out-dir crates/workload-wasm/dist \
+        target/wasm32-unknown-unknown/wasm/workload_wasm.wasm
+    cp LICENSE-APACHE LICENSE-MIT crates/workload-wasm/
+    cd crates/workload-wasm
+    npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
+    npm run types
+
+# Build the npm package, then run its tests and check its types.
+wasm-test: wasm
+    cd crates/workload-wasm && npm test
 
 # Run the unit and CLI tests, not the conformance cases, and fail if coverage is below 100%.
 coverage:

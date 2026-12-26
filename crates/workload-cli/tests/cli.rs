@@ -369,29 +369,28 @@ fn validate_does_not_know_default_equipment_without_an_exercise_list() {
 fn a_bad_exercise_list_is_reported_with_the_place_of_the_problem() {
     let folder = Folder::new("bad-exercise-list");
     folder.write("a.wkl", TIDY);
-    let item = "expected an exercise name, or an object with `name` and `equipment`";
     for (list, message) in [
         (
             "{\n  \"exercises\": [}",
             "line 2, column 17: expected a JSON value, found `}`",
         ),
-        (
-            "[]",
-            "expected an object with `exercises` and optional `equipment`",
-        ),
+        ("[]", "expected an object, found an array"),
         ("{}", "missing key `exercises`"),
         (
             r#"{"exercises": [], "tools": []}"#,
-            "unknown key `tools`: only `exercises` and `equipment` are allowed",
+            "tools: unknown key; expected only `exercises`, `equipment`",
         ),
-        (r#"{"exercises": "Row"}"#, "exercises: expected an array"),
+        (
+            r#"{"exercises": "Row"}"#,
+            "exercises: expected an array, found a string",
+        ),
         (
             r#"{"exercises": ["Row", 5]}"#,
-            &format!("exercises[1]: {item}"),
+            "exercises[1]: expected an exercise name or an object, found a number",
         ),
         (
             r#"{"exercises": [{"name": "Row", "equipment": null, "kind": 1}]}"#,
-            "exercises[0]: unknown key `kind`: only `name` and `equipment` are allowed",
+            "exercises[0].kind: unknown key; expected only `name`, `equipment`",
         ),
         (
             r#"{"exercises": [{"equipment": null}]}"#,
@@ -403,19 +402,19 @@ fn a_bad_exercise_list_is_reported_with_the_place_of_the_problem() {
         ),
         (
             r#"{"exercises": [{"name": 5, "equipment": null}]}"#,
-            "exercises[0]: expected `name` to be a string",
+            "exercises[0].name: expected a string, found a number",
         ),
         (
             r#"{"exercises": [{"name": "Row", "equipment": 5}]}"#,
-            "exercises[0]: expected `equipment` to be a string or `null`",
+            "exercises[0].equipment: expected a string, found a number",
         ),
         (
             r#"{"exercises": [], "equipment": {}}"#,
-            "equipment: expected an array",
+            "equipment: expected an array, found an object",
         ),
         (
             r#"{"exercises": [], "equipment": ["sled", null]}"#,
-            "equipment[1]: expected an equipment name",
+            "equipment[1]: expected a string, found null",
         ),
     ] {
         folder.write("list.json", list);

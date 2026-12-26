@@ -6,6 +6,7 @@
 //! placement (`repeats`), reuse and section-wide overrides (`reuse`), per-line
 //! properties (`properties`), inheritance (`progressions`, `warmups`, and
 //! `descriptions`), set expansion (`sets`), and JSON serialization (`json`).
+//! `exercises` reads the exercise list from JSON.
 //!
 //! # Rules
 //!
@@ -70,6 +71,7 @@
 //!   (Our own choice.)
 
 mod descriptions;
+mod exercises;
 mod json;
 mod progressions;
 mod properties;

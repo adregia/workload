@@ -1,7 +1,6 @@
 //! The `workload` command-line tool.
 
 mod args;
-mod exercises;
 mod format;
 mod program;
 
@@ -13,7 +12,7 @@ use std::{env, fs};
 
 use args::Command;
 use program::ValidProgram;
-use workload::{Diagnostic, ExerciseList, Expected, ParseMode, ResolveExpected};
+use workload::{Diagnostic, ExerciseList, Expected, ParseMode, ResolveExpected, json};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Failure {
@@ -99,7 +98,8 @@ fn read_valid_program(file: &Path, mode: ParseMode) -> Result<ValidProgram, Fail
 }
 
 fn exercise_list(file: &Path) -> Result<ExerciseList, Failure> {
-    exercises::parse(&read(file)?).map_err(|message| report_unusable(file.display(), message))
+    let list = json::parse(&read(file)?).map_err(|error| report_unusable(file.display(), error))?;
+    ExerciseList::from_json(&list).map_err(|error| report_unusable(file.display(), error))
 }
 
 fn read(file: &Path) -> Result<String, Failure> {
