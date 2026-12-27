@@ -11,6 +11,7 @@
 <p align="center">Inspired by and compatible with <a href="https://github.com/astashov/liftosaur">Liftoscript</a>. Written in Rust.</p>
 
 <p align="center">
+  <a href="docs/guide.md">Language guide</a> ·
   <a href="#command-line-tool">Command-line tool</a> ·
   <a href="#browser-package">Browser package</a> ·
   <a href="#building">Building</a> ·
@@ -36,6 +37,10 @@ being reimplemented from the ground up without leveraging any of Liftosaur's sou
 
 The v0.1 release will include a specification, JSON schemas, a conformance suite, a Rust crate, a command-line
 tool, and a browser package.
+
+> **New to Workload?** Start with the **[Workload Language Guide](docs/guide.md)** for a progressive,
+> example-led walkthrough written for coaches and lifters. Looking for formal rules and parser
+> internals? See the [Language Specification](docs/spec.md) and [EBNF grammar](docs/grammar.ebnf).
 
 > **Status: early.** The library currently provides the following components:
 >
@@ -105,10 +110,14 @@ tool, and a browser package.
 >   one its exercise copies.
 > - `workload::json` provides `Value`, the model's JSON representation,
 >   along with `json::parse` for parsing JSON text.
-> - `docs/spec.md` and `docs/grammar.ebnf` publish the language-neutral v0.1.0
->   specification and ISO/IEC 14977 EBNF grammar, citing the conformance cases
->   for every rule, documenting the address scheme and training-record
->   boundary, and listing every deliberate difference from upstream.
+> - [docs/guide.md](docs/guide.md) provides an example-led, user-facing guide to
+>   the Workload language for coaches and lifters, with every example verified
+>   against the parser, resolver, and write-back engine in CI.
+> - [docs/spec.md](docs/spec.md) and [docs/grammar.ebnf](docs/grammar.ebnf)
+>   publish the language-neutral v0.1.0 specification and ISO/IEC 14977 EBNF
+>   grammar, citing the conformance cases for every rule, documenting the
+>   address scheme and training-record boundary, and listing every deliberate
+>   difference from upstream.
 >
 > The conformance suite includes at least one test case for every observed
 > parsing, resolution, and write-back rule, and Workload agrees with upstream
@@ -301,7 +310,7 @@ as **(observed)**, just like any other observed behavior.
 | `crates/workload`     | Core library (zero dependencies)                                 |
 | `crates/workload-cli` | The `workload` command-line tool                                 |
 | `crates/workload-wasm` | The `workload-wasm` npm package for browsers                    |
-| `docs`                | Language specification (`spec.md`) and EBNF grammar (`grammar.ebnf`) |
+| `docs`                | [Language guide](docs/guide.md) (`guide.md`), [specification](docs/spec.md) (`spec.md`), and [EBNF grammar](docs/grammar.ebnf) (`grammar.ebnf`) |
 | `conformance`         | Conformance test suite, detailed below                           |
 | `oracle`              | Oracle runs against a local Liftosaur checkout, detailed below   |
 | `schemas`             | JSON Schemas for all JSON formats                                |
@@ -355,6 +364,7 @@ just check   # runs every check below except MSRV, fuzzing, and the write-back m
 | Coverage             | `just coverage`                           | Any line, region, or function unexercised by the unit and CLI tests (enforced at 100%)                             |
 | Conformance          | `just conformance`                        | Failing cases in `conformance/`, or declared rules that no case cites                                              |
 | Schema               | `just schema`                             | JSON violating its schema, unexercised `kind` variants, or invalid addresses                                       |
+| Guide examples       | `just guide`                              | Guide examples in `docs/guide.md` drifting from the parser, resolver, or write-back engine                         |
 | Oracle comparer      | `just oracle-selftest`                    | Regressions in the oracle comparer or in the test helpers it shares with the conformance runner                    |
 | Browser package      | `just wasm-test`                          | A package that fails to build, or has wrong results, types, or files                                               |
 | Upstream names       | `just upstream-names`                     | An upstream identifier used anywhere but `oracle/upstream.js`, the one file flagged for legal review               |
