@@ -3,6 +3,7 @@
 - **Version:** `0.1.0`
 - **Status:** Draft (syntax, program model, resolution, addressing, built-in progressions, and write-back; custom script expression semantics are deferred to a future version)
 - **Pinned upstream Liftosaur commit:** `e473a6cd08db2979e7a4150acd46ab9f30af9723`
+- **Language guide:** [guide.md](guide.md)
 - **Formal grammar:** [grammar.ebnf](grammar.ebnf)
 - **JSON Schemas:** [program.schema.json](../schemas/program.schema.json), [resolved.schema.json](../schemas/resolved.schema.json), [completed-workout.schema.json](../schemas/completed-workout.schema.json), [athlete-settings.schema.json](../schemas/athlete-settings.schema.json)
 - **Conformance suite:** [conformance/rules.json](../conformance/rules.json)

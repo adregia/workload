@@ -12,7 +12,7 @@ setup: && wasm-bindgen
     cargo install --locked cargo-llvm-cov cargo-deny cargo-insta cargo-fuzz
 
 # Run every CI check except the minimum-Rust-version build and fuzzing.
-check: fmt-check lint coverage conformance schema oracle-selftest wasm-test upstream-names core-deps deny
+check: fmt-check lint coverage conformance schema guide oracle-selftest wasm-test upstream-names core-deps deny
 
 # Format the code.
 fmt:
@@ -37,6 +37,10 @@ conformance:
 # Check program models, resolved programs, completed workouts, and athlete settings from the conformance cases and schema fixtures against `schemas/`.
 schema:
     cargo test -p workload --test schema --locked
+
+# Verify every example in `docs/guide.md` against the parser, resolver, and write-back engine.
+guide:
+    cargo test -p workload --test guide --locked
 
 # Run the oracle comparer's own tests, which don't need a Liftosaur checkout.
 oracle-selftest:
