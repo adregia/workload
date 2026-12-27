@@ -1,6 +1,6 @@
 {
   "name": "workload-wasm",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "Parser and resolver for the Workload training program language, compiled to WebAssembly",
   "license": "MIT OR Apache-2.0",

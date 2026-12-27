@@ -1,19 +1,29 @@
 name: Release checks
 
-# Run by hand before publishing a release. cargo-semver-checks compares the
-# public API of `workload` with its latest release on crates.io, so it can
-# only run once a version has been published.
+# Runs on the release pull requests that release-please opens.
+# cargo-semver-checks compares the public API of `workload` with the last
+# release, so a breaking change whose commit isn't marked as one can't go out
+# in a patch release. Before the first release, there's nothing to compare.
 on:
-  workflow_dispatch:
+  pull_request:
+    branches: [main]
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
   semver:
+    if: startsWith(github.head_ref, 'release-please--')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Fetch all history and tags.
+          fetch-depth: 0
+      - id: last-release
+        run: echo "tag=$(git tag --list 'v[0-9]*' --sort=-version:refname | head -n 1)" >> "$GITHUB_OUTPUT"
       - uses: obi1kenobi/cargo-semver-checks-action@v2
+        if: steps.last-release.outputs.tag
         with:
           package: workload
+          baseline-rev: ${{ steps.last-release.outputs.tag }}

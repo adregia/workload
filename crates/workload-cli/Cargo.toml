@@ -11,7 +11,7 @@ name = "workload"
 path = "src/main.rs"
 
 [dependencies]
-workload = { path = "../workload", version = "0.0.0" }
+workload.workspace = true
 
 [dev-dependencies]
 insta = "1"

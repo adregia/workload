@@ -1,0 +1,22 @@
+name: Release please
+
+# Opens or updates the release pull request. Once that's merged, creates the
+# tag and the GitHub release (see "Releases" in the README).
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: googleapis/release-please-action@v5
