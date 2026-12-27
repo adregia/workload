@@ -141,6 +141,31 @@ BREAKS = {
         "first(false).or_else(|| first(true))",
         "first(true).or_else(|| first(false))",
     ),
+    "with settings, a weight isn't rounded to a loadable one": (
+        "lift.rs",
+        "let value = nearest(weight.to(self.unit).value, step);",
+        "let value = weight.to(self.unit).value + 0.0 * step;",
+    ),
+    "with settings, a converted weight isn't rounded": (
+        "lift.rs",
+        "let value = nearest(value, 0.5);",
+        "",
+    ),
+    "with settings, a percentage decrease leaves a weight": (
+        "write_back/target.rs",
+        "if old.is_percentage() && by.is_percentage() =>",
+        "if false && old.is_percentage() && by.is_percentage() =>",
+    ),
+    "with settings, a set left out of sum takes a weight": (
+        "evaluate.rs",
+        "            None => increase,\n",
+        "            None => settled(&lift, increase)?,\n",
+    ),
+    "with settings, a weight that rounds to 0 counts as written": (
+        "evaluate.rs",
+        "loaded.is_none_or(|loaded| !loaded.is_zero())",
+        "loaded.is_none_or(|_| true)",
+    ),
 }
 
 

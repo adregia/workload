@@ -13,11 +13,15 @@ yanked = "deny"
 [licenses]
 # Every dependency, including dev-dependencies, must use a license that is
 # compatible with shipping Workload as MIT OR Apache-2.0.
+include-dev = true
 # Kept to the licenses in use. Add one only after checking that it's
 # compatible; cargo-deny fails on any license not listed here.
 allow = ["MIT", "Apache-2.0"]
-# wasm-bindgen depends on it, but its Unicode tables aren't in the built .wasm.
-exceptions = [{ crate = "unicode-ident", allow = ["Unicode-3.0"] }]
+exceptions = [
+    { crate = "unicode-ident", allow = ["Unicode-3.0"] },
+    { crate = "borrow-or-share", allow = ["MIT-0"] },
+    { crate = "foldhash", allow = ["Zlib"] },
+]
 confidence-threshold = 0.9
 
 [bans]

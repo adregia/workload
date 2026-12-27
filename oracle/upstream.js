@@ -24,6 +24,8 @@ const NAMES_ONLY_THIS_FILE_MAY_USE = [
   "PlannerEvaluator_forceEvaluate",
   "PlannerProgram_evaluateText",
   "Settings_build",
+  "exerciseData",
+  "rm1",
   "Exercise_all",
   "plannerEvaluator",
   "plannerProgram",
@@ -138,7 +140,7 @@ async function lead(args) {
   let exercises = null;
   while (results.length < cases.length) {
     const start = results.length;
-    const inputs = cases.slice(start).map((c) => ({ text: c.input, workout: c.workout ?? null }));
+    const inputs = cases.slice(start).map((c) => ({ text: c.input, workout: c.workout ?? null, settings: c.settings ?? null }));
     const run = await runWorker(args.upstream, inputs);
     if (run.exercises === null) {
       throw new Error(`the worker stopped before loading upstream: ${run.reason}`);
@@ -183,19 +185,50 @@ function inputCases(dir) {
   walk(dir);
   const name = (file) => path.relative(dir, file).split(path.sep).join("/").replace(/\.wkl$/, "");
   return found
-    .map((file) => ({ name: name(file), input: fs.readFileSync(file, "utf8"), workout: readWorkout(file) }))
+    .map((file) => ({
+      name: name(file),
+      input: fs.readFileSync(file, "utf8"),
+      workout: readWorkout(file),
+      settings: readSettings(file),
+    }))
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
-function readWorkout(wkl) {
-  const file = wkl.replace(/\.wkl$/, ".workout.json");
-  if (!fs.existsSync(file)) return null;
-  let workout;
+function readBeside(wkl, suffix) {
+  const file = wkl.replace(/\.wkl$/, suffix);
+  if (!fs.existsSync(file)) return { file, value: null };
   try {
-    workout = JSON.parse(fs.readFileSync(file, "utf8"));
+    return { file, value: JSON.parse(fs.readFileSync(file, "utf8")) };
   } catch (error) {
     throw new Error(`${file} isn't JSON: ${error.message}`);
   }
+}
+
+function readSettings(wkl) {
+  const { file, value } = readBeside(wkl, ".settings.json");
+  if (value !== null && !isSettings(value)) {
+    throw new Error(`${file} isn't an athlete's settings (see schemas/athlete-settings.schema.json)`);
+  }
+  return value;
+}
+
+function isSettings(s) {
+  const object = (x) => x !== null && typeof x === "object";
+  const decimal = (x) => typeof x === "string" && /^[0-9]+(\.[0-9]+)?$/.test(x);
+  const unit = (x) => x === "lb" || x === "kg";
+  const nullOr = (test) => (x) => x === null || test(x);
+  const exercise = (e) =>
+    object(e) &&
+    typeof e.name === "string" &&
+    nullOr((x) => typeof x === "string")(e.equipment) &&
+    nullOr((x) => object(x) && decimal(x.amount) && unit(x.unit))(e.oneRepMax) &&
+    nullOr((x) => decimal(x) && Number(x) > 0)(e.rounding);
+  return object(s) && unit(s.unit) && Array.isArray(s.exercises) && s.exercises.every(exercise);
+}
+
+function readWorkout(wkl) {
+  const { file, value: workout } = readBeside(wkl, ".workout.json");
+  if (workout === null) return null;
   if (!isWorkout(workout)) {
     throw new Error(`${file} isn't a completed workout (see schemas/completed-workout.schema.json)`);
   }
@@ -326,7 +359,8 @@ function work(upstream) {
   const up = loadUpstream(upstream);
   const write = (value) => fs.writeSync(RESULTS_FD, `${JSON.stringify(value)}\n`);
   write(up.exercises());
-  for (const { text, workout } of inputs) {
+  for (const { text, workout, settings } of inputs) {
+    up.use(settings);
     const result = evaluate(up, text);
     if (workout !== null) result.workout = result.error ? REJECTED_WORKOUT : perform(up, text, workout);
     write(result);
@@ -343,6 +377,27 @@ function loadUpstream(upstream) {
   const plannerExercise = load("src/pages/planner/models/plannerProgramExercise");
   const playground = load("src/playground/playground");
   const noStats = () => ({ weight: {}, length: {}, percentage: {} });
+  let given = null;
+  // Upstream's default settings, with the case's settings overriding
+  // the defaults. An exercise with no rounding increment keeps upstream's
+  // default equipment, and one with no one-rep max keeps upstream's estimate.
+  const settings = () => {
+    const defaults = Settings_build();
+    if (given === null) return defaults;
+    const known = Exercise_all(defaults.exercises);
+    const exerciseData = {};
+    for (const { name, equipment, oneRepMax, rounding } of given.exercises) {
+      const exercise = known.find((candidate) => candidate.name.toLowerCase() === name);
+      if (!exercise) throw new Error(`the settings name an exercise upstream doesn't have: ${name}`);
+      const written = Object.entries(EQUIPMENT_AS_WRITTEN).find(([, value]) => value === equipment);
+      if (equipment !== null && !written) throw new Error(`the settings name unknown equipment: ${equipment}`);
+      exerciseData[written ? `${exercise.id}_${written[0]}` : exercise.id] = {
+        ...(oneRepMax && { rm1: { value: Number(oneRepMax.amount), unit: oneRepMax.unit } }),
+        ...(rounding && { rounding: Number(rounding) }),
+      };
+    }
+    return { ...defaults, units: given.unit, exerciseData };
+  };
   return {
     exercises: () =>
       Exercise_all(Settings_build().exercises).map((exercise) => {
@@ -352,17 +407,20 @@ function loadUpstream(upstream) {
     storedWeeks: (text) => program.PlannerProgram_evaluateText(text),
     evaluateStored: (weeks, settings) =>
       evaluator.PlannerEvaluator_forceEvaluate({ vtype: "planner", name: "oracle", weeks }, settings),
-    settings: () => Settings_build(),
+    use: (athleteSettings) => {
+      given = athleteSettings;
+    },
+    settings,
     fullText: (weeks) => program.PlannerProgram_generateFullText(weeks),
     startWorkout: (weeks, week, day) => {
       const planner = { vtype: "planner", name: "oracle", weeks };
       const started = { ...programs.Program_create("oracle", "oracle"), planner };
       const dayNumber = programs.Program_getDayNumber(planner, week, day);
-      return programs.Program_nextHistoryRecord(started, Settings_build(), noStats(), dayNumber);
+      return programs.Program_nextHistoryRecord(started, settings(), noStats(), dayNumber);
     },
     presentedSetVariation: (e) => plannerExercise.PlannerProgramExercise_currentEvaluatedSetVariationIndex(e) + 1,
     simulate: (text, week, day, commands) =>
-      playground.Playground_run({ programText: text, week, day, commands }, Settings_build(), noStats()),
+      playground.Playground_run({ programText: text, week, day, commands }, settings(), noStats()),
   };
 }
 

@@ -7,8 +7,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use workload::model::{Entry, Program};
 use workload::{
-    Decimal, Header, Increment, LoadUnit, Progress, PropertyValue, Resolved, ResolvedExercise,
-    ResolvedSet, Rpe, SectionKind, SetVariation, Warmup,
+    Decimal, Header, Increment, LoadUnit, Modifier, Progress, PropertyValue, Resolved,
+    ResolvedExercise, ResolvedSet, Rpe, SectionKind, SetVariation, Warmup,
 };
 
 /// An amount in hundredths, with its unit.
@@ -19,6 +19,8 @@ pub(crate) struct Set {
     pub(crate) min: u32,
     pub(crate) max: Option<u32>,
     pub(crate) load: Option<Load>,
+    /// Whether the workout entered the weight, because the set had none.
+    pub(crate) entered: bool,
     /// The written RPE in hundredths, when it has a number.
     pub(crate) rpe: Option<i64>,
     /// Everything that no built-in progression changes.
@@ -71,6 +73,8 @@ pub(crate) struct Instance {
     /// Whether the line that writes the progression this line runs writes a
     /// rep range.
     pub(crate) over_range: bool,
+    /// Whether the line reuses one that writes a section-wide weight.
+    pub(crate) reuses_wide_weight: bool,
 }
 
 pub(crate) type State = Vec<Instance>;
@@ -90,6 +94,112 @@ pub(crate) struct Performance {
     pub(crate) exercise: String,
     pub(crate) variation: usize,
     pub(crate) sets: Vec<Done>,
+}
+
+/// An athlete's settings, which are the same for every exercise.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Athlete {
+    pub(crate) unit: LoadUnit,
+    /// The one-rep max, in `unit`.
+    pub(crate) max: f64,
+    /// The rounding increment, in `unit`.
+    pub(crate) step: f64,
+}
+
+/// An amount that isn't rounded to hundredths yet, with its unit.
+type Exact = (f64, LoadUnit);
+
+fn exact((amount, unit): Load) -> Exact {
+    (amount as f64 / 100.0, unit)
+}
+
+/// An amount in another unit, to the nearest half.
+fn converted((amount, from): Exact, to: LoadUnit) -> f64 {
+    let doubled = match (from, to) {
+        (LoadUnit::Kilograms, LoadUnit::Pounds) => amount * 2.205 * 2.0,
+        (LoadUnit::Pounds, LoadUnit::Kilograms) => amount / 2.205 * 2.0,
+        _ => return amount,
+    };
+    (doubled + 0.5).floor() / 2.0
+}
+
+/// The nearest hundredth, read off the digits of the exact value.
+fn to_hundredths((amount, unit): Exact) -> Load {
+    let digits = format!("{:.60}", amount.abs());
+    let (whole, fraction) = digits.split_once('.').expect("60 decimals are shown");
+    let kept: i64 = format!("{whole}{}", &fraction[..2])
+        .parse()
+        .expect("the bound's amounts are small");
+    let kept = kept + i64::from(fraction.as_bytes()[2] >= b'5');
+    (if amount < 0.0 { -kept } else { kept }, unit)
+}
+
+impl Athlete {
+    fn weight(&self, (amount, unit): Exact) -> Exact {
+        match unit {
+            LoadUnit::Percent => (self.max * (amount / 100.0), self.unit),
+            _ => (amount, unit),
+        }
+    }
+
+    fn loadable(&self, load: Load) -> Exact {
+        let steps = converted(self.weight(exact(load)), self.unit) / self.step;
+        ((steps + 0.5).floor() * self.step, self.unit)
+    }
+
+    /// The gain of each set in a raise: the difference between the weight used
+    /// and the loadable weight, plus the increase, in the unit of the weight
+    /// used.
+    fn gains(&self, sets: &[(&Set, Option<&Done>)], increase: Load) -> Vec<Exact> {
+        let increase = self.weight(exact(increase));
+        let gains = sets.iter().map(|(set, done)| {
+            let loadable = set
+                .load
+                .map_or((0.0, self.unit), |load| self.loadable(load));
+            let used = done.and_then(|done| done.weight).map_or(loadable, exact);
+            // A weight entered on a set with none is its written weight.
+            let is_entered = set.entered && used.0 != 0.0;
+            let from = if is_entered { used } else { loadable };
+            let gain = used.0 - converted(from, used.1) + converted(increase, used.1);
+            (gain, used.1)
+        });
+        gains.collect()
+    }
+
+    fn sums(&self, sets: &[(&Set, Option<&Done>)], increase: Load) -> Vec<Exact> {
+        let sums = sets.iter().map(|(set, done)| {
+            let Some(done) = done else {
+                return exact(increase);
+            };
+            let loadable = set
+                .load
+                .map_or((0.0, self.unit), |load| self.loadable(load));
+            let used = done.weight.map_or(loadable, exact);
+            let increase = self.weight(exact(increase));
+            (used.0 + converted(increase, used.1), used.1)
+        });
+        sums.collect()
+    }
+
+    fn gained(&self, load: Option<Load>, by: Exact) -> Load {
+        let Some(load) = load else {
+            return to_hundredths(by);
+        };
+        let old = self.weight(exact(load));
+        to_hundredths((old.0 + converted(by, old.1), old.1))
+    }
+
+    fn dropped(&self, load: Option<Load>, by: Load) -> Load {
+        match load {
+            None => (-by.0, by.1),
+            Some((old, LoadUnit::Percent)) if by.1 == LoadUnit::Percent => (old - by.0, by.1),
+            Some(load) => {
+                let old = self.weight(exact(load));
+                let by = converted(self.weight(exact(by)), old.1);
+                to_hundredths((old.0 - by, old.1))
+            }
+        }
+    }
 }
 
 /// What section 10 says a performed exercise does.
@@ -185,6 +295,7 @@ fn set_of(set: &ResolvedSet<'_>) -> Set {
         load: set
             .load()
             .map(|load| (hundredths(load.amount()), load.unit())),
+        entered: false,
         rpe: set.rpe().and_then(Rpe::value).map(hundredths),
         kept: format!(
             "{:?}",
@@ -208,6 +319,17 @@ fn writes_range(entry: &Entry) -> bool {
             let mut groups = list.groups().iter();
             groups.any(|group| group.count() > 0 && group.reps().max().is_some())
         }
+        _ => false,
+    })
+}
+
+/// Whether a line writes a weight, not a percentage, for all of its sets: in a
+/// section of its own, or as a part with no reps in a set list.
+fn writes_wide_weight(entry: &Entry) -> bool {
+    let is_weight = |modifier: &Modifier| matches!(modifier, Modifier::Load(load) if load.unit() != LoadUnit::Percent);
+    entry.sections().iter().any(|section| match section.kind() {
+        SectionKind::Sets(list) => list.section_wide().iter().flatten().any(is_weight),
+        SectionKind::Overrides(wide) => wide.groups().iter().flatten().any(is_weight),
         _ => false,
     })
 }
@@ -286,6 +408,7 @@ fn instance(
         progression: progress.and_then(normalized),
         runs,
         over_range: writer.is_some_and(writes_range),
+        reuses_wide_weight: exercise.reused().is_some_and(writes_wide_weight),
     }
 }
 
@@ -307,6 +430,10 @@ enum WeightChange {
     Become(Vec<i64>, LoadUnit),
     /// Every set drops.
     Drop(i64, LoadUnit),
+    /// The same three, computed from an athlete's settings.
+    SettledGain(Vec<Exact>, Athlete),
+    SettledBecome(Vec<Exact>),
+    SettledDrop(Load, Athlete),
 }
 
 enum RepChange {
@@ -337,10 +464,20 @@ fn with_reps(set: &mut Set, reps: u32, replaces: Replaces) {
 }
 
 /// Puts each entered weight on its set, on every line of the exercise.
-fn enter(state: &mut State, performed: &Instance, performance: &Performance) {
+fn enter(
+    state: &mut State,
+    performed: &Instance,
+    performance: &Performance,
+    athlete: Option<Athlete>,
+) {
     let sets = &performed.variations[performance.variation].1;
     let entered: Vec<_> = (performance.sets.iter())
-        .filter(|done| sets[done.set].load.is_none())
+        .filter(|done| {
+            let mut load = sets[done.set].load;
+            // A weight that rounds to 0 counts as not written.
+            load = load.filter(|load| athlete.is_none_or(|a| a.loadable(*load).0 != 0.0));
+            load.is_none()
+        })
         .filter_map(|done| Some((done.set, done.weight.filter(|(amount, _)| *amount != 0)?)))
         .collect();
     let own = state.iter_mut();
@@ -349,6 +486,7 @@ fn enter(state: &mut State, performed: &Instance, performance: &Performance) {
         for (index, weight) in &entered {
             if let Some(set) = sets.get_mut(*index) {
                 set.load = Some(*weight);
+                set.entered = true;
             }
         }
     }
@@ -360,6 +498,7 @@ pub(crate) fn after(
     before: &State,
     (week, day): (usize, usize),
     performance: &Performance,
+    athlete: Option<Athlete>,
 ) -> (State, Effect) {
     let at = before.iter().position(|instance| {
         (instance.week, instance.day) == (week, day) && instance.exercise == performance.exercise
@@ -367,10 +506,10 @@ pub(crate) fn after(
     let at = at.expect("only exercises of the day are performed");
     let mut state = before.clone();
     if before[at].progression.is_some() && before[at].runs == Runs::Yes {
-        enter(&mut state, &before[at], performance);
+        enter(&mut state, &before[at], performance, athlete);
     }
     let performed = &state[at].clone();
-    let Ok((effect, weights, reps, progression)) = changes(performed, performance) else {
+    let Ok((effect, weights, reps, progression)) = changes(performed, performance, athlete) else {
         return (before.clone(), Effect::OutOfScope);
     };
     let own = state.iter_mut();
@@ -381,6 +520,7 @@ pub(crate) fn after(
                     return (before.clone(), Effect::OutOfScope);
                 };
                 set.load = load;
+                set.entered = false;
                 match &reps {
                     RepChange::None => {}
                     RepChange::Take(reps, replaces) => {
@@ -399,7 +539,11 @@ pub(crate) fn after(
     (state, effect)
 }
 
-fn changes(performed: &Instance, performance: &Performance) -> Result<Changes, OutOfScope> {
+fn changes(
+    performed: &Instance,
+    performance: &Performance,
+    athlete: Option<Athlete>,
+) -> Result<Changes, OutOfScope> {
     let nothing = || Ok((Effect::Nothing, WeightChange::None, RepChange::None, None));
     let Some(progression) = &performed.progression else {
         return nothing();
@@ -460,7 +604,7 @@ fn changes(performed: &Instance, performance: &Performance) -> Result<Changes, O
                         counters,
                     ));
                 }
-                let gain = gains(&sets, increase)?;
+                let gain = gains(&sets, increase, athlete)?;
                 return Ok((Effect::Raises, gain, RepChange::None, counted(0, 0)));
             }
             let Some(decrease) = decrease.filter(|_| fails && failures_needed > 0) else {
@@ -475,8 +619,12 @@ fn changes(performed: &Instance, performance: &Performance) -> Result<Changes, O
                     counters,
                 ));
             }
-            in_scope(decrease)?;
-            let drop = WeightChange::Drop(decrease.0, decrease.1);
+            let drop = if let Some(athlete) = athlete {
+                WeightChange::SettledDrop(decrease, athlete)
+            } else {
+                in_scope(decrease)?;
+                WeightChange::Drop(decrease.0, decrease.1)
+            };
             Ok((Effect::Lowers, drop, RepChange::None, counted(0, 0)))
         }
         Progression::Double { increase, min, max } => {
@@ -495,7 +643,7 @@ fn changes(performed: &Instance, performance: &Performance) -> Result<Changes, O
             };
             let reps = |reps: i64| u32::try_from(reps.max(0)).expect("the bound's reps are small");
             if raises {
-                let gain = gains(&sets, increase)?;
+                let gain = gains(&sets, increase, athlete)?;
                 return Ok((
                     Effect::Raises,
                     gain,
@@ -522,6 +670,10 @@ fn changes(performed: &Instance, performance: &Performance) -> Result<Changes, O
                 .sum();
             if total < threshold {
                 return nothing();
+            }
+            if let Some(athlete) = athlete {
+                let weights = WeightChange::SettledBecome(athlete.sums(&sets, increase));
+                return Ok((Effect::SetsWeights, weights, RepChange::None, None));
             }
             in_scope(increase)?;
             let weights = sets.iter().map(|(set, done)| match done {
@@ -554,7 +706,15 @@ fn starting(set: &Set, done: &Done, unit: LoadUnit) -> Result<(i64, i64), OutOfS
     }
 }
 
-fn gains(sets: &[(&Set, Option<&Done>)], increase: Load) -> Result<WeightChange, OutOfScope> {
+fn gains(
+    sets: &[(&Set, Option<&Done>)],
+    increase: Load,
+    athlete: Option<Athlete>,
+) -> Result<WeightChange, OutOfScope> {
+    if let Some(athlete) = athlete {
+        let gains = athlete.gains(sets, increase);
+        return Ok(WeightChange::SettledGain(gains, athlete));
+    }
     in_scope(increase)?;
     let gains = sets.iter().map(|(set, done)| {
         let done = done.expect("every set of a raise is done");
@@ -581,6 +741,14 @@ fn new_load(
             None => return Ok(load),
         },
         WeightChange::Drop(by, unit) => (-by, *unit, false),
+        WeightChange::SettledGain(by, athlete) => {
+            let gained = by.get(index).map(|by| athlete.gained(load, *by));
+            return Ok(gained.or(load));
+        }
+        WeightChange::SettledBecome(to) => {
+            return Ok(to.get(index).map(|to| to_hundredths(*to)).or(load));
+        }
+        WeightChange::SettledDrop(by, athlete) => return Ok(Some(athlete.dropped(load, *by))),
     };
     let (old, written) = load.unwrap_or((0, unit));
     if written != unit {

@@ -1,0 +1,23 @@
+{
+  "unit": "lb",
+  "exercises": [
+    {
+      "name": "deadlift",
+      "equipment": "barbell",
+      "oneRepMax": {
+        "amount": "410",
+        "unit": "lb"
+      },
+      "rounding": "5"
+    },
+    {
+      "name": "front squat",
+      "equipment": "barbell",
+      "oneRepMax": {
+        "amount": "230",
+        "unit": "lb"
+      },
+      "rounding": "5"
+    }
+  ]
+}

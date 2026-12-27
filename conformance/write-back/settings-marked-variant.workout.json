@@ -1,0 +1,28 @@
+{
+  "week": 1,
+  "day": 1,
+  "exercises": [
+    {
+      "exercise": {
+        "label": null,
+        "names": [
+          "deadlift",
+          "front squat"
+        ],
+        "equipment": [
+          "barbell",
+          "barbell"
+        ]
+      },
+      "sets": [
+        {
+          "variation": 1,
+          "set": 1,
+          "reps": 3,
+          "weight": null,
+          "rpe": null
+        }
+      ]
+    }
+  ]
+}

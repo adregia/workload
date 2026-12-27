@@ -124,30 +124,49 @@
 //!   choice.)
 //! - **(observed)** A decrease lowers every set of the exercise by the
 //!   decrease, regardless of the weight used.
-//! - Out of scope because upstream resolves them through user settings
-//!   (**(observed)**, not applied): percentage increases or decreases,
-//!   percentage-based sets whose weight changes, increases in a different unit
-//!   from the written weight, and weights used in a different unit from the
-//!   written weight. (Our own choice for sets with no written weight: the
-//!   weight used must match the increase's unit.) **(pending)** What upstream
-//!   writes for an unweighted set performed in a different unit.
+//! - Out of scope without the athlete's settings: percentage increases or
+//!   decreases, percentage-based sets whose weight changes, increases in a
+//!   different unit from the written weight, and weights used in a different
+//!   unit from the written weight. For a set with no written weight, the weight
+//!   used must match the increase's unit. (Our own choice.) **(observed)**
+//!   Upstream always has settings, and applies these changes through them.
 //! - **(observed)** `60kg` with an increase of `0.3kg` stays `60kg`, while
 //!   `61.3kg` with `1kg` becomes `62.3kg` and `100lb` with `0.3lb` becomes
-//!   `100.3lb`. Accordingly, any `kg` increase or decrease that isn't a whole
-//!   multiple of `0.5kg` is out of scope. (Our own choice for the rule
-//!   covering these observations.) **(pending)** How upstream rounds other
-//!   `kg` increments.
-//! - Weights too large to compute exactly are out of scope. (Our own choice.)
+//!   `100.3lb`, because upstream converts through its default unit, `lb`.
+//!   Accordingly, any `kg` increase or decrease that isn't a whole multiple of
+//!   `0.5kg` is out of scope without settings. (Our own choice.)
+//! - Weights too large to compute are out of scope. (Our own choice.)
+//!
+//! ## With the athlete's settings
+//!
+//! These rules replace the arithmetic above. `lift` has the rules for
+//! percentages, conversion, loadable weights, and rounding.
+//!
+//! - **(observed)** A set whose written weight rounds to a loadable weight of
+//!   `0` counts as having none, so a weight entered for it is written into it.
+//! - **(observed)** A raise adds to performed set `i` the difference between
+//!   the weight used and the set's loadable weight, plus the increase, in the
+//!   unit of the weight used. With no weight entered, the weight used is the
+//!   loadable weight, which is `0` in the athlete's unit for a set with no
+//!   written weight. A set with an entered weight written into it gains only
+//!   the increase.
+//! - **(observed)** `sum` sets performed set `i` to the weight used plus the
+//!   increase, in the unit of the weight used. A set not performed takes the
+//!   increase as written, even a percentage.
+//! - A percentage of a one-rep max that the settings don't give is an error.
+//!   (Our own choice: upstream uses an estimate of its own.)
 
 use std::collections::HashMap;
 use std::fmt;
 
 use crate::amount::Amount;
+use crate::lift::{Lift, Quantity, load_unit};
 use crate::resolve::{Supplied, widen};
+use crate::settings::AthleteSettings;
 use crate::workout::{CompletedExercise, CompletedSet, CompletedWorkout};
 use crate::{
     Decimal, DoubleProgression, Increment, LinearProgression, LoadUnit, Progress, Resolved,
-    ResolvedExercise, ResolvedSet, Rpe, SumProgression, Warmup, WeightUnit,
+    ResolvedExercise, ResolvedSet, Rpe, SumProgression, Warmup,
 };
 
 /// Constraint violated when write-back reports an [`EvaluateError`].
@@ -170,19 +189,26 @@ pub enum EvaluateExpected {
     OneSetVariation,
     /// A program with no parse, structure, or resolution errors.
     ProgramWithoutErrors,
-    /// An increase or decrease in `lb` or `kg` (percentages depend on user
-    /// settings).
+    /// An increase or decrease in `lb` or `kg` (a percentage needs the
+    /// athlete's settings, and none were given).
     IncreaseInWeight,
     /// A concrete weight rather than a percentage on a set whose weight
-    /// changes (percentages depend on user settings).
+    /// changes (a percentage needs the athlete's settings, and none were
+    /// given).
     WeightNotPercentage,
-    /// An increase or decrease in the same unit as the weights it modifies.
+    /// An increase or decrease in the same unit as the weights it modifies
+    /// (another unit needs the athlete's settings, and none were given).
     IncreaseInUnit,
-    /// A recorded weight in the same unit as the written weight.
+    /// A recorded weight in the same unit as the written weight (another unit
+    /// needs the athlete's settings, and none were given).
     WeightUsedInUnit,
-    /// A `kg` increase or decrease that is a whole multiple of `0.5kg`.
+    /// A `kg` increase or decrease that is a whole multiple of `0.5kg` (others
+    /// need the athlete's settings, and none were given).
     IncreaseInHalves,
-    /// Weights small enough to compute exactly.
+    /// A one-rep max in the athlete's settings for an exercise whose change
+    /// takes a percentage of it.
+    OneRepMax,
+    /// Weights small enough to compute.
     WeightInRange,
     /// A repeated line that either says the same in every week or can be
     /// written out in each of them.
@@ -215,7 +241,8 @@ impl fmt::Display for EvaluateExpected {
             Self::IncreaseInHalves => {
                 "an increase or decrease in `kg` that is a whole number of halves"
             }
-            Self::WeightInRange => "weights small enough to compute exactly",
+            Self::OneRepMax => "a one-rep max for the exercise in the athlete's settings",
+            Self::WeightInRange => "weights small enough to compute",
             Self::OneTextPerLine => "a repeated line that can be written out in each of its weeks",
             Self::WritableChange => {
                 "a change that the text can say without changing another line's meaning"
@@ -262,7 +289,7 @@ pub(crate) struct Outcome<'a, 'p> {
     pub(crate) change: Change,
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq)]
 pub(crate) struct Change {
     /// The weight entered for each performed set that has no written weight.
     pub(crate) entered: Vec<Option<(Decimal, LoadUnit)>>,
@@ -284,17 +311,25 @@ impl Counters {
     };
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Weights {
-    pub(crate) unit: LoadUnit,
-    pub(crate) rule: WeightRule,
+#[derive(Debug, PartialEq)]
+pub(crate) enum Weights {
+    /// Exact amounts in one unit, which need no settings.
+    Exact {
+        unit: LoadUnit,
+        rule: WeightRule<Amount>,
+    },
+    /// Amounts computed from the athlete's settings.
+    Settled {
+        lift: Lift,
+        rule: WeightRule<Quantity>,
+    },
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum WeightRule {
-    Difference(Vec<Amount>),
-    Value(Vec<Amount>),
-    Lower(Amount),
+#[derive(Debug, PartialEq)]
+pub(crate) enum WeightRule<T> {
+    Difference(Vec<T>),
+    Value(Vec<T>),
+    Lower(T),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -324,6 +359,7 @@ pub(crate) enum RepsChange {
 pub(crate) fn evaluate<'a, 'p>(
     resolved: &'a Resolved<'p>,
     workout: &CompletedWorkout,
+    settings: Option<&AthleteSettings>,
 ) -> Result<Evaluation<'a, 'p>, EvaluateError> {
     let week = nth(resolved.weeks(), workout.week())
         .ok_or_else(|| error("week".to_owned(), EvaluateExpected::WeekInProgram))?;
@@ -344,7 +380,8 @@ pub(crate) fn evaluate<'a, 'p>(
             evaluation.errors.push((index, error));
             continue;
         };
-        let performance = match Performance::of(exercise, completed) {
+        let lift = settings.map(|settings| Lift::of(exercise, settings));
+        let performance = match Performance::of(exercise, completed, lift) {
             Ok(performance) => performance,
             Err((set, key, expected)) => {
                 let path = format!("exercises[{index}].sets[{set}].{key}");
@@ -390,12 +427,14 @@ struct Performance<'a> {
     sets: Vec<(ResolvedSet<'a>, Option<&'a CompletedSet>)>,
     /// Whether the `dp` that runs is written on a line with a rep range.
     is_over_range: bool,
+    lift: Option<Lift>,
 }
 
 impl<'a> Performance<'a> {
     fn of(
         exercise: &'a ResolvedExercise<'_>,
         completed: &'a CompletedExercise,
+        lift: Option<Lift>,
     ) -> Result<Option<Self>, SetError> {
         let sets = completed.sets().iter().enumerate();
         let mut warmup_sets = sets.clone().filter(|(_, set)| set.variation().is_none());
@@ -429,6 +468,7 @@ impl<'a> Performance<'a> {
         Ok(Some(Self {
             sets,
             is_over_range: exercise.progresses_over_range(),
+            lift,
         }))
     }
 
@@ -450,11 +490,24 @@ impl<'a> Performance<'a> {
 
     fn entered_weights(&self) -> Vec<Option<(Decimal, LoadUnit)>> {
         let entered = self.sets.iter().map(|(set, done)| {
-            let weight = done.filter(|_| set.load().is_none())?.weight()?;
+            let weight = done.filter(|_| !self.has_written_weight(set))?.weight()?;
             let is_zero = Amount::of(weight.amount()).is_some_and(Amount::is_zero);
             (!is_zero).then(|| (weight.amount().clone(), load_unit(weight.unit())))
         });
         entered.collect()
+    }
+
+    /// Whether a set counts as having a written weight. With settings, a weight
+    /// that rounds to a loadable weight of 0 doesn't.
+    fn has_written_weight(&self, set: &ResolvedSet<'_>) -> bool {
+        let Some(written) = set.load() else {
+            return false;
+        };
+        let written = Quantity::of(written.amount(), written.unit());
+        let loaded = self
+            .lift
+            .and_then(|lift| Some(lift.loadable(lift.weight(written)?)));
+        loaded.is_none_or(|loaded| !loaded.is_zero())
     }
 
     fn total_reps(&self) -> u64 {
@@ -513,10 +566,16 @@ fn after_linear(
     match failed.checked_add(1).filter(|counted| *counted < needed) {
         Some(failed) => change.counters = Some(Counters { current, failed }),
         None => {
-            let (amount, unit) = weight_increment(decrease, amount)?;
-            change.weights = Some(Weights {
-                unit,
-                rule: WeightRule::Lower(amount),
+            change.weights = Some(match performance.lift {
+                Some(lift) => Weights::Settled {
+                    lift,
+                    rule: WeightRule::Lower(quantity(decrease)),
+                },
+                None => {
+                    let (amount, unit) = weight_increment(decrease, amount)?;
+                    let rule = WeightRule::Lower(amount);
+                    Weights::Exact { unit, rule }
+                }
             });
             change.counters = Some(Counters::RESET);
         }
@@ -568,6 +627,10 @@ fn after_sum(
     if i128::from(performance.total_reps()) < i128::from(sum.reps_threshold()) {
         return Ok(change);
     }
+    if let Some(lift) = performance.lift {
+        change.weights = Some(settled_sum(lift, sum.increase(), performance)?);
+        return Ok(change);
+    }
     let (increase, unit) = increment(sum.increase())?;
     let mut values = Vec::with_capacity(performance.sets.len());
     for (set, done) in &performance.sets {
@@ -577,14 +640,40 @@ fn after_sum(
         };
         values.push(sum_of(used, increase)?);
     }
-    change.weights = Some(Weights {
+    change.weights = Some(Weights::Exact {
         unit,
         rule: WeightRule::Value(values),
     });
     Ok(change)
 }
 
+fn settled_sum(
+    lift: Lift,
+    increase: &Increment,
+    performance: &Performance<'_>,
+) -> Result<Weights, EvaluateExpected> {
+    let increase = quantity(increase);
+    let mut values = Vec::with_capacity(performance.sets.len());
+    for (set, done) in &performance.sets {
+        values.push(match done {
+            Some(done) => {
+                let used = match done.weight() {
+                    Some(used) => Quantity::of(used.amount(), load_unit(used.unit())),
+                    None => loaded(&lift, set)?,
+                };
+                used.plus(settled(&lift, increase)?)
+            }
+            None => increase,
+        });
+    }
+    let rule = WeightRule::Value(values);
+    Ok(Weights::Settled { lift, rule })
+}
+
 fn raise(increase: &Increment, performance: &Performance<'_>) -> Result<Weights, EvaluateExpected> {
+    if let Some(lift) = performance.lift {
+        return settled_raise(lift, increase, performance);
+    }
     let (increase, unit) = increment(increase)?;
     let mut differences = Vec::with_capacity(performance.sets.len());
     for (set, done) in &performance.sets {
@@ -597,10 +686,52 @@ fn raise(increase: &Increment, performance: &Performance<'_>) -> Result<Weights,
         let difference = new.minus(written);
         differences.push(difference.ok_or(EvaluateExpected::WeightInRange)?);
     }
-    Ok(Weights {
+    Ok(Weights::Exact {
         unit,
         rule: WeightRule::Difference(differences),
     })
+}
+
+fn settled_raise(
+    lift: Lift,
+    increase: &Increment,
+    performance: &Performance<'_>,
+) -> Result<Weights, EvaluateExpected> {
+    let increase = settled(&lift, quantity(increase))?;
+    let mut differences = Vec::with_capacity(performance.sets.len());
+    for ((set, done), entered) in performance.sets.iter().zip(performance.entered_weights()) {
+        // An entered weight is written into its set before the raise.
+        let (used, from) = if let Some((amount, unit)) = entered {
+            let entered = Quantity::of(&amount, unit);
+            (entered, entered)
+        } else {
+            let loaded = loaded(&lift, set)?;
+            let used = done.and_then(CompletedSet::weight);
+            let used = used.map(|used| Quantity::of(used.amount(), load_unit(used.unit())));
+            (used.unwrap_or(loaded), loaded)
+        };
+        differences.push(used.minus(from).plus(increase));
+    }
+    let rule = WeightRule::Difference(differences);
+    Ok(Weights::Settled { lift, rule })
+}
+
+fn quantity(increment: &Increment) -> Quantity {
+    Quantity::of(increment.value(), increment.unit())
+}
+
+/// `amount` as a weight, which takes a one-rep max when it's a percentage.
+pub(crate) fn settled(lift: &Lift, amount: Quantity) -> Result<Quantity, EvaluateExpected> {
+    lift.weight(amount).ok_or(EvaluateExpected::OneRepMax)
+}
+
+/// The loadable weight of a set, derived from its written load.
+fn loaded(lift: &Lift, set: &ResolvedSet<'_>) -> Result<Quantity, EvaluateExpected> {
+    let Some(written) = set.load() else {
+        return Ok(lift.nothing());
+    };
+    let written = settled(lift, Quantity::of(written.amount(), written.unit()))?;
+    Ok(lift.loadable(written))
 }
 
 fn sum_of(left: Amount, right: Amount) -> Result<Amount, EvaluateExpected> {
@@ -648,13 +779,6 @@ fn used_weight(
     Amount::of(weight.amount()).ok_or(EvaluateExpected::WeightInRange)
 }
 
-fn load_unit(unit: WeightUnit) -> LoadUnit {
-    match unit {
-        WeightUnit::Pounds => LoadUnit::Pounds,
-        WeightUnit::Kilograms => LoadUnit::Kilograms,
-    }
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -675,9 +799,9 @@ pub(crate) mod tests {
             let amounts: Vec<_> = amounts.iter().map(Amount::to_string).collect();
             amounts.join(" ")
         };
-        if let Some(weights) = &outcome.change.weights {
-            let unit = weights.unit;
-            parts.push(match &weights.rule {
+        // These tests give no settings, so no weight is `Settled`.
+        if let Some(Weights::Exact { unit, rule }) = &outcome.change.weights {
+            parts.push(match rule {
                 WeightRule::Difference(by) => format!("add {} {unit}", amounts(by)),
                 WeightRule::Value(to) => format!("set {} {unit}", amounts(to)),
                 WeightRule::Lower(by) => format!("lower {by} {unit}"),
@@ -703,7 +827,7 @@ pub(crate) mod tests {
         let program = Program::from_tree(&parse(source).tree);
         let resolved = resolve(&program, &ExerciseList::default());
         let completed = workout(completed);
-        let evaluation = match evaluate(&resolved, &completed) {
+        let evaluation = match evaluate(&resolved, &completed, None) {
             Ok(evaluation) => evaluation,
             Err(error) => return (Vec::new(), vec![error.to_string()]),
         };
@@ -1206,7 +1330,7 @@ pub(crate) mod tests {
     fn a_weight_too_large_to_compute_is_out_of_scope() {
         let large = "9".repeat(40);
         let done = keg_lift(&[5]);
-        let range = ["exercises[0]: expected weights small enough to compute exactly"];
+        let range = ["exercises[0]: expected weights small enough to compute"];
         let in_range = |sets: &str, progress: &str, completed: &str| {
             errors(&program(sets, progress), completed)
         };
@@ -1345,7 +1469,7 @@ pub(crate) mod tests {
                 "an increase or decrease in the unit of the weights it changes",
                 "a weight used in the unit of the weight written",
                 "an increase or decrease in `kg` that is a whole number of halves",
-                "weights small enough to compute exactly",
+                "weights small enough to compute",
                 "a repeated line that can be written out in each of its weeks",
                 "a change that the text can say without changing another line's meaning",
                 "a line that copies the same kind of progression as its exercise does",

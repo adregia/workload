@@ -15,7 +15,9 @@ use std::path::{Path, PathBuf};
 use common::match_expectation;
 use workload::json::{self, Object, Value};
 use workload::model::Program;
-use workload::{CompletedWorkout, Exercise, ExerciseList, ExerciseOrigin, ParseMode, WriteBack};
+use workload::{
+    AthleteSettings, CompletedWorkout, Exercise, ExerciseList, ExerciseOrigin, ParseMode, WriteBack,
+};
 
 #[test]
 fn conformance_cases_pass() {
@@ -233,6 +235,7 @@ struct Parts {
     input: bool,
     expectation: bool,
     workout: bool,
+    settings: bool,
 }
 
 fn cases(root: &Path, failures: &mut Vec<String>) -> Vec<PathBuf> {
@@ -248,6 +251,8 @@ fn cases(root: &Path, failures: &mut Vec<String>) -> Vec<PathBuf> {
             parts.entry(path.with_file_name(stem)).or_default().input = true;
         } else if let Some(stem) = file_name.strip_suffix(".workout.json") {
             parts.entry(path.with_file_name(stem)).or_default().workout = true;
+        } else if let Some(stem) = file_name.strip_suffix(".settings.json") {
+            parts.entry(path.with_file_name(stem)).or_default().settings = true;
         } else if let Some(stem) = file_name.strip_suffix(".json") {
             parts
                 .entry(path.with_file_name(stem))
@@ -255,7 +260,7 @@ fn cases(root: &Path, failures: &mut Vec<String>) -> Vec<PathBuf> {
                 .expectation = true;
         } else {
             failures.push(format!(
-                "{}: not a case file; a case is a `.wkl` input and a `.json` expectation with the same name, and may have a `.workout.json` completed workout",
+                "{}: not a case file; a case is a `.wkl` input and a `.json` expectation with the same name, and may have a `.workout.json` completed workout and a `.settings.json` athlete-settings file",
                 repo_relative(root, &path)
             ));
         }
@@ -275,7 +280,10 @@ fn cases(root: &Path, failures: &mut Vec<String>) -> Vec<PathBuf> {
             Parts {
                 expectation: true, ..
             } => failures.push(format!("{name}.json: no `{name}.wkl` beside it")),
-            _ => failures.push(format!("{name}.workout.json: no `{name}.wkl` beside it")),
+            Parts { workout: true, .. } => {
+                failures.push(format!("{name}.workout.json: no `{name}.wkl` beside it"));
+            }
+            _ => failures.push(format!("{name}.settings.json: no `{name}.wkl` beside it")),
         }
     }
     cases
@@ -373,6 +381,20 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
         }
         (false, None) => None,
     };
+    let settings_file = with_suffix(case, ".settings.json");
+    let mut settings = None;
+    if settings_file.exists() {
+        match read_settings(&settings_file) {
+            Ok(read) => settings = Some(read),
+            Err(error) => messages.push(format!("the `.settings.json` settings: {error}")),
+        }
+        if !workout_file.exists() {
+            messages.push(
+                "the `.settings.json` settings need a `.workout.json` workout beside the case"
+                    .to_owned(),
+            );
+        }
+    }
     for required in ["rules", "diagnostics"] {
         if expectation.get(required).is_none() {
             messages.push(format!("missing the required key `{required}`"));
@@ -433,7 +455,7 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
             &mut messages,
         );
         if let (Some(workout), Some(expected)) = (workout, written) {
-            let written = workload::write_back(&parse.tree, &resolved, &workout);
+            let written = workload::write_back(&parse.tree, &resolved, &workout, settings.as_ref());
             check_written(&input, &written, &expected, &mut messages);
         }
     }
@@ -443,6 +465,11 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
 fn read_workout(path: &Path) -> Result<CompletedWorkout, String> {
     let value = read_json(path)?;
     CompletedWorkout::from_json(&value).map_err(|error| error.to_string())
+}
+
+fn read_settings(path: &Path) -> Result<AthleteSettings, String> {
+    let value = read_json(path)?;
+    AthleteSettings::from_json(&value).map_err(|error| error.to_string())
 }
 
 fn check_written(input: &str, written: &WriteBack, expected: &str, messages: &mut Vec<String>) {

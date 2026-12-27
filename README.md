@@ -86,16 +86,23 @@ tool, and a browser package.
 >   program's addresses. `CompletedWorkout::from_json` and `to_json` read and
 >   write the format defined in `schemas/completed-workout.schema.json`, so
 >   that workout logs can store the same record.
+> - `workload::AthleteSettings` specifies the athlete settings that write-back
+>   requires for percentages, unit conversion, and rounding: the athlete's
+>   unit, and a one-rep max and rounding increment for each exercise.
+>   `AthleteSettings::to_json` serializes them to JSON conforming to
+>   `schemas/athlete-settings.schema.json`, and `AthleteSettings::from_json`
+>   deserializes and strictly validates them. Workload supplies no defaults.
 > - `workload::write_back` writes a completed workout back into program text.
 >   It evaluates the built-in progressions (`lp`, `dp`, and `sum`) and returns
 >   the rewritten text, the byte-range edits applied to produce it, and an
 >   error for each nonexistent address or skipped exercise. The rewritten text
 >   resolves to the same program as upstream's rewritten text, while untouched
->   bytes stay verbatim. Changes that depend on upstream's user settings
->   (percentage increments, percentage-based sets whose weight changes, or
->   cross-unit weights) are out of scope and leave the exercise unchanged, as
->   does a workout performed on a reusing line whose target supplies a
->   different kind of progression from the one its exercise copies.
+>   bytes stay verbatim. Changes that depend on the athlete (percentage
+>   increments, percentage-based sets whose weight changes, or cross-unit
+>   weights) need `workload::AthleteSettings`, an optional input; without it
+>   they leave the exercise unchanged, as does a workout performed on a
+>   reusing line whose target supplies a different kind of progression from the
+>   one its exercise copies.
 > - `workload::json` provides `Value`, the model's JSON representation,
 >   along with `json::parse` for parsing JSON text.
 > - `docs/spec.md` and `docs/grammar.ebnf` publish the language-neutral v0.1.0
@@ -297,7 +304,7 @@ as **(observed)**, just like any other observed behavior.
 | `docs`                | Language specification (`spec.md`) and EBNF grammar (`grammar.ebnf`) |
 | `conformance`         | Conformance test suite, detailed below                           |
 | `oracle`              | Oracle runs against a local Liftosaur checkout, detailed below   |
-| `schemas`             | JSON Schemas for the model, resolved output, and workouts        |
+| `schemas`             | JSON Schemas for all JSON formats                                |
 | `justfile`            | Setup and verification recipes                                   |
 | `rust-toolchain.toml` | Rust toolchain, components, and targets, managed by `rustup`     |
 | `AGENTS.md`           | Rules for coding agents                                          |
@@ -384,9 +391,13 @@ same cases. The Rust test runner lives in
 - `conformance/<area>/<name>.workout.json` (optional) is a completed workout
   (see [Completed workout schema](#completed-workout-schema)) to write back
   into the case's input program.
+- `conformance/<area>/<name>.settings.json` (optional) is the athlete's
+  settings (see [Athlete settings schema](#athlete-settings-schema)) that
+  write-back gets with that workout.
 
 Every `.wkl` file must have a matching `.json` file with the same basename,
-and a `.workout.json` file requires both; any stray file causes a failure.
+a `.workout.json` file requires both, and a `.settings.json` file requires all
+three; any stray file causes a failure.
 Hidden files are ignored.
 
 #### Input
@@ -750,12 +761,41 @@ the schema. It also verifies that the schema and `CompletedWorkout::from_json`
 accept and reject the same mutated shapes, and that every set in the fixture
 corresponds to an address in the resolved program of `completed-workout.wkl`.
 
-`workload::write_back` takes a parse tree, its resolved program, and a
-completed workout. It validates the workout's addresses against the resolved
-program, returning an `EvaluateError` for each nonexistent address with the
-JSON path of the offending value (such as `exercises[0].sets[2].set`). For each
-exercise with an `lp`, `dp`, or `sum` progression and at least one recorded
-working set, write-back runs in three stages:
+### Athlete settings schema
+
+`schemas/athlete-settings.schema.json` is the JSON Schema for the athlete
+settings that write-back requires for percentages, unit conversion, and
+rounding. `AthleteSettings::to_json` serializes settings to this format, and
+`AthleteSettings::from_json` deserializes and strictly validates them:
+
+```text
+AthleteSettings   { unit: "lb" | "kg", exercises: [ExerciseSettings] }
+ExerciseSettings  { name, equipment, oneRepMax: { amount, unit: "lb" | "kg" } | null, rounding }
+```
+
+- `name` and `equipment` are lowercased, as in an `Identity`, and `equipment`
+  may be `null`. A label isn't part of them, and each pair is listed at most
+  once.
+- `oneRepMax` is `null` when it isn't known. A change that takes a percentage
+  of it is then an error.
+- `rounding` is the rounding increment for loadable weights: a decimal string
+  greater than 0 in the athlete's `unit`, or `null` when every weight can be
+  loaded.
+
+`just schema` validates every conformance `.settings.json` file against the
+schema. It also verifies that the schema and `AthleteSettings::from_json`
+accept and reject the same mutated shapes, except for a second listing of an
+exercise, which only `AthleteSettings::from_json` rejects.
+
+### Write-back
+
+`workload::write_back` takes a parse tree, its resolved program, a completed
+workout, and optionally the athlete's settings. It validates the workout's
+addresses against the resolved program, returning an `EvaluateError` for each
+nonexistent address with the JSON path of the offending value (such as
+`exercises[0].sets[2].set`). For each exercise with an `lp`, `dp`, or `sum`
+progression and at least one recorded working set, write-back runs in three
+stages:
 
 1. **Evaluation:** computes what the progression changes (weights, reps, and
    `lp` counters).
@@ -773,9 +813,9 @@ in the original text and replacement bytes in the rewritten text); outside
 these ranges, the two texts are byte-for-byte identical. An exercise whose
 change is out of scope, or can't be expressed without altering another line's
 resolved state, leaves the program unchanged and reports an `EvaluateError` at
-`exercises[i]`. Programs with errors aren't written back. The `evaluate` and
-`write_back` module docs list the full rules, each marked **(observed)** or as
-Workload's own choice.
+`exercises[i]`. Programs with errors aren't written back. The `evaluate`,
+`lift`, `settings`, and `write_back` module docs list the full rules, each
+marked **(observed)** or as Workload's own choice.
 
 ### "Oracle" runs
 
@@ -789,7 +829,10 @@ two differ.
 
 A case may also include a sibling completed workout (`<name>.workout.json`).
 The harness then runs that workout through upstream's simulation and records
-upstream's rewritten program text (or why the harness couldn't run it). The
+upstream's rewritten program text (or why the harness couldn't run it). With the
+athlete's settings beside it (`<name>.settings.json`), they replace upstream's
+defaults, except that a `null` one-rep max or rounding increment leaves
+upstream's own estimate or equipment in place. The
 comparer runs `workload::write_back` on the same workout, resolves both
 rewritten texts with Workload's resolver, and compares the two resolved
 programs using upstream's output as the expectation. Because upstream reprints

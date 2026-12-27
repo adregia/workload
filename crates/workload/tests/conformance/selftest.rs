@@ -97,7 +97,7 @@ fn a_file_that_is_no_part_of_a_case_is_reported_unless_hidden() {
     ];
     assert_one(
         &suite_failures("stray-file", &files),
-        "conformance/notes.txt: not a case file; a case is a `.wkl` input and a `.json` expectation with the same name, and may have a `.workout.json` completed workout",
+        "conformance/notes.txt: not a case file; a case is a `.wkl` input and a `.json` expectation with the same name, and may have a `.workout.json` completed workout and a `.settings.json` athlete-settings file",
     );
 }
 
@@ -643,4 +643,42 @@ fn edits_are_in_the_order_of_the_text_and_leave_the_rest_as_the_input_has_it() {
         );
         assert_eq!(check_untouched(input, text, &edits), Err(message));
     }
+}
+
+#[test]
+fn a_case_with_settings_passes_them_to_write_back() {
+    const PERCENTAGE: &str = "# Base\n## Mon\nPlank / 3x30 10lb / progress: lp(5%)\n";
+    const SETTINGS: &str = r#"{"unit": "lb", "exercises": [{"name": "plank", "equipment": null, "oneRepMax": {"amount": "60", "unit": "lb"}, "rounding": null}]}"#;
+    let raised = expecting_written(&PERCENTAGE.replace("10lb", "13lb"));
+    let run = |name: &str, settings: &str, workout: Option<&str>| {
+        let mut files = vec![
+            ("rules.json", RULES),
+            ("lines/case.wkl", PERCENTAGE),
+            ("lines/case.json", &raised),
+            ("lines/case.settings.json", settings),
+        ];
+        files.extend(workout.map(|workout| ("lines/case.workout.json", workout)));
+        suite_failures(name, &files)
+    };
+    assert_eq!(run("settings-pass", SETTINGS, Some(DONE)), [""; 0]);
+    let at = "conformance/lines/case.json";
+    assert_eq!(
+        run("settings-invalid", "{}", Some(DONE))[0],
+        format!("{at}: the `.settings.json` settings: missing key `unit`")
+    );
+    let without_workout = run("settings-without-workout", SETTINGS, None);
+    let expected = format!(
+        "{at}: the `.settings.json` settings need a `.workout.json` workout beside the case"
+    );
+    assert!(without_workout.contains(&expected), "{without_workout:?}");
+    let alone = [
+        ("rules.json", RULES),
+        ("lines/a.wkl", "\n"),
+        ("lines/a.json", CASE),
+        ("lines/b.settings.json", SETTINGS),
+    ];
+    assert_eq!(
+        suite_failures("settings-alone", &alone),
+        ["conformance/lines/b.settings.json: no `conformance/lines/b.wkl` beside it"]
+    );
 }

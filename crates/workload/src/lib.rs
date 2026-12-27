@@ -12,6 +12,7 @@ mod evaluate;
 mod exercise;
 mod header;
 pub mod json;
+mod lift;
 mod line;
 pub mod model;
 mod property;
@@ -19,6 +20,7 @@ mod resolve;
 mod reuse;
 mod scan;
 mod sets;
+mod settings;
 #[cfg(test)]
 mod testing;
 mod workout;
@@ -48,6 +50,7 @@ pub use scan::NumberExpected;
 pub use sets::{
     Decimal, Load, LoadUnit, Modifier, Overrides, Reps, Rpe, SetGroup, SetList, SetsExpected, Timer,
 };
+pub use settings::{AthleteSettings, ExerciseSettings};
 pub use workout::{CompletedExercise, CompletedSet, CompletedWorkout, Weight, WeightUnit};
 pub use write_back::{Edit, WriteBack, write_back};
 
