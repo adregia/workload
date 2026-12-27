@@ -1,6 +1,5 @@
-//! Validates serialized program models and resolved programs against
-//! `schemas/program.schema.json` and `schemas/resolved.schema.json`, and
-//! completed workouts against `schemas/completed-workout.schema.json` (the
+//! Validates serialized program models, resolved programs, completed workouts,
+//! and athlete settings against their JSON Schemas under `schemas/` (the
 //! schemas consumed by tooling outside Rust).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -11,7 +10,8 @@ use jsonschema::Validator;
 use serde_json::{Map, Value, json};
 use workload::model::Program;
 use workload::{
-    CompletedWorkout, Exercise, ExerciseList, ExerciseOrigin, ParseMode, resolve, write_back,
+    AthleteSettings, CompletedWorkout, Exercise, ExerciseList, ExerciseOrigin, ParseMode, resolve,
+    write_back,
 };
 
 struct Schema {
@@ -32,6 +32,7 @@ const RESOLVED: Schema = Schema {
 const SCHEMAS: [Schema; 2] = [PROGRAM, RESOLVED];
 
 const COMPLETED_WORKOUT: &str = "schemas/completed-workout.schema.json";
+const ATHLETE_SETTINGS: &str = "schemas/athlete-settings.schema.json";
 
 fn schema_json(file: &str) -> Value {
     let path = repository().join(file);
@@ -648,7 +649,7 @@ fn every_set_of_the_fixture_workout_has_an_address_in_its_resolved_program() {
     let exercises = names.map(|name| Exercise::new(name, ExerciseOrigin::Custom));
     let resolved = resolve(&program, &ExerciseList::new(exercises));
     let workout = read_workout(&fixture).expect("the reader accepts the fixture");
-    let written = write_back(&tree, &resolved, &workout);
+    let written = write_back(&tree, &resolved, &workout, None);
     let errors: Vec<_> = written.errors.iter().map(ToString::to_string).collect();
     assert_eq!(errors, [] as [String; 0]);
     let failed_once = source.replace("10%, 2, 0)", "10%, 2, 1)");
@@ -768,4 +769,115 @@ fn only_the_reader_rejects_an_address_that_is_listed_twice() {
         assert!(validator.is_valid(&instance), "the schema: {list}");
         assert!(read_workout(&instance).is_err(), "the reader: {list}");
     }
+}
+
+fn settings_validator() -> Validator {
+    jsonschema::draft202012::new(&schema_json(ATHLETE_SETTINGS)).expect("the schema compiles")
+}
+
+fn read_settings(instance: &Value) -> Result<AthleteSettings, workload::model::JsonError> {
+    let value = workload::json::parse(&instance.to_string()).expect("the instance is JSON");
+    AthleteSettings::from_json(&value)
+}
+
+fn athlete_settings() -> Value {
+    json!({
+        "unit": "kg",
+        "exercises": [
+            {
+                "name": "keg lift",
+                "equipment": "sandbag",
+                "oneRepMax": {"amount": "140.50", "unit": "lb"},
+                "rounding": "2.5"
+            },
+            {"name": "keg lift", "equipment": null, "oneRepMax": null, "rounding": null}
+        ]
+    })
+}
+
+#[test]
+fn athlete_settings_match_their_schema_and_read_back_unchanged() {
+    let validator = settings_validator();
+    let mut paths = Vec::new();
+    let conformance = repository().join("conformance");
+    files_ending(&conformance, ".settings.json", &mut paths);
+    assert!(!paths.is_empty(), "no conformance settings were found");
+    let read_file = |path: &PathBuf| {
+        let instance = serde_json::from_str(&read(path)).expect("the settings are JSON");
+        (shown(path), instance)
+    };
+    let instances = paths.iter().map(read_file);
+    let example = ("the example".to_owned(), athlete_settings());
+    for (name, instance) in instances.chain([example]) {
+        let failed = failures(&validator, &name, &instance);
+        assert!(failed.is_empty(), "\n{}", failed.join("\n"));
+        let settings = read_settings(&instance).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let printed: Value = serde_json::from_str(&settings.to_json().to_string())
+            .expect("the printed settings are JSON");
+        assert_eq!(printed, instance, "{name}");
+    }
+}
+
+#[test]
+fn the_athlete_settings_schema_and_the_reader_reject_the_same_changed_shapes() {
+    let exercise = "/exercises/0";
+    let max = "/exercises/0/oneRepMax";
+    let cases = vec![
+        ("a removed key", "", "unit", Remove),
+        ("a removed null", "/exercises/1", "rounding", Remove),
+        ("an added key", "", "sex", Add(json!(null))),
+        (
+            "an added key in an exercise",
+            exercise,
+            "label",
+            Add(json!(null)),
+        ),
+        ("a unit not known", "", "unit", Set(json!("st"))),
+        ("a percentage for a unit", "", "unit", Set(json!("%"))),
+        ("a null for an array", "", "exercises", Set(json!(null))),
+        ("a null name", exercise, "name", Set(json!(null))),
+        (
+            "a number for equipment",
+            exercise,
+            "equipment",
+            Set(json!(7)),
+        ),
+        ("a number for a max", exercise, "oneRepMax", Set(json!(100))),
+        ("a negative max", max, "amount", Set(json!("-100"))),
+        ("a max as a percentage", max, "unit", Set(json!("%"))),
+        (
+            "a number for an increment",
+            exercise,
+            "rounding",
+            Set(json!(5)),
+        ),
+        ("an increment of 0", exercise, "rounding", Set(json!("0"))),
+        (
+            "an increment of 0.00",
+            exercise,
+            "rounding",
+            Set(json!("0.00")),
+        ),
+        (
+            "a negative increment",
+            exercise,
+            "rounding",
+            Set(json!("-5")),
+        ),
+    ];
+    let validator = settings_validator();
+    for (case, parent, key, how) in cases {
+        let mut instance = athlete_settings();
+        change(&mut instance, &format!("{parent}/{key}"), how);
+        assert!(!validator.is_valid(&instance), "the schema accepted {case}");
+        assert!(
+            read_settings(&instance).is_err(),
+            "the reader accepted {case}"
+        );
+    }
+    let mut twice = athlete_settings();
+    let exercises = twice["exercises"].as_array_mut().expect("a list");
+    exercises.push(exercises[0].clone());
+    assert!(validator.is_valid(&twice), "a schema can't express this");
+    assert!(read_settings(&twice).is_err());
 }

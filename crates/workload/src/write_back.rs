@@ -31,6 +31,12 @@
 //!   variation takes the resulting weight of performed set `i`.
 //! - **(observed)** After a decrease, every set of the exercise (including
 //!   sets beyond `n`) drops by the decrease amount. Weights can go below `0`.
+//! - **(observed)** With the athlete's settings, each set takes a raise or a
+//!   decrease in the unit of its own weight. A set with no weight becomes the
+//!   gain, or the negated decrease, in the change's unit. A set written as a percentage becomes
+//!   a weight in the athlete's unit, even when the change is `0`, except that a
+//!   percentage decrease subtracts its percentage points and leaves a
+//!   percentage.
 //! - **(observed)** After `dp` increments reps, set `i` (for `i <= n`) of
 //!   every set variation takes the new reps of performed set `i`; when `dp`
 //!   raises the weight, every set takes the minimum reps. If the line that
@@ -126,6 +132,7 @@ use crate::evaluate::{Counters, EvaluateError, EvaluateExpected, Outcome, error,
 use crate::exercise::{self, LineEnd};
 use crate::model::{Entry, Program, Span};
 use crate::resolve::{ExerciseKey, LineSets, resolve};
+use crate::settings::AthleteSettings;
 use crate::workout::CompletedWorkout;
 use crate::{ExerciseLine, Progress, PropertyValue, Resolved, ResolvedExercise, SectionKind, Tree};
 
@@ -185,9 +192,19 @@ impl Edit {
 /// Writes a completed workout back into the program text in `tree`, given its
 /// resolved form `resolved`. See the module documentation for the rules.
 ///
+/// `settings` supplies athlete-specific parameters that aren't encoded in the
+/// program text. Without them, a change that requires them is reported as an error and leaves its exercise
+/// unchanged: a percentage, a weight in another unit, or an increase in `kg`
+/// that isn't a whole number of halves.
+///
 /// This function is pure: identical inputs always produce the same result,
 /// without mutating any argument.
-pub fn write_back(tree: &Tree, resolved: &Resolved<'_>, workout: &CompletedWorkout) -> WriteBack {
+pub fn write_back(
+    tree: &Tree,
+    resolved: &Resolved<'_>,
+    workout: &CompletedWorkout,
+    settings: Option<&AthleteSettings>,
+) -> WriteBack {
     let source = tree.to_string();
     let program = Program::from_tree(tree);
     let structure = program.structure_errors();
@@ -195,7 +212,7 @@ pub fn write_back(tree: &Tree, resolved: &Resolved<'_>, workout: &CompletedWorko
         let error = error(String::new(), EvaluateExpected::ProgramWithoutErrors);
         return WriteBack::unchanged(source, error);
     }
-    let evaluation = match evaluate(resolved, workout) {
+    let evaluation = match evaluate(resolved, workout, settings) {
         Ok(evaluation) => evaluation,
         Err(error) => return WriteBack::unchanged(source, error),
     };

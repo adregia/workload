@@ -225,7 +225,7 @@ pub enum WeightUnit {
 impl WeightUnit {
     const ALL: [Self; 2] = [Self::Pounds, Self::Kilograms];
 
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Pounds => "lb",
             Self::Kilograms => "kg",
@@ -247,18 +247,19 @@ fn exercise_json(exercise: &CompletedExercise) -> Value {
 }
 
 fn set_json(set: &CompletedSet) -> Value {
-    let weight = set.weight().map(|weight| {
-        object(vec![
-            ("amount", decimal(weight.amount())),
-            ("unit", weight.unit().as_str().into()),
-        ])
-    });
     object(vec![
         ("variation", set.variation.into()),
         ("set", set.set.into()),
         ("reps", set.reps.into()),
-        ("weight", weight.into()),
+        ("weight", set.weight().map(weight_json).into()),
         ("rpe", set.rpe().map(decimal).into()),
+    ])
+}
+
+pub(crate) fn weight_json(weight: &Weight) -> Value {
+    object(vec![
+        ("amount", decimal(weight.amount())),
+        ("unit", weight.unit().as_str().into()),
     ])
 }
 
@@ -315,16 +316,19 @@ fn ordinal(value: &Value, path: &Path<'_>) -> Result<u32, JsonError> {
     }
 }
 
-fn weight(value: &Value, path: &Path<'_>) -> Result<Weight, JsonError> {
+pub(crate) fn weight(value: &Value, path: &Path<'_>) -> Result<Weight, JsonError> {
     let [amount, unit] = decode::object(value, path, ["amount", "unit"])?;
     let amount = unsigned(amount, &path.key("amount"))?;
-    let unit_path = path.key("unit");
-    let written = string(unit, &unit_path)?;
-    let mut known = WeightUnit::ALL.into_iter();
-    let unit = known
-        .find(|unit| unit.as_str() == written)
-        .ok_or_else(|| unit_path.error(format!("expected `lb` or `kg`, found `{written}`")))?;
+    let unit = weight_unit(unit, &path.key("unit"))?;
     Ok(Weight { amount, unit })
+}
+
+pub(crate) fn weight_unit(value: &Value, path: &Path<'_>) -> Result<WeightUnit, JsonError> {
+    let written = string(value, path)?;
+    let mut known = WeightUnit::ALL.into_iter();
+    known
+        .find(|unit| unit.as_str() == written)
+        .ok_or_else(|| path.error(format!("expected `lb` or `kg`, found `{written}`")))
 }
 
 fn rpe(value: &Value, path: &Path<'_>) -> Result<Decimal, JsonError> {
@@ -345,7 +349,7 @@ fn is_from_0_to_10(value: &Decimal) -> bool {
     whole.len() < 2 || whole == "10" && fraction.bytes().all(|digit| digit == b'0')
 }
 
-fn unsigned(value: &Value, path: &Path<'_>) -> Result<Decimal, JsonError> {
+pub(crate) fn unsigned(value: &Value, path: &Path<'_>) -> Result<Decimal, JsonError> {
     let text = string(value, path)?;
     let digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
     let is_decimal = match text.split_once('.') {

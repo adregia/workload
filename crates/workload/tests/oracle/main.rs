@@ -19,7 +19,8 @@ use common::{expected_id, match_expectation};
 use workload::json::{self, Number, Object, Value};
 use workload::model::Program;
 use workload::{
-    CompletedWorkout, Diagnostic, EvaluateExpected, Exercise, ExerciseList, ExerciseOrigin,
+    AthleteSettings, CompletedWorkout, Diagnostic, EvaluateExpected, Exercise, ExerciseList,
+    ExerciseOrigin,
 };
 
 const RESULTS: &str = "WORKLOAD_ORACLE_RESULTS";
@@ -279,10 +280,14 @@ fn workout_differences(
         Ok(workout) => workout,
         Err(error) => return (WorkoutOutcome::Different, vec![error]),
     };
+    let settings = match read_settings(&case.name, inputs) {
+        Ok(settings) => settings,
+        Err(error) => return (WorkoutOutcome::Different, vec![error]),
+    };
     let parse = workload::parse(&case.input);
     let program = Program::from_tree(&parse.tree);
     let resolved = workload::resolve(&program, &results.exercises);
-    let written = workload::write_back(&parse.tree, &resolved, &workout);
+    let written = workload::write_back(&parse.tree, &resolved, &workout, settings.as_ref());
     let errors = written.errors.iter();
     let errors: Vec<_> = errors.map(|error| format!("Workload: {error}")).collect();
     if written
@@ -331,6 +336,7 @@ fn out_of_scope(expected: EvaluateExpected) -> bool {
             | EvaluateExpected::IncreaseInUnit
             | EvaluateExpected::WeightUsedInUnit
             | EvaluateExpected::IncreaseInHalves
+            | EvaluateExpected::OneRepMax
             | EvaluateExpected::WeightInRange
             | EvaluateExpected::CopiedProgressionOfOneKind
     )
@@ -351,6 +357,18 @@ fn read_workout(name: &str, inputs: Option<&Path>) -> Result<CompletedWorkout, S
     let text = fs::read_to_string(&path).map_err(|e| format!("cannot read {shown}: {e}"))?;
     let value = json::parse(&text).map_err(|e| format!("{shown}: invalid JSON at {e}"))?;
     CompletedWorkout::from_json(&value).map_err(|e| format!("{shown}: {e}"))
+}
+
+fn read_settings(name: &str, inputs: Option<&Path>) -> Result<Option<AthleteSettings>, String> {
+    let path = inputs.map(|inputs| inputs.join(format!("{name}.settings.json")));
+    let Some(path) = path.filter(|path| path.exists()) else {
+        return Ok(None);
+    };
+    let shown = path.display();
+    let text = fs::read_to_string(&path).map_err(|e| format!("cannot read {shown}: {e}"))?;
+    let value = json::parse(&text).map_err(|e| format!("{shown}: invalid JSON at {e}"))?;
+    let settings = AthleteSettings::from_json(&value).map_err(|e| format!("{shown}: {e}"))?;
+    Ok(Some(settings))
 }
 
 fn written_program(text: &str, exercises: &ExerciseList) -> Result<Value, String> {

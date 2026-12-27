@@ -13,12 +13,12 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
-use reference::{Done, Effect, Performance, Set, State, after, name_and_label, state};
+use reference::{Athlete, Done, Effect, Performance, Set, State, after, name_and_label, state};
 use workload::json::{Object, Value};
 use workload::model::Program;
 use workload::{
-    CompletedWorkout, EvaluateExpected, Exercise, ExerciseList, ExerciseOrigin, LoadUnit, parse,
-    resolve, write_back,
+    AthleteSettings, CompletedWorkout, EvaluateExpected, Exercise, ExerciseList, ExerciseOrigin,
+    LoadUnit, parse, resolve, write_back,
 };
 
 /// The sets of the first line, `Keg Lift`.
@@ -310,6 +310,27 @@ fn workout((week, day): (usize, usize), entries: &[Entry]) -> CompletedWorkout {
     CompletedWorkout::from_json(&value).expect("the bound's workouts are valid")
 }
 
+fn settings(athlete: Athlete) -> AthleteSettings {
+    let unit = athlete.unit.to_string();
+    let exercises = ["keg lift", "log lift", "sled drag"].map(|name| {
+        let max = object(vec![
+            ("amount", athlete.max.to_string().into()),
+            ("unit", unit.as_str().into()),
+        ]);
+        object(vec![
+            ("name", name.into()),
+            ("equipment", Value::Null),
+            ("oneRepMax", max),
+            ("rounding", athlete.step.to_string().into()),
+        ])
+    });
+    let value = object(vec![
+        ("unit", unit.as_str().into()),
+        ("exercises", Value::Array(exercises.to_vec())),
+    ]);
+    AthleteSettings::from_json(&value).expect("the bound's settings are valid")
+}
+
 /// How often each kind of outcome was reached, so that a check that stops
 /// reaching one fails instead of passing on nothing.
 #[derive(Debug, Default)]
@@ -387,6 +408,7 @@ fn check_program(
     text: &str,
     styles: &[Style],
     list: &ExerciseList,
+    athlete: Option<Athlete>,
     tally: &mut Tally,
 ) -> Option<Vec<String>> {
     let parsed = parse(text);
@@ -402,6 +424,7 @@ fn check_program(
     tally.programs += 1;
     tally.valid.push(text.to_owned());
     let before = state(&program, &resolved);
+    let settings = athlete.map(settings);
     let mut next = Vec::new();
     let mut states = States {
         list,
@@ -435,8 +458,10 @@ fn check_program(
                     .collect();
             }
             for entries in &workouts {
-                let written = write_back(&parsed.tree, &resolved, &workout(place, entries));
+                let done = workout(place, entries);
+                let written = write_back(&parsed.tree, &resolved, &done, settings.as_ref());
                 tally.workouts += 1;
+                let entries = (&entries[..], athlete);
                 check_workout(text, &before, place, entries, &written, &mut states, tally);
                 next.push(written.text().to_owned());
             }
@@ -445,21 +470,40 @@ fn check_program(
     Some(next)
 }
 
+/// Whether a line of the exercise that reuses a line with a section-wide
+/// weight comes to hold weights and percentages. That weight wins over a
+/// percentage in a set list, so the reusing line can't express it.
+fn mixes_loads_over_a_wide_weight(before: &State, after: &State, exercise: &str) -> bool {
+    before.iter().zip(after).any(|(before, after)| {
+        let loads = after.variations.iter().flat_map(|(_, sets)| sets);
+        let loads: Vec<_> = loads.filter_map(|set| set.load).collect();
+        let is_percentage = |(_, unit): &(i64, LoadUnit)| *unit == LoadUnit::Percent;
+        let is_mixed = loads.iter().any(is_percentage) && !loads.iter().all(is_percentage);
+        before.exercise == exercise && before.reuses_wide_weight && is_mixed
+    })
+}
+
 fn check_workout(
     text: &str,
     before: &State,
     place: (usize, usize),
-    entries: &[Entry],
+    (entries, athlete): (&[Entry], Option<Athlete>),
     written: &workload::WriteBack,
     states: &mut States<'_>,
     tally: &mut Tally,
 ) {
     let mut expected = before.clone();
     let mut problems: Vec<(&'static str, String)> = Vec::new();
+    // Exercises that share a line are refused together.
+    let has_inexpressible_mix = athlete.is_some()
+        && entries.iter().any(|(_, performance)| {
+            let (state, _) = after(before, place, performance, athlete);
+            mixes_loads_over_a_wide_weight(before, &state, &performance.exercise)
+        });
     for (index, (_, performance)) in entries.iter().enumerate() {
         let path = format!("exercises[{index}]");
         let error = written.errors.iter().find(|error| error.path == path);
-        let (state, effect) = after(&expected, place, performance);
+        let (state, effect) = after(&expected, place, performance, athlete);
         *tally.effects.entry(effect).or_default() += 1;
         match (error, effect) {
             (None, Effect::OutOfScope) => {
@@ -468,6 +512,8 @@ fn check_workout(
             }
             (None, _) => expected = state,
             (Some(_), Effect::OutOfScope) => {}
+            (Some(error), _)
+                if error.expected == EvaluateExpected::WritableChange && has_inexpressible_mix => {}
             (Some(error), _) => {
                 let problem = match error.expected {
                     EvaluateExpected::WritableChange | EvaluateExpected::OneTextPerLine => {
@@ -525,7 +571,7 @@ fn check_workout(
         let done: Vec<_> = entries.iter().map(shown).collect();
         let (week, day) = (place.0 + 1, place.1 + 1);
         let report = format!(
-            "{text}\n  after week {week}, day {day}, done: {}\n  \
+            "{text}\n  after week {week}, day {day}, with {athlete:?}, done: {}\n  \
              became\n\n{}\n  {problem}\n",
             done.join("; "),
             written.text()
@@ -568,7 +614,12 @@ fn programs(
 
 /// Checks every program on every core, following each for `sessions` sessions
 /// in a row. Each distinct program text is checked once.
-fn check(programs: Vec<String>, styles: &[Style], sessions: usize) -> Tally {
+fn check(
+    programs: Vec<String>,
+    styles: &[Style],
+    sessions: usize,
+    athlete: Option<Athlete>,
+) -> Tally {
     let total = Mutex::new(Tally::default());
     let mut seen: HashSet<String> = programs.iter().cloned().collect();
     let mut programs = programs;
@@ -580,7 +631,7 @@ fn check(programs: Vec<String>, styles: &[Style], sessions: usize) -> Tally {
                     let (list, mut tally, mut found) =
                         (exercises(), Tally::default(), HashSet::new());
                     while let Some(text) = programs.get(at.fetch_add(1, Ordering::Relaxed)) {
-                        let written = check_program(text, styles, &list, &mut tally);
+                        let written = check_program(text, styles, &list, athlete, &mut tally);
                         if session < sessions {
                             found.extend(written.into_iter().flatten());
                         }
@@ -630,7 +681,7 @@ fn assert_holds(name: &str, tally: &Tally) {
 #[ignore = "takes too long without optimizations; run `just verify-write-back`"]
 fn one_session_changes_exactly_what_the_spec_says() {
     let programs = programs(&SETS, &PROGRESSIONS, &SECOND_LINES, &TAILS);
-    let tally = check(programs, &STYLES, 1);
+    let tally = check(programs, &STYLES, 1, None);
     let options = [&SETS[..], &PROGRESSIONS, &SECOND_LINES, &TAILS].concat();
     for option in options {
         let mut valid = tally.valid.iter();
@@ -666,5 +717,50 @@ fn sessions_in_a_row_change_exactly_what_the_spec_says() {
         "## Light\nKeg Lift / ...Keg Lift[1:1] / 60s\n",
     ];
     let programs = programs(&sets, &progressions, &second_lines, &tails);
-    assert_holds("sessions in a row", &check(programs, &SESSION_STYLES, 3));
+    assert_holds(
+        "sessions in a row",
+        &check(programs, &SESSION_STYLES, 3, None),
+    );
+}
+
+#[test]
+#[ignore = "takes too long without optimizations; run `just verify-write-back`"]
+fn a_session_with_settings_changes_exactly_what_the_spec_says() {
+    let progressions = [
+        " / progress: lp(5lb, 1, 0, 2.5kg)",
+        " / progress: lp(0.3kg, 1, 0, 3%)",
+        " / progress: lp(7%, 1, 0, 0.3lb)",
+        " / progress: lp(0%, 2, 0, 5%, 2, 0)",
+        " / progress: dp(2.5%, 3, 5)",
+        " / progress: sum(8, 2.5kg)",
+        " / progress: sum(8, 2.5%)",
+    ];
+    let second_lines = [
+        "",
+        "Log Lift / ...Keg Lift",
+        "Log Lift / ...Keg Lift / 60%",
+        "Log Lift[1-2] / 2x5 81.5% / progress: lp(1kg)",
+    ];
+    let tails = [
+        "",
+        "## Light\nKeg Lift / 1x3\n",
+        "## Light\nKeg Lift / 1x4 33.3%, 2x2-4 7.25lb\n",
+        "## Light\nKeg Lift / 3x5 61.3kg\n",
+        "## Light\nKeg Lift / ...Keg Lift[1:1] / 77.7%\n",
+        "# Next\n## Heavy\nKeg Lift / 2x5 110lb\n",
+    ];
+    let programs = programs(&SETS, &progressions, &second_lines, &tails);
+    let athletes = [
+        (LoadUnit::Pounds, 201.5, 10.0),
+        (LoadUnit::Kilograms, 91.5, 2.5),
+        // Every written weight rounds to 0.
+        (LoadUnit::Pounds, 135.5, 1000.0),
+    ];
+    for (unit, max, step) in athletes {
+        let athlete = Athlete { unit, max, step };
+        let tally = check(programs.clone(), &STYLES, 1, Some(athlete));
+        let out_of_scope = tally.effects.get(&Effect::OutOfScope);
+        assert_eq!(out_of_scope, None, "settings leave nothing out of scope");
+        assert_holds(&format!("with {athlete:?}"), &tally);
+    }
 }

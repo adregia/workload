@@ -4,7 +4,7 @@ use libfuzzer_sys::fuzz_target;
 use workload::json::{Object, Value};
 use workload::model::Program;
 use workload::{
-    CompletedWorkout, Exercise, ExerciseList, ExerciseOrigin, LoadUnit, ParseMode, Resolved,
+    AthleteSettings, CompletedWorkout, Exercise, ExerciseList, ExerciseOrigin, LoadUnit, ParseMode, Resolved,
     ResolvedExercise, WriteBack,
 };
 
@@ -84,6 +84,7 @@ fuzz_target!(|data: &[u8]| {
             continue;
         }
         let printed = resolved.to_json();
+        let settings = settings(&printed);
         for (w, week) in resolved.weeks().iter().enumerate() {
             for (d, day) in week.days().iter().enumerate() {
                 let identities = identities(&printed, w, d);
@@ -92,33 +93,35 @@ fuzz_target!(|data: &[u8]| {
                     let workout = CompletedWorkout::from_json(&value)
                         .unwrap_or_else(|error| panic!("{error} in {text:?}"));
                     assert_eq!(workout.to_json(), value, "{text:?}");
-                    let written = workload::write_back(&tree, &resolved, &workout);
-                    for error in &written.errors {
-                        let about_exercise = error.path.starts_with("exercises[")
-                            && error.path.ends_with(']')
-                            && !error.path.contains('.');
-                        assert!(
-                            error.path.is_empty() || about_exercise,
-                            "{error} in {text:?}"
-                        );
-                    }
-                    assert_untouched(text, &written);
-                    if parses {
-                        let parse = workload::parse_with_mode(written.text(), mode);
-                        assert_eq!(parse.errors, [], "{text:?}");
+                    for settings in [None, Some(&settings)] {
+                        let written = workload::write_back(&tree, &resolved, &workout, settings);
+                        for error in &written.errors {
+                            let about_exercise = error.path.starts_with("exercises[")
+                                && error.path.ends_with(']')
+                                && !error.path.contains('.');
+                            assert!(
+                                error.path.is_empty() || about_exercise,
+                                "{error} in {text:?}"
+                            );
+                        }
+                        assert_untouched(text, &written);
+                        if parses {
+                            let parse = workload::parse_with_mode(written.text(), mode);
+                            assert_eq!(parse.errors, [], "{text:?}");
+                        }
                     }
                 }
                 let no_exercises = whole_day(w + 1, d + 1, &[], &[], AS_WRITTEN);
                 let workout = CompletedWorkout::from_json(&no_exercises)
                     .unwrap_or_else(|error| panic!("{error} in {text:?}"));
-                let written = workload::write_back(&tree, &resolved, &workout);
+                let written = workload::write_back(&tree, &resolved, &workout, None);
                 assert_eq!(written.text(), text, "{text:?}");
                 let last = week.days().len() + 1;
                 let past_last_day =
                     whole_day(w + 1, last, day.exercises(), &identities, AS_WRITTEN);
                 let workout = CompletedWorkout::from_json(&past_last_day)
                     .unwrap_or_else(|error| panic!("{error} in {text:?}"));
-                let written = workload::write_back(&tree, &resolved, &workout);
+                let written = workload::write_back(&tree, &resolved, &workout, None);
                 assert_eq!(written.text(), text, "{text:?}");
                 assert_eq!(written.errors.len(), 1, "{text:?}");
             }
@@ -141,6 +144,38 @@ fn known(printed: &Value) -> ExerciseList {
     let exercises = names.into_iter();
     let exercises = exercises.map(|name| Exercise::new(name, ExerciseOrigin::Custom));
     ExerciseList::new(exercises).with_equipment(equipment)
+}
+
+/// Settings that list every variant of every exercise in the program.
+fn settings(printed: &Value) -> AthleteSettings {
+    let mut listed: Vec<(Value, Value)> = Vec::new();
+    for week in items(printed, "weeks") {
+        for day in items(week, "days") {
+            for exercise in items(day, "exercises") {
+                let identity = exercise.get("exercise").expect("an identity");
+                let names = items(identity, "names").iter().cloned();
+                for variant in names.zip(items(identity, "equipment").iter().cloned()) {
+                    if !listed.contains(&variant) {
+                        listed.push(variant);
+                    }
+                }
+            }
+        }
+    }
+    let exercises = listed.into_iter().map(|(name, equipment)| {
+        let max = object(vec![("amount", "187.5".into()), ("unit", "lb".into())]);
+        object(vec![
+            ("name", name),
+            ("equipment", equipment),
+            ("oneRepMax", max),
+            ("rounding", "2.5".into()),
+        ])
+    });
+    let value = object(vec![
+        ("unit", "kg".into()),
+        ("exercises", Value::Array(exercises.collect())),
+    ]);
+    AthleteSettings::from_json(&value).expect("the settings are valid")
 }
 
 fn strings(items: &[Value]) -> impl Iterator<Item = String> + '_ {

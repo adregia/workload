@@ -1,0 +1,14 @@
+{
+  "unit": "lb",
+  "exercises": [
+    {
+      "name": "deadlift",
+      "equipment": "barbell",
+      "oneRepMax": {
+        "amount": "310",
+        "unit": "lb"
+      },
+      "rounding": "5"
+    }
+  ]
+}

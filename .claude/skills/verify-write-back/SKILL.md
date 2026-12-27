@@ -1,6 +1,6 @@
 ---
 name: verify-write-back
-description: Exhaustively checks Workload's write-back (lp, dp, and sum evaluation, the edits to program text, and copied progressions) against an independent model of section 10 of docs/spec.md. Use before finishing any change to evaluate.rs, write_back.rs, write_back/, amount.rs, set or reuse or progression resolution, or section 10 of the spec, and when a write-back result looks wrong.
+description: Exhaustively checks Workload's write-back (lp, dp, and sum evaluation, the edits to program text, and copied progressions) against an independent model of section 10 of docs/spec.md. Use before finishing any change to evaluate.rs, write_back.rs, write_back/, amount.rs, lift.rs, settings.rs, set or reuse or progression resolution, or section 10 of the spec, and when a write-back result looks wrong.
 ---
 
 # Verify write-back
@@ -9,7 +9,7 @@ description: Exhaustively checks Workload's write-back (lp, dp, and sum evaluati
 section 10 of `docs/spec.md` says for the exercises performed, and to what it
 already said for everything else. An exercise reported as an error changes
 nothing, and within the bound an exercise is refused only when it's out of
-scope.
+scope, or for the one reason under "With settings" below.
 
 **Harm if it breaks.** An athlete's next session silently has the wrong weight,
 reps, or attempt count, for the exercise they did or for one they didn't.
@@ -22,9 +22,18 @@ model of the code itself.
 
 - `reference.rs` is the independent model: section 10 on resolved values, with
   amounts in hundredths. It must never call or copy `evaluate.rs`,
-  `write_back/target.rs`, or `amount.rs`, or it would repeat their mistakes.
+  `write_back/target.rs`, `amount.rs`, or `lift.rs`, or it would repeat their mistakes.
 - `main.rs` holds the bound (`SETS`, `PROGRESSIONS`, `HEADERS`, `SECOND_LINES`,
   `TAILS`, and `STYLES`) and compares the two (`check_workout`).
+
+**With settings.** `a_session_with_settings_changes_exactly_what_the_spec_says`
+runs a smaller bound of programs for three athletes, one of whom can load none
+of the written weights. With settings nothing is out of scope, but one kind of
+change can't be expressed in text: weights and percentages on one line that reuses a
+line with a section-wide weight. `mixes_loads_over_a_wide_weight` finds it from
+the resolved values, and a refusal is then allowed for every exercise of that
+workout, since exercises that share a line are refused together. A wrong refusal
+in such a workout goes unnoticed.
 
 This is bounded exhaustive testing, not a proof. A verifier such as Kani would
 have to unwind strings, hash maps, and a parser that runs again on its own
@@ -42,14 +51,15 @@ Covered code, all under `crates/workload/src/`:
 | `write_back/patch.rs` | every edit it makes |
 | `write_back/unfold.rs` | writing a repeated line (`[1-3]`) out in each week |
 | `amount.rs` | sums, differences, and printing, up to two decimals |
+| `lift.rs` | percentages, conversion, loadable weights, and rounding to hundredths |
 | `resolve/{sets,reuse,repeats,progressions,properties}.rs` | only as the way both states are read: a mistake that affects the text before and after alike is invisible here |
 
-**Sync commit: `f6817fd`, plus the uncommitted change that added
-`write_back/unfold.rs`.** The check was last confirmed to describe the code in
+**Sync commit: `a685383`, plus the uncommitted change that added `lift.rs` and
+`settings.rs`.** The check was last confirmed to describe the code in
 that state. Once that change is committed, put its commit here. See what changed since, uncommitted changes included:
 
 ```sh
-git diff --stat f6817fd -- crates/workload/src/evaluate.rs crates/workload/src/write_back.rs crates/workload/src/write_back crates/workload/src/amount.rs crates/workload/src/resolve docs/spec.md
+git diff --stat a685383 -- crates/workload/src/evaluate.rs crates/workload/src/write_back.rs crates/workload/src/write_back crates/workload/src/amount.rs crates/workload/src/lift.rs crates/workload/src/settings.rs crates/workload/src/resolve docs/spec.md
 ```
 
 If that lists anything, read the diff before you trust a pass: new syntax or a
@@ -63,7 +73,7 @@ at the new commit and the check has the result you expect.
 just verify-write-back
 ```
 
-It takes about 80 seconds on 16 cores. `just check` and CI don't run it. It
+It takes about 100 seconds on 16 cores. `just check` and CI don't run it. It
 prints how many programs, workouts, and effects it reached, then a
 `VIOLATED n times: <kind>` line for each kind of violation, with the shortest
 program and workout for each. It also fails if an effect or an option of the
@@ -102,7 +112,7 @@ Never make a failure pass by removing an option, a style, or a comparison.
    python3 .claude/skills/verify-write-back/break-it.py
    ```
 
-   It breaks a temporary copy of the code in 22 ways, one at a time, and says
+   It breaks a temporary copy of the code in 27 ways, one at a time, and says
    whether each was caught (about 90 seconds). Pass a break's name to run only
    that one. It checks a 29th of the programs, so it shows only that breaks are
    caught; it never replaces the full run. For a new rule, add a break to
@@ -118,6 +128,9 @@ Never make a failure pass by removing an option, a style, or a comparison.
 - Amounts with more than two decimals, and amounts too large to compute.
 - Sessions in a row beyond three, and those only for a smaller set of programs.
 - `custom` progressions and `update:` scripts, which write-back ignores.
+- Settings with a `null` one-rep max or rounding increment, a one-rep max in the
+  other unit, or different settings for each exercise, and a written weight
+  exactly halfway between two hundredths. Unit tests cover these.
 - Invalid addresses in a workout, which the unit tests cover.
 - How the text looks: only what it means, that templates keep their lines, and
   that a workout that changes nothing leaves the text as it was. The fuzz target

@@ -1,5 +1,6 @@
 use crate::evaluate::tests::{did, session, set, sets};
 use crate::model::Program;
+use crate::settings::tests::settings;
 use crate::workout::tests::workout;
 use crate::{Exercise, ExerciseList, ExerciseOrigin, WriteBack, parse, resolve, write_back};
 
@@ -20,7 +21,7 @@ fn written(source: &str, completed: &str) -> WriteBack {
     let tree = parse(source).tree;
     let program = Program::from_tree(&tree);
     let resolved = resolve(&program, &exercises());
-    let written = write_back(&tree, &resolved, &workout(completed));
+    let written = write_back(&tree, &resolved, &workout(completed), None);
     assert_untouched(source, &written);
     written
 }
@@ -794,12 +795,9 @@ fn a_set_elsewhere_that_cant_take_the_change_leaves_the_exercise_out() {
         ),
         (
             &*format!("3x5 {past_digits}lb"),
-            "weights small enough to compute exactly",
+            "weights small enough to compute",
         ),
-        (
-            &*format!("3x5 {huge}lb"),
-            "weights small enough to compute exactly",
-        ),
+        (&*format!("3x5 {huge}lb"), "weights small enough to compute"),
     ] {
         let source = format!(
             "{}# Next\n## Heavy\nKeg Lift / {other}\n",
@@ -1120,7 +1118,7 @@ fn a_plan_that_breaks_a_line_no_outcome_answers_for_fails_every_outcome() {
     let program = Program::from_tree(&tree);
     let resolved = resolve(&program, &exercises());
     let completed = workout(&keg_lift(&[5, 5, 5]));
-    let evaluation = evaluate(&resolved, &completed).expect("the program has the day");
+    let evaluation = evaluate(&resolved, &completed, None).expect("the program has the day");
     let text = Text::new(&tree);
     let instances = instances(&text, &resolved);
     let failed_at = |range: std::ops::Range<usize>, rogue: &str| {
@@ -1168,7 +1166,7 @@ fn a_removed_override_section_leaves_a_header_that_ends_in_a_backslash_whole() {
         let tree = parse(&source).tree;
         let program = Program::from_tree(&tree);
         let resolved = resolve(&program, &list);
-        let written = write_back(&tree, &resolved, &completed);
+        let written = write_back(&tree, &resolved, &completed, None);
         assert_untouched(&source, &written);
         assert_eq!(written.errors, [], "{line}");
         assert_eq!(exercise_lines(written.text()), [expected], "{line}");
@@ -1188,8 +1186,193 @@ fn write_back_preserves_front_matter_in_extended_mode() {
     let resolved = resolve(&program, &list);
     let done = with_weights("1", &[(30, "10lb"), (30, "10lb"), (30, "10lb")]);
     let completed = workout(&session(1, 1, &[did("plank", &done)]));
-    let written = write_back(&parsed.tree, &resolved, &completed);
+    let written = write_back(&parsed.tree, &resolved, &completed, None);
     assert_eq!(written.errors, []);
     assert_eq!(written.text(), expected);
     assert_untouched(source, &written);
+}
+
+const IN_POUNDS: &str = r#"{"unit":"lb","exercises":[{"name":"keg lift","equipment":null,"oneRepMax":{"amount":"300","unit":"lb"},"rounding":"10"}]}"#;
+const NOT_LISTED: &str = r#"{"unit":"lb","exercises":[]}"#;
+const LISTED_WITH_NULLS: &str = r#"{"unit":"lb","exercises":[{"name":"keg lift","equipment":null,"oneRepMax":null,"rounding":null}]}"#;
+
+fn settled(source: &str, completed: &str, given: &str) -> (Vec<String>, Vec<String>) {
+    let tree = parse(source).tree;
+    let program = Program::from_tree(&tree);
+    let resolved = resolve(&program, &exercises());
+    let given = settings(given);
+    let written = write_back(&tree, &resolved, &workout(completed), Some(&given));
+    assert_untouched(source, &written);
+    let errors = written.errors.iter().map(ToString::to_string).collect();
+    (errors, exercise_lines(written.text()))
+}
+
+fn settled_line(line: &str, done: &[(u32, &str)]) -> String {
+    let (errors, lines) = settled(&day(&[line]), &keg_lift_at(done), IN_POUNDS);
+    assert_eq!(errors, NOTHING, "{line}");
+    lines.join("\n")
+}
+
+#[test]
+fn with_settings_a_percentage_is_taken_of_the_one_rep_max() {
+    let cases = [
+        ("1x5 100lb", "lp(5%)", 5, "1x5 115lb"),
+        ("1x5 60%", "lp(5lb)", 5, "1x5 185lb"),
+        ("1x5 60%", "lp(5lb, 1, 0, 5lb, 1, 0)", 0, "1x5 175lb"),
+        ("1x5 60%", "lp(5lb, 1, 0, 5%, 1, 0)", 0, "1x5 55%"),
+        ("1x5 100lb", "lp(5lb, 1, 0, 5%, 1, 0)", 0, "1x5 85lb"),
+        ("1x5", "lp(5lb, 1, 0, 5%, 1, 0)", 0, "1x5 -5%"),
+    ];
+    for (sets, progress, reps, expected) in cases {
+        let line = |sets: &str| format!("Keg Lift / {sets} / progress: {progress}");
+        assert_eq!(settled_line(&line(sets), &[(reps, "")]), line(expected));
+    }
+}
+
+#[test]
+fn with_settings_a_raise_adds_what_the_weight_used_differs_from_the_loadable_weight() {
+    let line = |sets: &str| format!("Keg Lift / {sets} / progress: lp(5lb)");
+    let raised = |sets: &str, used: &str| settled_line(&line(sets), &[(5, used)]);
+    assert_eq!(raised("1x5 103lb", ""), line("1x5 108lb"));
+    assert_eq!(raised("1x5 103lb", "110lb"), line("1x5 118lb"));
+    assert_eq!(raised("1x5 4lb", "110lb"), line("1x5 115lb"));
+    assert_eq!(raised("1x5", "110lb"), line("1x5 115lb"));
+    assert_eq!(raised("1x5", ""), line("1x5 5lb"));
+}
+
+#[test]
+fn with_settings_sum_starts_from_the_loadable_weight_and_a_set_left_out_takes_the_increase() {
+    let line = |sets: &str| format!("Keg Lift / {sets} / progress: sum(5, 5%)");
+    assert_eq!(
+        settled_line(&line("3x5 103lb"), &[(5, ""), (5, "50kg")]),
+        line("1x5 115lb, 1x5 57kg, 1x5 5%")
+    );
+    assert_eq!(
+        settled_line(&line("1x5 103lb"), &[(4, "")]),
+        line("1x5 103lb")
+    );
+}
+
+#[test]
+fn with_settings_only_the_performed_sets_change_and_a_weight_that_stays_keeps_its_text() {
+    let source = |first: &str, second: &str, progress: &str| {
+        let first = format!("Keg Lift / {first} / progress: {progress}");
+        format!("# Base\n## Heavy\n{first}\n## Light\nKeg Lift / {second}\n")
+    };
+    let changed = |first: &str, second: &str, progress: &str| {
+        let completed = keg_lift_at(&[(5, "")]);
+        settled(&source(first, second, progress), &completed, IN_POUNDS).1
+    };
+    assert_eq!(
+        changed("1x5 100lb", "3x5 60%", "lp(5lb)")[1],
+        "Keg Lift / 1x5 185lb, 2x5 60%"
+    );
+    assert_eq!(
+        changed("1x5 100lb", "3x5 60%", "sum(5, 5lb)")[1],
+        "Keg Lift / 1x5 105lb, 2x5 60%"
+    );
+    assert_eq!(
+        changed("1x5 100.0lb", "1x5 50.50lb", "lp(0lb)"),
+        [
+            "Keg Lift / 1x5 100.0lb / progress: lp(0lb)",
+            "Keg Lift / 1x5 50.50lb"
+        ]
+    );
+}
+
+#[test]
+fn an_exercise_the_settings_do_not_list_has_no_one_rep_max_and_loads_every_weight() {
+    let line = |sets: &str, progress: &str| format!("Keg Lift / {sets} / progress: {progress}");
+    let given = |sets: &str, progress: &str, reps: u32, used: &str| {
+        let source = day(&[&line(sets, progress)]);
+        settled(&source, &keg_lift_at(&[(reps, used)]), NOT_LISTED)
+    };
+    let any_weight = line("1x5 103lb", "lp(5lb)");
+    for settings in [NOT_LISTED, LISTED_WITH_NULLS] {
+        let (errors, lines) = settled(&day(&[&any_weight]), &keg_lift_at(&[(5, "")]), settings);
+        assert_eq!(errors, NOTHING);
+        assert_eq!(lines, [line("1x5 108lb", "lp(5lb)")]);
+    }
+    let (errors, lines) = given("1x5 103lb", "lp(5lb)", 5, "110lb");
+    assert_eq!(errors, NOTHING);
+    assert_eq!(lines, [line("1x5 115lb", "lp(5lb)")]);
+    let lowers = "lp(5lb, 1, 0, 5%, 1, 0)";
+    let adds = "sum(5, 5%)";
+    for (sets, progress, reps, used) in [
+        ("1x5 60%", "lp(5lb)", 5, ""),
+        ("1x5 100lb", "lp(5%)", 5, ""),
+        ("1x5 100lb", adds, 5, "100lb"),
+        ("1x5 60%", "sum(5, 5lb)", 5, ""),
+        ("1x5 100lb", lowers, 0, ""),
+        ("1x5 60%", "lp(5lb, 1, 0, 5lb, 1, 0)", 0, ""),
+    ] {
+        let (errors, lines) = given(sets, progress, reps, used);
+        let expected =
+            "exercises[0]: expected a one-rep max for the exercise in the athlete's settings";
+        assert_eq!(errors, [expected], "{sets} {progress}");
+        assert_eq!(lines, [line(sets, progress)]);
+    }
+    let elsewhere = "# Base\n## Heavy\nKeg Lift / 1x5 100lb / progress: lp(5lb)\n## Light\nKeg Lift / 1x5 60%\n";
+    let (errors, _) = settled(elsewhere, &keg_lift_at(&[(5, "")]), NOT_LISTED);
+    assert_eq!(errors.len(), 1, "another line needs the one-rep max");
+}
+
+#[test]
+fn with_settings_a_weight_too_large_to_write_is_an_error() {
+    let line = format!("Keg Lift / 1x5 1{}lb / progress: lp(5lb)", "0".repeat(15));
+    let (errors, lines) = settled(&day(&[&line]), &keg_lift_at(&[(5, "")]), IN_POUNDS);
+    assert_eq!(
+        errors,
+        ["exercises[0]: expected weights small enough to compute"]
+    );
+    assert_eq!(lines, [line]);
+}
+
+#[test]
+fn settings_are_read_for_the_marked_variant_in_the_athletes_unit() {
+    let given = r#"{"unit":"kg","exercises":[
+        {"name":"keg lift","equipment":null,"oneRepMax":{"amount":"100","unit":"kg"},"rounding":null},
+        {"name":"log lift","equipment":null,"oneRepMax":{"amount":"441","unit":"lb"},"rounding":"5"}
+    ]}"#;
+    let sets = with_weights("1", &[(5, "56kg")]);
+    let both = r#""names":["keg lift","log lift"],"equipment":[null,null]"#;
+    let done = did("keg lift", &sets).replace(r#""names":["keg lift"],"equipment":[null]"#, both);
+    let completed = session(1, 1, &[done]);
+    let raised = |header: &str| {
+        let source = day(&[&format!("{header} / 1x5 52kg / progress: lp(10%)")]);
+        settled(&source, &completed, given)
+    };
+    // 441lb is 200kg, and 52kg loads as 50kg: 52 + (56 - 50) + 20.
+    let marked = raised("Keg Lift | !Log Lift");
+    assert_eq!(marked.0, NOTHING);
+    assert_eq!(
+        marked.1,
+        ["Keg Lift | !Log Lift / 1x5 78kg / progress: lp(10%)"]
+    );
+    // With none marked, the first counts: 52 + (56 - 52) + 10.
+    let first = raised("Keg Lift | Log Lift");
+    assert_eq!(first.0, NOTHING);
+    assert_eq!(
+        first.1,
+        ["Keg Lift | Log Lift / 1x5 66kg / progress: lp(10%)"]
+    );
+}
+
+#[test]
+fn a_reusing_line_cant_mix_weights_and_percentages_over_a_section_wide_weight() {
+    let log_lift = session(1, 1, &[did("log lift", &sets("1", &[8]))]);
+    let given = IN_POUNDS.replace("keg lift", "log lift");
+    let reusing = "Log Lift / ...Keg Lift / 60%";
+    let wide = "Keg Lift / 2x5 / 100lb / progress: sum(8, 2%)";
+    let (errors, lines) = settled(&day(&[wide, reusing]), &log_lift, &given);
+    let expected = "exercises[0]: expected a change that the text can say without changing another line's meaning";
+    assert_eq!(errors, [expected]);
+    assert_eq!(lines, [wide, reusing]);
+    let in_group = "Keg Lift / 2x5 100lb / progress: sum(8, 2%)";
+    let (errors, lines) = settled(&day(&[in_group, reusing]), &log_lift, &given);
+    assert_eq!(errors, NOTHING);
+    assert_eq!(
+        lines,
+        [in_group, "Log Lift / ...Keg Lift / 1x5 186lb, 1x5 2%"]
+    );
 }

@@ -4,7 +4,10 @@
 //! of source text.
 
 use crate::amount::Amount;
-use crate::evaluate::{Bound, Change, EvaluateExpected, Reps, RepsChange, WeightRule, Weights};
+use crate::evaluate::{
+    Bound, Change, EvaluateExpected, Reps, RepsChange, WeightRule, Weights, settled,
+};
+use crate::lift::{Lift, Quantity};
 use crate::resolve::variations;
 use crate::{Decimal, LoadUnit, ResolvedSet, Rpe, SetList};
 
@@ -90,7 +93,11 @@ pub(super) fn changed(
                 set.load.get_or_insert_with(|| (amount.clone(), *unit));
             }
             if let Some(weights) = &change.weights {
-                set.load = weight(set.load.take(), index, weights)?;
+                let load = set.load.take();
+                set.load = match weights {
+                    Weights::Exact { unit, rule } => weight(load, index, *unit, rule)?,
+                    Weights::Settled { lift, rule } => settled_weight(load, index, lift, rule)?,
+                };
             }
             if let Some(Reps { bound, change }) = &change.reps {
                 let reps = match change {
@@ -108,9 +115,44 @@ pub(super) fn changed(
 
 type Load = Option<(Decimal, LoadUnit)>;
 
-fn weight(load: Load, index: usize, weights: &Weights) -> Result<Load, EvaluateExpected> {
-    let unit = weights.unit;
-    match &weights.rule {
+fn settled_weight(
+    load: Load,
+    index: usize,
+    lift: &Lift,
+    rule: &WeightRule<Quantity>,
+) -> Result<Load, EvaluateExpected> {
+    let old = load.as_ref();
+    let old = old.map(|(amount, unit)| Quantity::of(amount, *unit));
+    let new = match (rule, old) {
+        (WeightRule::Difference(by), old) => match (by.get(index), old) {
+            (None, _) => return Ok(load),
+            (Some(by), None) => *by,
+            (Some(by), Some(old)) => settled(lift, old)?.plus(*by),
+        },
+        (WeightRule::Value(to), _) => match to.get(index) {
+            None => return Ok(load),
+            Some(to) => *to,
+        },
+        (WeightRule::Lower(by), None) => by.negated(),
+        (WeightRule::Lower(by), Some(old)) if old.is_percentage() && by.is_percentage() => {
+            old.minus(*by)
+        }
+        (WeightRule::Lower(by), Some(old)) => settled(lift, old)?.minus(settled(lift, *by)?),
+    };
+    let new = new.written().ok_or(EvaluateExpected::WeightInRange)?;
+    let is_new = |(amount, unit): &(Decimal, LoadUnit)| {
+        *unit == new.1 && Amount::of(amount) == Amount::of(&new.0)
+    };
+    Ok(load.filter(is_new).or(Some(new.clone())))
+}
+
+fn weight(
+    load: Load,
+    index: usize,
+    unit: LoadUnit,
+    rule: &WeightRule<Amount>,
+) -> Result<Load, EvaluateExpected> {
+    match rule {
         WeightRule::Difference(by) => match by.get(index) {
             Some(by) if !by.is_zero() || load.is_none() => shifted(load, unit, |old| old.plus(*by)),
             _ => Ok(load),

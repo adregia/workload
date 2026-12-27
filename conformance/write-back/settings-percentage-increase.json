@@ -1,0 +1,9 @@
+{
+  "rules": ["write-back.settings-percentage"],
+  "diagnostics": [],
+  "exercises": [
+    {"name": "Deadlift", "equipment": "barbell"}
+  ],
+  "resolution": [],
+  "written": "# Block\n## Day 1\nDeadlift / 2x3 143.7kg / progress: lp(2%)\n"
+}

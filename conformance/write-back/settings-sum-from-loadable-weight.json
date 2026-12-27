@@ -1,0 +1,9 @@
+{
+  "rules": ["write-back.settings-rounding"],
+  "diagnostics": [],
+  "exercises": [
+    {"name": "Deadlift", "equipment": "barbell"}
+  ],
+  "resolution": [],
+  "written": "# Block\n## Day 1\nDeadlift / 2x4 97.5kg / progress: sum(8, 2.5kg)\n"
+}

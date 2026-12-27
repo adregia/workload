@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Workload athlete settings",
+  "description": "The JSON representation read by `workload::AthleteSettings::from_json` and produced by `workload::AthleteSettings::to_json`: athlete-specific parameters that aren't encoded in program text. It's an optional input to `workload::write_back`, which requires it for percentages, unit conversion, and rounding. Every object always holds all of its keys, using null for absent values. Workload supplies no values of its own.",
+  "$ref": "#/$defs/AthleteSettings",
+  "$defs": {
+    "AthleteSettings": {
+      "description": "An athlete's settings. Each pair of `name` and `equipment` may be listed once; `workload::AthleteSettings::from_json` rejects a second listing, which this schema can't express.",
+      "type": "object",
+      "required": [
+        "unit",
+        "exercises"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "unit": {
+          "description": "The athlete's weight unit: one-rep maxes are converted to it, and rounding increments and weights computed from percentages use it.",
+          "$ref": "#/$defs/Unit"
+        },
+        "exercises": {
+          "description": "The settings of each exercise. One that isn't listed has no one-rep max and no rounding increment.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ExerciseSettings"
+          }
+        }
+      }
+    },
+    "ExerciseSettings": {
+      "description": "An athlete's settings for one exercise, regardless of its label. `name` and `equipment` are compared byte-for-byte with one variant of an `Identity` in `resolved.schema.json`: the marked variant, or else the first.",
+      "type": "object",
+      "required": [
+        "name",
+        "equipment",
+        "oneRepMax",
+        "rounding"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "The exercise's name, lowercased.",
+          "type": "string"
+        },
+        "equipment": {
+          "description": "The exercise's equipment, lowercased: the equipment written, or else the default equipment of the exercise, or null when it has none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "oneRepMax": {
+          "description": "The athlete's one-rep max (1RM), in either unit, or null when it isn't known. A change that takes a percentage of it is then an error.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Weight"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rounding": {
+          "description": "The rounding increment for loadable weights, in the athlete's `unit`, or null when every weight can be loaded.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Increment"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "Weight": {
+      "description": "An amount with no sign, in pounds or kilograms.",
+      "type": "object",
+      "required": [
+        "amount",
+        "unit"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/UnsignedDecimal"
+        },
+        "unit": {
+          "$ref": "#/$defs/Unit"
+        }
+      }
+    },
+    "Unit": {
+      "description": "Pounds or kilograms.",
+      "enum": [
+        "lb",
+        "kg"
+      ]
+    },
+    "Increment": {
+      "description": "A decimal number greater than 0 with no sign, preserved as given.",
+      "type": "string",
+      "pattern": "^(0*[1-9][0-9]*(\\.[0-9]+)?|0+\\.0*[1-9][0-9]*)$"
+    },
+    "UnsignedDecimal": {
+      "description": "A decimal number with no sign, preserved as recorded: ASCII integer digits and an optional fractional part with digits on both sides of the decimal point.",
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]+)?$"
+    }
+  }
+}

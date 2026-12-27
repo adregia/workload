@@ -833,5 +833,35 @@
     "id": "front-matter.unclosed",
     "rule": "In extended mode, an opening `---` line at the start of the document with no closing `---` line is rejected at line 1, column 0.",
     "source": "workload extension (own choice)"
+  },
+  {
+    "id": "write-back.settings-percentage",
+    "rule": "A percentage increase or decrease is taken of the one-rep max that the athlete's settings give for the exercise's marked variant (or first, with none marked), after converting it to the athlete's unit.",
+    "source": "observed, session 25"
+  },
+  {
+    "id": "write-back.settings-percentage-set",
+    "rule": "A set written as a percentage becomes a weight when its weight changes, even by 0. A percentage decrease instead subtracts its percentage points and leaves a percentage.",
+    "source": "observed, session 25"
+  },
+  {
+    "id": "write-back.settings-units",
+    "rule": "A weight, increase, or decrease in another unit is converted using `1kg = 2.205lb` and rounded to the nearest half. A raise is computed in the unit of the weight used, which for a set with no weight entered is its loadable weight: in the athlete's unit, or in the written unit when the settings have no rounding increment for the exercise (own choice).",
+    "source": "observed, session 25"
+  },
+  {
+    "id": "write-back.settings-rounding",
+    "rule": "The written weight is rounded to a loadable weight, the nearest multiple of the exercise's rounding increment. A raise adds the difference between an entered weight and that loadable weight, and `sum` starts from it when no weight is entered. The written weight itself isn't rounded, and one that rounds to 0 counts as not written.",
+    "source": "observed, session 25"
+  },
+  {
+    "id": "write-back.settings-other-lines",
+    "rule": "A change in one unit is converted to the unit of each set it changes. A set with no weight becomes the gain, or the negated decrease, in the change's unit.",
+    "source": "observed, session 25"
+  },
+  {
+    "id": "write-back.settings-hundredths",
+    "rule": "A weight computed from the athlete's settings is written to the nearest hundredth.",
+    "source": "observed, session 25"
   }
 ]

@@ -734,3 +734,42 @@ fn a_malformed_workout_result_is_reported() {
         assert_eq!(error.as_deref(), Some(expected.as_str()), "{name}");
     }
 }
+
+#[test]
+fn a_workout_is_compared_with_the_settings_beside_it() {
+    let program =
+        |weight: &str| format!("# Week 1\n## Day 1\nSquat / 2x5 {weight} / progress: lp(5%)\n");
+    let results = |name: &str| {
+        let case = with_workout(name, &program("100kg"), &wrote(&program("110kg")));
+        let text = format!(
+            r#"{{"upstream": {{"commit": "c0ffee", "dirty": false}}, "equipment": ["barbell"], "exercises": [{{"name": "Squat", "equipment": "barbell"}}], "cases": [{case}]}}"#
+        );
+        results_file(&name.replace('/', "-"), &text)
+    };
+    let compare = |name: &str, settings: &str| {
+        let path = results(name);
+        let inputs = path.with_file_name("inputs");
+        fs::create_dir_all(inputs.join("group")).expect("the inputs folder can be created");
+        let write = |suffix: &str, text: &str| {
+            let file = inputs.join(format!("{name}{suffix}"));
+            fs::write(file, text).expect("the input can be written");
+        };
+        write(".workout.json", &squat_workout([5, 5]));
+        write(".settings.json", settings);
+        let comparison = compare_and_write_report(&path, Some(&inputs), &[]);
+        let comparison = comparison.expect("the results file is well formed");
+        let report = cases_report(&comparison).into_iter();
+        report.map(str::to_owned).collect::<Vec<_>>()
+    };
+    let settings = r#"{"unit": "kg", "exercises": [{"name": "squat", "equipment": "barbell", "oneRepMax": {"amount": "200", "unit": "kg"}, "rounding": null}]}"#;
+    assert_eq!(
+        compare("group/settled", settings),
+        ["group/settled: identical; workout same"]
+    );
+    let broken = compare("group/broken-settings", "{}");
+    assert_eq!(
+        broken[0],
+        "group/broken-settings: identical; workout different"
+    );
+    assert!(broken[1].ends_with("missing key `unit`"), "{broken:?}");
+}
