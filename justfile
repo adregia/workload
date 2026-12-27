@@ -12,7 +12,7 @@ setup: && wasm-bindgen
     cargo install --locked cargo-llvm-cov cargo-deny cargo-insta cargo-fuzz
 
 # Run every CI check except the minimum-Rust-version build and fuzzing.
-check: fmt-check lint coverage conformance schema guide oracle-selftest wasm-test upstream-names core-deps deny
+check: fmt-check lint coverage conformance schema guide oracle-selftest wasm-test upstream-names core-deps versions deny
 
 # Format the code.
 fmt:
@@ -88,6 +88,34 @@ core-deps:
         exit 1
     fi
     echo "crates/workload has no dependencies."
+
+# Fail if the crates, the npm package, the specification, the grammar, and the lockfiles don't all have the same version. Needs Node.js.
+versions:
+    #!/bin/sh
+    set -eu
+    crates=$(cargo tree --workspace --locked --depth 0 --prefix none)
+    expected=$(echo "$crates" | sed -n 's/^workload v\([^ ]*\).*/\1/p')
+    status=0
+    check() {
+        if [ "$2" != "$expected" ]; then
+            echo "error: $1 has version ${2:-(none found)}, but crates/workload has $expected." >&2
+            status=1
+        fi
+    }
+    for crate in $(echo "$crates" | sed -n 's/^\([^ ]*\) v\([^ ]*\).*/\1=\2/p'); do
+        check "crates/${crate%=*}/Cargo.toml" "${crate#*=}"
+    done
+    check "Cargo.toml ([workspace.dependencies] workload)" "$(sed -n '/^\[workspace\.dependencies\]$/,/^\[/s/^workload = .*version = "\([^"]*\)".*/\1/p' Cargo.toml)"
+    check fuzz/Cargo.lock "$(sed -n '/^name = "workload"$/{n;s/^version = "\(.*\)"$/\1/p;}' fuzz/Cargo.lock)"
+    # release-please updates only the lines with its marker in these two files, so a missing marker fails too.
+    check docs/spec.md "$(sed -n 's/^- \*\*Version:\*\* `\(.*\)` <!-- x-release-please-version -->$/\1/p' docs/spec.md)"
+    check docs/grammar.ebnf "$(sed -n 's/^ \* Specification version : \(.*\) (x-release-please-version)$/\1/p' docs/grammar.ebnf)"
+    npm=crates/workload-wasm
+    check $npm/package.json "$(node -p "require('./$npm/package.json').version")"
+    check $npm/package-lock.json "$(node -p "require('./$npm/package-lock.json').version")"
+    check "$npm/package-lock.json (packages[''])" "$(node -p "require('./$npm/package-lock.json').packages[''].version")"
+    if [ "$status" -eq 0 ]; then echo "Every version is $expected."; fi
+    exit "$status"
 
 # Fail if any file but oracle/upstream.js uses one of the upstream names that file lists.
 upstream-names:

@@ -16,6 +16,7 @@
   <a href="#browser-package">Browser package</a> ·
   <a href="#building">Building</a> ·
   <a href="#checks">Checks</a> ·
+  <a href="#releases">Releases</a> ·
   <a href="#conformance-cases">Conformance cases</a> ·
   <a href="#model-schema">Model schema</a> ·
   <a href="#oracle-runs">Oracle runs</a> ·
@@ -35,7 +36,7 @@
 It's designed to be compatible with Liftoscript, the training program syntax used by Liftosaur, while
 being reimplemented from the ground up without leveraging any of Liftosaur's source code.
 
-The v0.1 release will include a specification, JSON schemas, a conformance suite, a Rust crate, a command-line
+Each release includes a specification, JSON schemas, a conformance suite, a Rust crate, a command-line
 tool, and a browser package.
 
 > **New to Workload?** Start with the **[Workload Language Guide](docs/guide.md)** for a progressive,
@@ -114,7 +115,7 @@ tool, and a browser package.
 >   the Workload language for coaches and lifters, with every example verified
 >   against the parser, resolver, and write-back engine in CI.
 > - [docs/spec.md](docs/spec.md) and [docs/grammar.ebnf](docs/grammar.ebnf)
->   publish the language-neutral v0.1.0 specification and ISO/IEC 14977 EBNF
+>   publish the language-neutral specification and ISO/IEC 14977 EBNF
 >   grammar, citing the conformance cases for every rule, documenting the
 >   address scheme and training-record boundary, and listing every deliberate
 >   difference from upstream.
@@ -315,6 +316,7 @@ as **(observed)**, just like any other observed behavior.
 | `oracle`              | Oracle runs against a local Liftosaur checkout, detailed below   |
 | `schemas`             | JSON Schemas for all JSON formats                                |
 | `justfile`            | Setup and verification recipes                                   |
+| `release-please-config.json` | Release settings, and the files whose version each release updates |
 | `rust-toolchain.toml` | Rust toolchain, components, and targets, managed by `rustup`     |
 | `AGENTS.md`           | Rules for coding agents                                          |
 | `REVIEW.md`           | Code review checklist and severity criteria                      |
@@ -369,6 +371,7 @@ just check   # runs every check below except MSRV, fuzzing, and the write-back m
 | Browser package      | `just wasm-test`                          | A package that fails to build, or has wrong results, types, or files                                               |
 | Upstream names       | `just upstream-names`                     | An upstream identifier used anywhere but `oracle/upstream.js`, the one file flagged for legal review               |
 | No core dependencies | `just core-deps`                          | Any dependency introduced into `crates/workload`                                                                   |
+| Versions             | `just versions`                           | A crate, npm package, specification, grammar, or lockfile whose version differs from the others                    |
 | Dependencies         | `just deny`                               | Security advisories, disallowed licenses, and unknown package sources                                              |
 | Fuzzing              | `just fuzz`                               | Crashes on generated input (60 seconds per target by default; pass a duration like `just fuzz 600` for longer runs) |
 | Write-back model     | `just verify-write-back`                  | Write-back departing from section 10 of the spec, on every program and workout in a bound (run by hand)            |
@@ -377,9 +380,55 @@ just check   # runs every check below except MSRV, fuzzing, and the write-back m
 When a snapshot test fails due to changed output, `just review` walks through
 each diff interactively so you can accept or reject it.
 
-Before cutting a release, trigger the **Release checks** workflow manually. It
-runs `cargo-semver-checks` against the last published version, so it only
-applies after the initial release.
+On release pull requests, the **Release checks** workflow also runs
+`cargo-semver-checks` against the last release. It fails if the public API of
+`workload` has a breaking change but the release only increments the patch
+version. It has nothing to compare until the first release is out.
+
+### Releases
+
+The crates, the npm package, the specification, the grammar, and the JSON
+Schemas share one version, which follows
+[section 1.4 of the specification](docs/spec.md#14-versioning-and-change-numbering).
+A release is a `vX.Y.Z` tag and a GitHub release. Publishing to crates.io and
+npm isn't automated yet.
+
+[release-please](https://github.com/googleapis/release-please) works out the
+next version and the changelog from the
+[Conventional Commits](https://www.conventionalcommits.org) on `main`. Before
+`1.0.0`, each commit type has this effect:
+
+| Commit type                                                          | Release            |
+| -------------------------------------------------------------------- | ------------------ |
+| `fix` (including a clarification to the specification) or `perf`     | Patch              |
+| `feat`                                                               | Minor              |
+| Any type with `!` (such as `fix!`) or a `BREAKING CHANGE:` footer    | Minor              |
+| `docs` (not `doc`), `test`, `chore`, `ci`, `refactor`, and the like  | None on its own    |
+
+To choose the version yourself, add a commit with a `Release-As: x.y.z` footer.
+Use it to correct a wrong version, and to release `1.0.0`, which no commit type
+does on its own. From `1.0.0` on, breaking changes increment the major version.
+
+Squash pull requests, or clear the merge commit's description when you merge.
+GitHub puts the pull request's title in the merge commit, and release-please
+counts it as a second commit, so the changelog would list the change twice.
+
+To release:
+
+1. Open the `chore(main): release X.Y.Z` pull request, which release-please
+   updates on every push to `main`. Review its version and changelog.
+2. Select **Approve workflows to run**. GitHub holds CI on pull requests that a
+   workflow opens with `GITHUB_TOKEN`.
+3. Once CI passes, merge the pull request. The **Release please** workflow then
+   creates the tag and the GitHub release.
+
+New crates with `version.workspace = true` need no setup. If other crates
+depend on a new crate, its version in `[workspace.dependencies]` needs an entry
+under `extra-files` in `release-please-config.json` and a line in
+`just versions`. So does any other file that states the version.
+
+The workflow needs one repository setting: under **Settings > Actions >
+General**, select **Allow GitHub Actions to create and approve pull requests**.
 
 ### Conformance cases
 

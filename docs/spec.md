@@ -1,6 +1,6 @@
 # Workload Language Specification
 
-- **Version:** `0.1.0`
+- **Version:** `0.1.0` <!-- x-release-please-version -->
 - **Status:** Draft (syntax, program model, resolution, addressing, built-in progressions, and write-back; custom script expression semantics are deferred to a future version)
 - **Pinned upstream Liftosaur commit:** `e473a6cd08db2979e7a4150acd46ab9f30af9723`
 - **Language guide:** [guide.md](guide.md)
@@ -20,9 +20,9 @@ A Workload program resides in a UTF-8 file using the `.wkl` extension **(Workloa
 
 Because program text in Workload also carries state (weights, rep counts, and progression counters change as an athlete completes sessions), a conforming parser must support lossless round-tripping: reconstructing source text from the syntax tree must reproduce the input byte-for-byte, including invalid input, comments, whitespace, and line endings **(Workload)**.
 
-### 1.2 Scope of Version 0.1.0
+### 1.2 Scope of This Version
 
-Version `0.1.0` specifies:
+This version specifies:
 
 - Lexical structure, logical-line assembly, and lossless parsing (including optional front matter in extended mode).
 - Program structure (weeks, days, headings, descriptions, and private notes) and its JSON model.
@@ -30,7 +30,7 @@ Version `0.1.0` specifies:
 - Concrete set expansion, stable addressing, and the resolved program JSON model.
 - Completed-workout and athlete-settings JSON representations, evaluation of the three built-in progressions (`lp`, `dp`, and `sum`), and surgical write-back to program text.
 
-Inline script bodies between `{~` and `~}` are captured verbatim as opaque text in `0.1.0`. The custom script expression language, its runtime state model, and evaluation of `custom` progressions and `update:` scripts are deferred to a future version by Workload's own project roadmap (upstream Liftoscript already implements script evaluation).
+Inline script bodies between `{~` and `~}` are captured verbatim as opaque text in this version. The custom script expression language, its runtime state model, and evaluation of `custom` progressions and `update:` scripts are deferred to a future version by Workload's own project roadmap (upstream Liftoscript already implements script evaluation).
 
 ### 1.3 Provenance and Conformance Citations
 
@@ -47,6 +47,8 @@ Rules exercised by the conformance suite cite their rule identifier from `confor
 
 ### 1.4 Versioning and Change Numbering
 
+The Rust crates, the npm package, the formal grammar, and the JSON Schemas share this specification's version: each release gives all of them the same number **(Workload)**. The schemas don't state a version themselves; they have the version of the release that contains them.
+
 This specification uses Semantic Versioning 2.0.0 (`MAJOR.MINOR.PATCH`) **(Workload)**:
 
 - **`MAJOR`** increments when a change breaks backward compatibility for conforming programs, parsers, resolvers, or JSON Schemas (for example, changing the meaning of valid syntax, removing a JSON field, or altering address computation in a way that invalidates stored references). Before `1.0.0`, breaking changes increment `MINOR` instead, and `MAJOR` remains `0`.
@@ -62,7 +64,7 @@ Each specification release records the exact upstream Liftosaur commit hash agai
 Workload defines two parsing modes **(Workload)**:
 
 - **Strict mode (default):** enforces strict Liftoscript compatibility. Front matter is rejected, and every accepted program conforms to the strict Liftoscript subset pinned at `e473a6cd08db2979e7a4150acd46ab9f30af9723`.
-- **Extended mode:** accepts Workload extensions beyond strict Liftoscript. In version `0.1.0`, the sole extension is a leading front matter block for document-level metadata.
+- **Extended mode:** accepts Workload extensions beyond strict Liftoscript. In this version, the sole extension is a leading front matter block for document-level metadata.
 
 ### 2.1 Front Matter Syntax and Mode Rules
 
@@ -402,7 +404,7 @@ A completed workout is supplied as JSON conforming to `schemas/completed-workout
 - **Address validation:** the session's `week` and `day`, each listed exercise on that day, and each set index must exist in the resolved program; all working sets listed for an exercise must belong to a single set variation **(Workload)**. Programs with parse, structure, or resolution errors aren't written back.
 - **When an exercise evaluates:** only exercises with at least one recorded working set are evaluated. Omitted exercises and exercises listed with zero sets leave weights, reps, and `lp` counters untouched **(observed)** (`write-back.performed-exercises`: `conformance/write-back/exercise-left-out.wkl`, `conformance/write-back/exercise-listed-with-no-sets.wkl`). Warmup sets don't trigger progression **(Workload)** **(pending)**.
 - **Copied vs. written progressions:** a progression written directly by an exercise runs regardless of which line of the exercise was performed. A progression copied through set reuse runs only when the performed line's own reuse supplies a progression; when it runs, it uses the exercise's first copied progression and its arguments **(observed)** (`write-back.copied-progression-line`: `conformance/write-back/written-progression-runs-on-every-line.wkl`, `conformance/write-back/copied-progression-supplying-line-done.wkl`, `conformance/write-back/copied-progression-line-supplying-none-done.wkl`, `conformance/write-back/copied-progression-second-supplier-done.wkl`). If the performed line's reuse supplies a different progression kind from the exercise's copied progression, Workload reports an error and leaves the exercise unchanged **(Workload)**.
-- `progress: none`, `custom` progressions, and `update:` scripts make no changes in version `0.1.0`.
+- `progress: none`, `custom` progressions, and `update:` scripts make no changes in this version.
 
 ### 10.2 Progression Evaluation Rules
 
@@ -531,7 +533,7 @@ Whenever an oracle session observes behavior in Liftosaur that isn't covered by 
 
 ### 12.1 Known Open Gaps (Observed, Not Yet Applied)
 
-Beyond the deliberate differences above, the project's **Parser Design Notes** ("Observed, not yet applied") record several edge-case behaviors observed in upstream that aren't yet implemented in Workload `0.1.0` **(pending)**:
+Beyond the deliberate differences above, the project's **Parser Design Notes** ("Observed, not yet applied") record several edge-case behaviors observed in upstream that aren't yet implemented in this version of Workload **(pending)**:
 
 - **Call-argument forms:** upstream parses several unusual call arguments that Workload currently rejects as syntax, including a leading `+` on numbers (`lp(+5lb)`, `lp(5lb, +2)`), `@` before a number (`tags(@2)`), a spaced sign before a unitless number (`custom(a: - 2)`), and `1 - 2` (`lp(5lb, 1 - 2)`).
 - **Tabs around `:` in state variables:** Workload accepts tabs around `:` as ordinary whitespace (so `custom(a\t: 1)` and `custom(a:\t1)` both bind `a` to `1`), whereas upstream keeps a tab before `:` as part of the variable name and reads the value after `:\t` as `0`.
@@ -540,7 +542,7 @@ Beyond the deliberate differences above, the project's **Parser Design Notes** (
 - **Rare error positions:** exact upstream diagnostic positions for `lp(@ 5)`, `lp(5lb, - 2)`, `2x9 \ x \` followed by `/`, partially parseable text after a section-wide `!` or `,` (open question 91), unreadable text in a call's first argument (open question 92), and certain continued lines not starting with `/` (open question 94).
 - **Unresolved inheritance/script-reuse edge cases:** whether an earlier-week repeat copy takes an `update:` script written on another line (open question 88), chaining script reuse through two or more templates in a row (open question 89), and which line of an exercise determines the set-reuse exception on template script reuse (open question 90).
 - **Progression of an earlier-week copy with a reuse:** when a line repeated into an earlier week reuses a line whose exercise has a progression, and a later line of its own exercise writes another one, upstream gives the earlier copy the reused progression, whereas Workload gives it none.
-- **Errors inside `{~ ... ~}` script bodies:** script contents are opaque in version `0.1.0` and aren't syntax-checked until script semantics are specified.
+- **Errors inside `{~ ... ~}` script bodies:** script contents are opaque in this version and aren't syntax-checked until script semantics are specified.
 
 ---
 
@@ -548,7 +550,7 @@ Beyond the deliberate differences above, the project's **Parser Design Notes** (
 
 The complete, language-neutral formal grammar is published alongside this specification in [docs/grammar.ebnf](grammar.ebnf), written in ISO/IEC 14977 EBNF.
 
-Implementations claim conformance to Workload `0.1.0` by:
+Implementations claim conformance to this version of Workload by:
 
 1. Passing every case in `conformance/` (each `.wkl` input matched against its `.json` expectation and, where present, its `.workout.json` completed workout and `.settings.json` settings), respecting the `"mode"` field (`"strict"` by default, or `"extended"`).
 2. Reproducing every `.wkl` input byte-for-byte when printing the lossless syntax tree.

@@ -1,7 +1,7 @@
 (* ============================================================================
  * Workload Language Grammar (EBNF)
  *
- * Specification version : 0.1.0
+ * Specification version : 0.1.0 (x-release-please-version)
  * Pinned upstream commit: e473a6cd08db2979e7a4150acd46ab9f30af9723
  * Notation              : ISO/IEC 14977 Extended Backus-Naur Form
  *

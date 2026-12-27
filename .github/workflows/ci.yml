@@ -29,6 +29,7 @@ jobs:
       - run: just test
       - run: just core-deps
       - run: just upstream-names
+      - run: just versions
 
   coverage:
     runs-on: ubuntu-latest
