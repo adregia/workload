@@ -49,7 +49,7 @@ pub enum ReuseExpected {
     /// The name of the target exercise to reuse.
     ExerciseName,
     /// Valid name text (excluding `/`, `{`, `}`, `(`, `)`, `#`, `[`, `]`, `|`,
-    /// `!`, and `:`).
+    /// and `!`).
     NameText,
     /// A day number or `week:day` pair inside `[`…`]`.
     Day,

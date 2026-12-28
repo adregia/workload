@@ -282,9 +282,9 @@ mod tests {
                       # Build\n## Heavy\n\
                       Yoke Walk / 1x1 30s+|? auto (top)\n";
         let reps = |min: u32, amrap: bool| format!(r#"{{"min":{min},"max":null,"amrap":{amrap}}}"#);
-        let set = |number: u32, reps: String, load: &str, rpe: &str| {
+        let set = |number: u32, range: String, load: &str, rpe: &str| {
             format!(
-                r#"{{"set":{number},"reps":{reps},"load":{load},"asksLoad":false,"rpe":{rpe},"timer":null,"rest":null,"auto":false,"label":null}}"#
+                r#"{{"set":{number},"reps":{range},"load":{load},"asksLoad":false,"rpe":{rpe},"timer":null,"rest":null,"auto":false,"label":null}}"#
             )
         };
         let heavy = |description: &str| {
@@ -398,8 +398,8 @@ mod tests {
         let json = json(source);
         let day = &items(&items(&json, "weeks")[0], "days")[0];
         let exercises = items(day, "exercises").iter();
-        let warmups = exercises.filter_map(|exercise| exercise.get("warmup"));
-        let counts: Vec<_> = warmups.map(|warmup| items(warmup, "sets").len()).collect();
+        let values = exercises.filter_map(|exercise| exercise.get("warmup"));
+        let counts: Vec<_> = values.map(|warmup| items(warmup, "sets").len()).collect();
         assert_eq!(counts, [0, 0, 2]);
     }
 }

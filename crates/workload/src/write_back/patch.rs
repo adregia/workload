@@ -1,6 +1,7 @@
 //! The text-patching layer of write-back: computes minimal edits to a single
-//! line's text so that it resolves to its target state. Knows nothing about
-//! progressions. Replaces tokens in place where possible, splits and reprints
+//! line's text so that it resolves to its target state. Evaluates no
+//! progression: the caller says which sets, and which `lp` arguments, the line
+//! must end up with. Replaces tokens in place where possible, splits and reprints
 //! set groups only when their sets diverge, removes or rewrites section-wide
 //! overrides only when they can no longer hold, and inserts overrides for
 //! reusing lines immediately after their reuse section.
@@ -76,12 +77,14 @@ pub(super) fn own_lists(
         SectionKind::Sets(list) => Some((index, section.span(), list)),
         _ => None,
     });
-    for ((index, span, list), (now, wanted)) in lists.zip(current.iter().zip(target)) {
+    for ((index, span, list), (variation, wanted_variation)) in
+        lists.zip(current.iter().zip(target))
+    {
         if sections_to_reprint.contains(&index) {
-            edits.push(reprint_list(text, span, list, &wanted.sets));
+            edits.push(reprint_list(text, span, list, &wanted_variation.sets));
             continue;
         }
-        let sets = now.sets.iter().zip(&wanted.sets);
+        let sets = variation.sets.iter().zip(&wanted_variation.sets);
         let mut sets = sets.map(|(now, wanted)| SetChange { now, wanted });
         for group in list.groups() {
             let count = usize::try_from(group.count()).unwrap_or(usize::MAX);
@@ -146,9 +149,10 @@ pub(super) fn counters(written: &LinearProgression, wanted: &LinearProgression) 
     let spans = &written.spans().arguments;
     let (old, new) = (written.arguments(), wanted.arguments());
     let replaced = spans.iter().zip(old.iter().zip(&new));
-    let replaced = replaced.filter(|(_, (old, new))| old != new);
+    let replaced =
+        replaced.filter(|(_, (old_argument, new_argument))| old_argument != new_argument);
     let mut edits: Vec<_> = replaced
-        .map(|(span, (_, new))| edit(span.clone(), new.clone()))
+        .map(|(span, (_, new_argument))| edit(span.clone(), new_argument.clone()))
         .collect();
     let appended = new.get(spans.len()..).unwrap_or_default();
     if let (Some(last), false) = (spans.last(), appended.is_empty()) {

@@ -2,6 +2,9 @@
 //! program model, resolver, and progression write-back engine so the guide
 //! never drifts from the implementation.
 
+// Tables and end-to-end checks are long by nature; the limit is for the crates themselves.
+#![allow(clippy::too_many_lines)]
+
 use std::fs;
 use std::path::{Path, PathBuf};
 

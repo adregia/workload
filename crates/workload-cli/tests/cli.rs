@@ -188,7 +188,7 @@ fn a_file_that_cannot_be_used_is_reported_with_its_path() {
             assert_eq!((code, stdout.as_str()), (Some(2), ""), "{command} {file}");
             let reason = stderr.strip_prefix(&format!("workload: {shown}: "));
             let reason = reason.and_then(|reason| reason.strip_suffix('\n'));
-            let is_one_line = |reason: &str| !reason.is_empty() && !reason.contains('\n');
+            let is_one_line = |message: &str| !message.is_empty() && !message.contains('\n');
             assert!(reason.is_some_and(is_one_line), "{command}: {stderr:?}");
         }
     }
@@ -201,9 +201,9 @@ fn a_path_that_is_not_utf_8_works() {
     let folder = Folder::new("path-not-utf-8");
     let file = OsStr::from_bytes(b"\xFF.wkl");
     folder.write(file, UNTIDY);
-    let out = folder.run([OsStr::new("format"), OsStr::new("--check"), file]);
-    assert_eq!(out.status.code(), Some(1));
-    assert_eq!(out.stdout, b"\xFF.wkl\n");
+    let checked = folder.run([OsStr::new("format"), OsStr::new("--check"), file]);
+    assert_eq!(checked.status.code(), Some(1));
+    assert_eq!(checked.stdout, b"\xFF.wkl\n");
     let out = folder.run([OsStr::new("format"), file]);
     assert_eq!(result(&out), silent(0));
     assert_eq!(folder.read(file), TIDY);
@@ -220,8 +220,8 @@ fn every_file_is_processed_and_the_highest_exit_code_is_returned() {
     assert_eq!(folder.read("untidy.wkl"), TIDY);
 
     folder.write("untidy.wkl", UNTIDY);
-    let args = ["format", "missing.wkl", "broken.wkl", "untidy.wkl"];
-    let (code, stdout, stderr) = result(&folder.run(args));
+    let with_missing = ["format", "missing.wkl", "broken.wkl", "untidy.wkl"];
+    let (code, stdout, stderr) = result(&folder.run(with_missing));
     assert_eq!((code, stdout.as_str()), (Some(2), ""));
     assert!(stderr.starts_with("workload: missing.wkl: "), "{stderr:?}");
     assert!(stderr.ends_with(&broken), "{stderr:?}");
@@ -737,10 +737,10 @@ fn forget_layout(value: &mut Value) {
     match value {
         Value::Array(items) => items.iter_mut().for_each(forget_layout),
         Value::Object(object) => {
-            for (key, value) in object.iter_mut() {
-                match (key, &mut *value) {
-                    ("span" | "headerSpan" | "column", _) => *value = Value::Null,
-                    ("headerText", _) => trim(value),
+            for (key, field) in object.iter_mut() {
+                match (key, &mut *field) {
+                    ("span" | "headerSpan" | "column", _) => *field = Value::Null,
+                    ("headerText", _) => trim(field),
                     ("sections" | "notes", Value::Array(items)) => {
                         for item in items {
                             forget_layout(item);
@@ -748,11 +748,11 @@ fn forget_layout(value: &mut Value) {
                                 panic!("expected an object, found {item}");
                             };
                             let mut fields = item.iter_mut();
-                            let text = fields.find(|(key, _)| *key == "text");
+                            let text = fields.find(|(name, _)| *name == "text");
                             trim(text.expect("a section and a note have a text").1);
                         }
                     }
-                    _ => forget_layout(value),
+                    _ => forget_layout(field),
                 }
             }
         }
@@ -785,9 +785,9 @@ fn formatting_a_conformance_case_never_changes_its_meaning() {
         let code = format(mode, &[]).status.code();
         assert_eq!(code, Some(1), "each mode has invalid cases");
     }
-    let formatted: Vec<_> = cases.iter().map(|case| folder.read(&case.name)).collect();
+    let formatted_cases: Vec<_> = cases.iter().map(|case| folder.read(&case.name)).collect();
     let (mut changed, mut refused) = (Vec::new(), 0);
-    for (case, formatted) in cases.iter().zip(&formatted) {
+    for (case, formatted) in cases.iter().zip(&formatted_cases) {
         let before = meaning(&case.input, case);
         if before.is_none() {
             assert_eq!(*formatted, case.input, "{}", case.name);
@@ -808,7 +808,7 @@ fn formatting_a_conformance_case_never_changes_its_meaning() {
     for mode in modes {
         format(mode, &[]);
     }
-    for (case, formatted) in cases.iter().zip(&formatted) {
+    for (case, formatted) in cases.iter().zip(&formatted_cases) {
         assert_eq!(folder.read(&case.name), *formatted, "{}", case.name);
     }
 }

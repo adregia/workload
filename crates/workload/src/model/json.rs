@@ -923,7 +923,7 @@ pub(crate) mod tests {
         match value {
             Value::Array(items) => 1 + items.iter().map(depth).max().unwrap_or(0),
             Value::Object(object) => {
-                1 + (object.fields().iter().map(|(_, value)| depth(value)).max()).unwrap_or(0)
+                1 + (object.fields().iter().map(|(_, field)| depth(field)).max()).unwrap_or(0)
             }
             _ => 0,
         }

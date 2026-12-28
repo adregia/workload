@@ -72,7 +72,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use super::repeats::{Grid, Instance};
+use super::repeats::{Grid, Identity, Instance, InstanceIndex, LineIndex, PerInstance, PerLine};
 use super::{ExerciseKey, ExerciseList, ResolveExpected, fold, section_error, widen};
 use crate::diagnostic::Diagnostic;
 use crate::header::NOT_IN_LABEL;
@@ -80,8 +80,10 @@ use crate::model::{Entry, Program, Section};
 use crate::sets::SectionWideValues;
 use crate::{Reuse, SectionKind, SetList};
 
+/// What an instance has once its set reuse is resolved.
 pub(super) struct Reused {
-    pub(super) instance_index: Option<usize>,
+    /// The instance whose sets it reuses, if it reuses any.
+    pub(super) target: Option<InstanceIndex>,
     pub(super) set_lists: Arc<[SetList]>,
 }
 
@@ -89,56 +91,51 @@ pub(super) fn resolve(
     grid: &Grid<'_>,
     targets: &Targets<'_>,
     errors: &mut Vec<Diagnostic>,
-) -> Vec<Reused> {
-    let lines: Vec<_> = (grid.lines.iter())
+) -> PerInstance<Reused> {
+    let lines: PerLine<_> = (grid.lines.iter())
         .map(|line| LineValues::new(line.entry))
         .collect();
-    let mut reported = vec![false; grid.lines.len()];
-    let mut made = HashMap::new();
-    let mut resolved = Vec::with_capacity(grid.instances.len());
-    for (index, instance) in grid.instances.iter().enumerate() {
+    let mut reported = HashSet::new();
+    // The set lists of each reusing line with each line it reuses, so that
+    // the instances of the pair share one copy.
+    let mut combined = HashMap::new();
+    let resolved = grid.instances.indexed().map(|(index, instance)| {
         let line = &lines[instance.line_index];
         let found = line.reuse.map(|(section, reuse)| {
-            let found = targets.on_one_day(grid, index, reuse);
-            let found = found.and_then(|target_index| {
-                if target_index == index {
+            let named = targets.on_one_day(grid, index, reuse);
+            let usable = named.and_then(|target| {
+                if target == index {
                     Lookup::Failed(ResolveExpected::TargetOtherThanSelf)
-                } else if lines[grid.instances[target_index].line_index]
-                    .reuse
-                    .is_some()
-                {
+                } else if lines[grid.instances[target].line_index].reuse.is_some() {
                     Lookup::Failed(ResolveExpected::TargetWithoutReuse)
                 } else {
-                    Lookup::Found(target_index)
+                    Lookup::Found(target)
                 }
             });
-            (section, found)
+            (section, usable)
         });
-        let target_index = match found {
-            Some((_, Lookup::Found(target_index))) => Some(target_index),
-            Some((section, Lookup::Failed(expected))) if !reported[instance.line_index] => {
-                reported[instance.line_index] = true;
-                errors.push(section_error(section, expected, Some(instance.week_index)));
+        let target = match found {
+            Some((_, Lookup::Found(target))) => Some(target),
+            Some((section, Lookup::Failed(expected))) => {
+                if reported.insert(instance.line_index) {
+                    errors.push(section_error(section, expected, Some(instance.week_index)));
+                }
                 None
             }
             _ => None,
         };
-        let set_lists = match target_index {
-            Some(target_index) => {
-                let target_line_index = grid.instances[target_index].line_index;
-                let target = &lines[target_line_index];
-                let with_target = || line.sets.reusing(&target.sets).into();
-                let made = made.entry((instance.line_index, target_line_index));
-                Arc::clone(made.or_insert_with(with_target))
+        let set_lists = match target {
+            Some(target) => {
+                let target_line_index = grid.instances[target].line_index;
+                let with_target = || line.sets.reusing(&lines[target_line_index].sets).into();
+                let shared = combined.entry((instance.line_index, target_line_index));
+                Arc::clone(shared.or_insert_with(with_target))
             }
             None => Arc::clone(&line.set_lists),
         };
-        resolved.push(Reused {
-            instance_index: target_index,
-            set_lists,
-        });
-    }
-    resolved
+        Reused { target, set_lists }
+    });
+    resolved.collect()
 }
 
 struct LineValues<'p> {
@@ -210,29 +207,43 @@ impl LineSets {
     }
 }
 
+/// An exercise in one week of the grid.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct InWeek {
+    week_index: usize,
+    identity: Identity,
+}
+
 pub(super) struct Targets<'a> {
     exercises: &'a ExerciseList,
-    by_week: HashMap<(usize, usize), Vec<usize>>,
-    described_by_week: HashMap<(usize, usize), Vec<Described>>,
+    /// The instances of each exercise in each week, in day order.
+    by_week: HashMap<InWeek, Vec<InstanceIndex>>,
+    /// What a description reuse finds for each exercise in each week: the
+    /// instances, and then the copies that the week has no day for.
+    described_by_week: HashMap<InWeek, Vec<Described>>,
     /// For each exercise, its lines whose week range ends past the program's
     /// last week, in day order.
-    past_last_week: HashMap<usize, Vec<usize>>,
+    past_last_week: HashMap<Identity, Vec<LineIndex>>,
     /// What [`Targets::in_week_past_last`] found for an exercise and week.
-    found_past_last_week: RefCell<HashMap<(usize, usize), Vec<usize>>>,
-    unplaced_names: HashSet<String>,
+    found_past_last_week: RefCell<HashMap<InWeek, Vec<LineIndex>>>,
+    /// The names in lines that aren't placed: lines in unheaded weeks and
+    /// days, and lines whose header has a syntax error.
+    names_not_placed: HashSet<String>,
 }
 
 /// What a description reuse finds: an instance, or the line of a copy that
 /// its week has no day for.
 #[derive(Clone, Copy)]
 pub(super) enum Described {
-    Instance(usize),
-    UnplacedLine(usize),
+    Instance(InstanceIndex),
+    UnplacedLine(LineIndex),
 }
 
 pub(super) enum Lookup<T> {
     Found(T),
     Failed(ResolveExpected),
+    /// Nothing was found, and a line that isn't placed has the name, so that
+    /// line's own error explains it and no other is reported.
     ExplainedByUnplacedLine,
 }
 
@@ -248,9 +259,12 @@ impl<T> Lookup<T> {
 
 impl<'a> Targets<'a> {
     pub(super) fn new(program: &Program, grid: &Grid<'_>, exercises: &'a ExerciseList) -> Self {
-        let mut by_week: HashMap<_, Vec<usize>> = HashMap::new();
-        for (index, instance) in grid.instances.iter().enumerate() {
-            let key = (instance.week_index, grid.identity(index));
+        let mut by_week: HashMap<_, Vec<InstanceIndex>> = HashMap::new();
+        for (index, instance) in grid.instances.indexed() {
+            let key = InWeek {
+                week_index: instance.week_index,
+                identity: grid.identity(index),
+            };
             by_week.entry(key).or_default().push(index);
         }
         for found in by_week.values_mut() {
@@ -267,12 +281,15 @@ impl<'a> Targets<'a> {
         let mut unplaced: Vec<_> = grid.unplaced.iter().collect();
         unplaced.sort_by_key(|copy| copy.day_index);
         for copy in unplaced {
-            let key = (copy.week_index, grid.lines[copy.line_index].identity);
+            let key = InWeek {
+                week_index: copy.week_index,
+                identity: grid.lines[copy.line_index].identity,
+            };
             let found = described_by_week.entry(key).or_default();
             found.push(Described::UnplacedLine(copy.line_index));
         }
-        let mut past_last_week: HashMap<_, Vec<usize>> = HashMap::new();
-        for (index, line) in grid.lines.iter().enumerate() {
+        let mut past_last_week: HashMap<_, Vec<LineIndex>> = HashMap::new();
+        for (index, line) in grid.lines.indexed() {
             let range = line.header.position().and_then(|position| position.weeks());
             if range.is_some_and(|range| widen(range.last()) > grid.weeks.len()) {
                 past_last_week.entry(line.identity).or_default().push(index);
@@ -287,7 +304,7 @@ impl<'a> Targets<'a> {
             described_by_week,
             past_last_week,
             found_past_last_week: RefCell::default(),
-            unplaced_names: unplaced_names(program),
+            names_not_placed: names_not_placed(program),
         }
     }
 
@@ -297,14 +314,18 @@ impl<'a> Targets<'a> {
     fn in_week_past_last(
         &self,
         grid: &Grid<'_>,
-        identity: usize,
+        identity: Identity,
         week_index: usize,
         nth: usize,
-    ) -> Option<usize> {
+    ) -> Option<LineIndex> {
         let lines = self.past_last_week.get(&identity)?;
         let mut found = self.found_past_last_week.borrow_mut();
-        let found = found.entry((identity, week_index)).or_insert_with(|| {
-            let mut one_for_each_day: Vec<usize> = Vec::new();
+        let key = InWeek {
+            week_index,
+            identity,
+        };
+        let found = found.entry(key).or_insert_with(|| {
+            let mut one_for_each_day: Vec<LineIndex> = Vec::new();
             for &index in lines {
                 let line = &grid.lines[index];
                 let range = line.header.position().and_then(|position| position.weeks());
@@ -342,12 +363,16 @@ impl<'a> Targets<'a> {
             let found = self.in_week_past_last(grid, identity, week_index, nth);
             return found.map(Described::UnplacedLine);
         }
-        let found = self.described_by_week.get(&(week_index, identity))?;
+        let key = InWeek {
+            week_index,
+            identity,
+        };
+        let found = self.described_by_week.get(&key)?;
         found.get(nth).copied()
     }
 
     /// The exercise that a reuse names, if any line in the program is one.
-    pub(super) fn exercise(&self, grid: &Grid<'_>, reuse: &Reuse) -> Lookup<usize> {
+    pub(super) fn exercise(&self, grid: &Grid<'_>, reuse: &Reuse) -> Lookup<Identity> {
         let key = ExerciseKey::of_one(
             reuse.label(),
             reuse.name(),
@@ -362,15 +387,19 @@ impl<'a> Targets<'a> {
 
     /// The instances that a reuse written on `from` names, one for each day
     /// that has one, in day order.
-    pub(super) fn days(&self, grid: &Grid<'_>, from: &Instance, reuse: &Reuse) -> &[usize] {
+    fn on_each_day(&self, grid: &Grid<'_>, from: &Instance, reuse: &Reuse) -> &[InstanceIndex] {
         let week_index = reuse.week().map_or(Some(from.week_index), index_of);
         let identity = match self.exercise(grid, reuse) {
             Lookup::Found(identity) => Some(identity),
             _ => None,
         };
-        let found = week_index
+        let key = week_index
             .zip(identity)
-            .and_then(|key| self.by_week.get(&key));
+            .map(|(week_index, identity)| InWeek {
+                week_index,
+                identity,
+            });
+        let found = key.and_then(|key| self.by_week.get(&key));
         let found = found.map_or(&[][..], Vec::as_slice);
         match reuse.day() {
             Some(day) => {
@@ -388,11 +417,11 @@ impl<'a> Targets<'a> {
     pub(super) fn on_one_day(
         &self,
         grid: &Grid<'_>,
-        from_index: usize,
+        from_index: InstanceIndex,
         reuse: &Reuse,
-    ) -> Lookup<usize> {
+    ) -> Lookup<InstanceIndex> {
         let from = &grid.instances[from_index];
-        match *self.days(grid, from, reuse) {
+        match *self.on_each_day(grid, from, reuse) {
             [only] => Lookup::Found(only),
             [] => self.missing(missing_part(grid, from, reuse), reuse),
             _ => Lookup::Failed(ResolveExpected::TargetOnOneDay),
@@ -400,7 +429,7 @@ impl<'a> Targets<'a> {
     }
 
     fn missing<T>(&self, expected: ResolveExpected, reuse: &Reuse) -> Lookup<T> {
-        if self.unplaced_names.contains(&fold(reuse.name())) {
+        if self.names_not_placed.contains(&fold(reuse.name())) {
             Lookup::ExplainedByUnplacedLine
         } else {
             Lookup::Failed(expected)
@@ -426,7 +455,7 @@ fn index_of(number: u32) -> Option<usize> {
     widen(number).checked_sub(1)
 }
 
-fn unplaced_names(program: &Program) -> HashSet<String> {
+fn names_not_placed(program: &Program) -> HashSet<String> {
     let mut names = HashSet::new();
     for week in program.weeks() {
         for day in week.days() {

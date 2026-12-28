@@ -1,6 +1,7 @@
 //! Writes repeated lines out once for each week they're in, so that write-back
 //! can then give each week its own text. The unfolded program means what the
-//! original does. Knows nothing about progressions.
+//! original does. Evaluates no progression: it only decides which line keeps
+//! one.
 //!
 //! # Rules
 //!
@@ -59,15 +60,15 @@ impl Schedule {
             shown: BTreeMap::new(),
         };
         // A program without errors has a heading for every week and day.
-        for (week, days) in program.weeks().iter().enumerate() {
-            for (day, written) in days.days().iter().enumerate() {
+        for (week, program_week) in program.weeks().iter().enumerate() {
+            for (day, program_day) in program_week.days().iter().enumerate() {
                 let place = (week, day);
-                let heading = written
+                let heading = program_day
                     .heading()
                     .map(|heading| text.line_at(heading.span()));
                 schedule.headings.extend(heading.map(|line| (place, line)));
                 let mut position = 0;
-                for entry in written.entries() {
+                for entry in program_day.entries() {
                     let line = text.line_of(entry);
                     let is_unused = properties(text.exercise(line))
                         .any(|(_, value)| *value == PropertyValue::Unused);
@@ -76,9 +77,9 @@ impl Schedule {
                 }
             }
         }
-        for (week, days) in resolved.weeks().iter().enumerate() {
-            for (day, resolved) in days.days().iter().enumerate() {
-                for exercise in resolved.exercises() {
+        for (week, resolved_week) in resolved.weeks().iter().enumerate() {
+            for (day, resolved_day) in resolved_week.days().iter().enumerate() {
+                for exercise in resolved_day.exercises() {
                     let line = text.line_of(exercise.entry());
                     schedule.shown.entry(line).or_default().insert((week, day));
                 }
@@ -176,17 +177,17 @@ fn written_out(
 /// the line as each other week has it.
 fn copied_lines(text: &Text<'_>, line: usize) -> Vec<String> {
     let above = text.tree.lines()[..line].iter().rev();
-    let above = above.take_while(|line| {
+    let above = above.take_while(|above| {
         matches!(
-            line.kind(),
+            above.kind(),
             LineKind::Blank | LineKind::Note | LineKind::Description
         )
     });
     let mut copied: Vec<_> = above
-        .filter(|line| line.kind() != LineKind::Note)
-        .map(|line| line.text().to_owned())
+        .filter(|above| above.kind() != LineKind::Note)
+        .map(|above| above.text().to_owned())
         .collect();
-    let first = copied.iter().rposition(|text| !text.trim().is_empty());
+    let first = copied.iter().rposition(|copy| !copy.trim().is_empty());
     copied.truncate(first.map_or(0, |first| first + 1));
     copied.reverse();
     copied.push(copied_line(text.text(line), text.exercise(line)));
@@ -262,9 +263,9 @@ fn means_the_same(
 
 fn shown<'a, 'p>(resolved: &'a Resolved<'p>) -> Vec<(Place, &'a ResolvedExercise<'p>)> {
     let weeks = resolved.weeks().iter().enumerate();
-    let days = weeks.flat_map(|(week, days)| {
-        let days = days.days().iter().enumerate();
-        days.map(move |(day, resolved)| ((week, day), resolved))
+    let days = weeks.flat_map(|(week, resolved_week)| {
+        let days = resolved_week.days().iter().enumerate();
+        days.map(move |(day, resolved_day)| ((week, day), resolved_day))
     });
     let exercises = days.flat_map(|(place, day)| {
         let exercises = day.exercises().iter();

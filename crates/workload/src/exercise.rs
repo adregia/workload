@@ -217,8 +217,8 @@ pub(crate) fn parse(text: &str, line_end: LineEnd) -> (ExerciseLine, Vec<SyntaxE
         // that the header has before it is still reported.
         let kind = SegmentKind::Header;
         let continuation = misplaced_continuation(text, &header_segment, kind, line_end);
-        let error = header::parse(text, open + 1).err();
-        let before = continuation.into_iter().chain(error);
+        let in_header = header::parse(text, open + 1).err();
+        let before = continuation.into_iter().chain(in_header);
         let before = before.filter(|error| error.start < open);
         errors.extend(before.min_by_key(|error| error.start));
         None
@@ -395,7 +395,7 @@ fn misplaced_continuation(
         let text_after = segment.span.end - rest.len();
         let line_start = text[..text_after]
             .rfind('\n')
-            .map_or(text_after, |at| at + 1);
+            .map_or(text_after, |line_break| line_break + 1);
         let before = segment.span.start..at;
         let before = class.and_then(|class| section(text, before, class).err());
         return Some(before.unwrap_or_else(|| {

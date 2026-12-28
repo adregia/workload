@@ -127,8 +127,8 @@ mod tests {
         let program = Program::from_json(&part(&out, "program"));
         assert_eq!(program, Ok(model(text, ParseMode::Extended)));
         assert_eq!(part(&out, "errors").to_string(), NO_ERRORS);
-        let out = resolve(text, EXERCISES, true).expect("the list is usable");
-        assert_eq!(part(&out, "errors").to_string(), NO_ERRORS);
+        let resolved = resolve(text, EXERCISES, true).expect("the list is usable");
+        assert_eq!(part(&resolved, "errors").to_string(), NO_ERRORS);
     }
 
     #[test]

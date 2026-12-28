@@ -121,7 +121,7 @@ fn each_schema_is_a_valid_draft_2020_12_schema() {
     for file in SCHEMAS
         .map(|schema| schema.file)
         .into_iter()
-        .chain([COMPLETED_WORKOUT])
+        .chain([COMPLETED_WORKOUT, ATHLETE_SETTINGS])
     {
         if let Err(error) = jsonschema::draft202012::meta::validate(&schema_json(file)) {
             panic!("{file}: at {:?}: {error}", error.instance_path().as_str());

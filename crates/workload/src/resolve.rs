@@ -97,6 +97,8 @@ use crate::model::json::{array, object};
 use crate::model::{Day, Entry, Heading, Location, Program, Section, Week};
 use crate::scan::{Trimmed, is_space_or_continuation, utf16_len};
 use crate::{CustomCall, Header, Progress, SectionKind, SetList, Variant};
+use repeats::PerInstance;
+use reuse::Reused;
 
 /// Semantic constraints expected by the resolver when a diagnostic is reported.
 #[non_exhaustive]
@@ -539,47 +541,47 @@ pub fn resolve<'p>(program: &'p Program, exercises: &ExerciseList) -> Resolved<'
     let updates = progressions::updates(&grid, &targets, &lines, &reused, &mut errors);
     let warmups = warmups::warmups(&grid, &lines, &reused);
     let descriptions = descriptions::descriptions(&grid, &targets, &mut errors);
-    let mut resolved = Vec::with_capacity(grid.instances.len());
+    // Each of these has one value for each instance, in the grid's order.
     let outputs = reused
         .into_iter()
         .zip(progressions.of_instances)
         .zip(updates)
         .zip(warmups);
-    for (index, (((reused, progress), update), warmup)) in outputs.enumerate() {
-        let instance = &grid.instances[index];
-        let line = &grid.lines[instance.line_index];
-        let target = reused
-            .instance_index
-            .map(|at| grid.instances[at].line_index);
-        let shown = !line.is_template_in(instance.week_index);
-        resolved.push(shown.then(|| ResolvedExercise {
-            entry: line.entry,
-            header: line.header,
-            identity: ExerciseKey::of(line.header, exercises),
-            reused: target.map(|target| grid.lines[target].entry),
-            set_lists: reused.set_lists,
-            progress,
-            progresses_over_range: progressions.is_over_range[index],
-            copied_progress: progressions.copied[index].map(|copied| CopiedProgress {
-                by: grid.lines[copied.by].entry,
-                from: ExerciseKey::of(grid.lines[copied.from].header, exercises),
-                here: copied.here,
-            }),
-            update,
-            warmup,
-            description: descriptions[index],
-            superset: lines[instance.line_index].superset,
-        }));
-    }
-    let mut resolved = resolved.into_iter();
+    let mut resolved: PerInstance<_> = (grid.instances.indexed().zip(outputs))
+        .map(|((index, instance), (((own, progress), update), warmup))| {
+            let line = &grid.lines[instance.line_index];
+            let Reused { target, set_lists } = own;
+            let target_line = target.map(|target| grid.instances[target].line_index);
+            // An instance of a template exercise isn't shown.
+            let shown = !line.is_template_in(instance.week_index);
+            shown.then(|| ResolvedExercise {
+                entry: line.entry,
+                header: line.header,
+                identity: ExerciseKey::of(line.header, exercises),
+                reused: target_line.map(|target_line| grid.lines[target_line].entry),
+                set_lists,
+                progress,
+                progresses_over_range: progressions.is_over_range[index],
+                copied_progress: progressions.copied[index].map(|copied| CopiedProgress {
+                    by: grid.lines[copied.by].entry,
+                    from: ExerciseKey::of(grid.lines[copied.from].header, exercises),
+                    here: copied.here,
+                }),
+                update,
+                warmup,
+                description: descriptions[index],
+                superset: lines[instance.line_index].superset,
+            })
+        })
+        .collect();
     let mut weeks = Vec::with_capacity(grid.weeks.len());
     for week in &grid.weeks {
         let mut days = Vec::with_capacity(week.days.len());
         for day in &week.days {
-            let exercises = resolved.by_ref().take(day.instances.len());
+            let shown = day.instances().filter_map(|index| resolved[index].take());
             days.push(ResolvedDay {
                 heading: day.heading,
-                exercises: exercises.flatten().collect(),
+                exercises: shown.collect(),
             });
         }
         weeks.push(ResolvedWeek {
@@ -606,7 +608,7 @@ fn unknown_names(
         let Some(header) = entry.header() else {
             continue;
         };
-        if grid.is_template(&ExerciseKey::of(header, exercises)) {
+        if grid.has_template_of(&ExerciseKey::of(header, exercises)) {
             continue;
         }
         if header
@@ -716,7 +718,8 @@ fn fold(name: &str) -> String {
     name.to_lowercase()
 }
 
-fn is_template(entry: &Entry) -> bool {
+/// Whether a line has `used: none`.
+fn is_unused(entry: &Entry) -> bool {
     entry.sections().iter().any(|section| {
         matches!(
             section.kind(),

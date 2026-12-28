@@ -219,7 +219,7 @@ pub(crate) fn hundredths(decimal: &Decimal) -> i64 {
     let (sign, digits) = text.strip_prefix('-').map_or((1, text), |rest| (-1, rest));
     let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
     assert!(fraction.len() <= 2, "the bound has at most two decimals");
-    let number = |text: &str| text.parse::<i64>().unwrap_or(0);
+    let number = |part: &str| part.parse::<i64>().unwrap_or(0);
     sign * (number(whole) * 100 + number(&format!("{fraction:0<2}")))
 }
 
@@ -349,9 +349,9 @@ pub(crate) fn state(program: &Program, resolved: &Resolved<'_>) -> State {
         }
     }
     let mut state = Vec::new();
-    for (week, resolved) in resolved.weeks().iter().enumerate() {
-        for (day, resolved) in resolved.days().iter().enumerate() {
-            for exercise in resolved.exercises() {
+    for (week, resolved_week) in resolved.weeks().iter().enumerate() {
+        for (day, resolved_day) in resolved_week.days().iter().enumerate() {
+            for exercise in resolved_day.exercises() {
                 state.push(instance((week, day), exercise, &written));
             }
         }
@@ -376,7 +376,7 @@ fn instance(
             supplied.filter(|_| !none).copied()
         });
         writer = supplied.map(|(_, entry)| entry);
-        match (supplied.map(|(progress, _)| progress), progress) {
+        match (supplied.map(|(original, _)| original), progress) {
             (Some(supplied), Some(copied)) if same_kind(supplied, copied) => Runs::Yes,
             (Some(_), Some(_)) => Runs::AnotherKind,
             _ => Runs::No,
@@ -470,10 +470,10 @@ fn enter(
     performance: &Performance,
     athlete: Option<Athlete>,
 ) {
-    let sets = &performed.variations[performance.variation].1;
+    let performed_sets = &performed.variations[performance.variation].1;
     let entered: Vec<_> = (performance.sets.iter())
         .filter(|done| {
-            let mut load = sets[done.set].load;
+            let mut load = performed_sets[done.set].load;
             // A weight that rounds to 0 counts as not written.
             load = load.filter(|load| athlete.is_none_or(|a| a.loadable(*load).0 != 0.0));
             load.is_none()
@@ -557,11 +557,11 @@ fn changes(
         Runs::AnotherKind => return Err(OutOfScope),
     }
     let sets = &performed.variations[performance.variation].1;
-    let recorded: BTreeMap<usize, Done> = (performance.sets.iter())
+    let done_by_set: BTreeMap<usize, Done> = (performance.sets.iter())
         .map(|done| (done.set, *done))
         .collect();
     let sets: Vec<_> = (sets.iter().enumerate())
-        .map(|(index, set)| (set, recorded.get(&index)))
+        .map(|(index, set)| (set, done_by_set.get(&index)))
         .collect();
     let all = |reached: &dyn Fn(&Set, &Done) -> bool| {
         let mut sets = sets.iter();
@@ -584,14 +584,14 @@ fn changes(
             failures_needed,
             failed,
         } => {
-            let counted = |current, failed| {
+            let counted = |successes, failures| {
                 Some(Progression::Linear {
                     increase,
                     needed,
-                    current,
+                    current: successes,
                     decrease,
                     failures_needed,
-                    failed,
+                    failed: failures,
                 })
             };
             if succeeds {

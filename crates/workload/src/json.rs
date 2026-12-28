@@ -837,8 +837,8 @@ mod tests {
             vec![field("sled", 1), field("sled", 1)],
             vec![field("sled", 1), field("yoke", 2), field("sled", 3)],
         ];
-        for fields in repeated {
-            assert_eq!(Object::new(fields.clone()), None, "{fields:?}");
+        for with_repeat in repeated {
+            assert_eq!(Object::new(with_repeat.clone()), None, "{with_repeat:?}");
         }
         assert_eq!(Object::new(vec![]), Some(Object::default()));
     }

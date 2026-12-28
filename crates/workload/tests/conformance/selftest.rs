@@ -610,9 +610,9 @@ fn edits_are_in_the_order_of_the_text_and_leave_the_rest_as_the_input_has_it() {
         Ok(())
     );
     assert_eq!(check_untouched(input, input, &[]), Ok(()));
-    let differs = |at: &str, input: &str, written: &str| {
+    let differs = |at: &str, input_stretch: &str, written_stretch: &str| {
         Err(format!(
-            "written: before the edit of {at}, the text differs from the input\n  input:   {input:?}\n  written: {written:?}"
+            "written: before the edit of {at}, the text differs from the input\n  input:   {input_stretch:?}\n  written: {written_stretch:?}"
         ))
     };
     assert_eq!(

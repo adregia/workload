@@ -1122,13 +1122,13 @@ impl Call {
     fn parse(c: &mut Cursor<'_>, name: &str) -> Result<Self, SyntaxError> {
         let start = c.pos();
         c.advance(name.len());
-        let name = start..c.pos();
+        let name_span = start..c.pos();
         let mut arguments = Vec::new();
         let mut spans = CallSpans::default();
         c.skip_whitespace_and_continuations();
         if !c.eat("(") {
             return Ok(Self {
-                name,
+                name: name_span,
                 arguments,
                 spans,
             });
@@ -1165,7 +1165,7 @@ impl Call {
             after_comma = Some(c.pos());
         }
         Ok(Self {
-            name,
+            name: name_span,
             arguments,
             spans,
         })
@@ -1223,7 +1223,7 @@ impl Call {
 fn unreadable_argument(c: &Cursor<'_>, after_open: Option<usize>) -> Option<usize> {
     let rest = c.rest();
     let first = rest.chars().next()?;
-    let digit = |text: &str| text.starts_with(|c: char| c.is_ascii_digit());
+    let digit = |text: &str| text.starts_with(|start: char| start.is_ascii_digit());
     let after_first = &rest[first.len_utf8()..];
     match first {
         '.' | '-' if digit(after_first) || rest.starts_with("-.") => None,
@@ -1256,9 +1256,10 @@ fn argument(c: &mut Cursor<'_>) -> Result<Argument, SyntaxError> {
     }
     c.skip_whitespace_and_continuations();
     // The whitespace between a name and its `+` belongs to the name.
-    let name = match prompt {
-        true => &c.text()[name_start..before_plus],
-        false => name,
+    let name = if prompt {
+        &c.text()[name_start..before_plus]
+    } else {
+        name
     };
     Ok(Argument::Variable(StateVariable {
         name: name.to_owned(),
