@@ -6,6 +6,9 @@
 //! what it already said for everything else. An exercise reported as an error
 //! changes nothing.
 
+// Tables and end-to-end checks are long by nature; the limit is for the crates themselves.
+#![allow(clippy::too_many_lines)]
+
 mod reference;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -535,21 +538,25 @@ fn check_workout(
             if now.len() != expected.len() {
                 problems.push(("the rewritten program has other lines", String::new()));
             }
-            for (now, expected) in now.iter().zip(&expected) {
-                let differs = (&now.exercise, &now.kept, &now.variations, &now.progression)
-                    != (
-                        &expected.exercise,
-                        &expected.kept,
-                        &expected.variations,
-                        &expected.progression,
-                    );
+            for (found, wanted) in now.iter().zip(&expected) {
+                let differs = (
+                    &found.exercise,
+                    &found.kept,
+                    &found.variations,
+                    &found.progression,
+                ) != (
+                    &wanted.exercise,
+                    &wanted.kept,
+                    &wanted.variations,
+                    &wanted.progression,
+                );
                 if differs {
-                    let kind = if performed(&expected.exercise) {
+                    let kind = if performed(&wanted.exercise) {
                         "a performed exercise doesn't change as section 10 says"
                     } else {
                         "an exercise that wasn't performed changes"
                     };
-                    problems.push((kind, format!("expected {expected:?}\n     found {now:?}")));
+                    problems.push((kind, format!("expected {wanted:?}\n     found {found:?}")));
                 }
             }
         }
@@ -560,8 +567,8 @@ fn check_workout(
             String::new(),
         ));
     }
-    let templates = |text: &str| -> Vec<String> {
-        let lines = text.lines().filter(|line| line.contains("used: none"));
+    let templates = |program: &str| -> Vec<String> {
+        let lines = program.lines().filter(|line| line.contains("used: none"));
         lines.map(str::to_owned).collect()
     };
     if templates(text) != templates(written.text()) {
@@ -581,7 +588,7 @@ fn check_workout(
 }
 
 fn programs(
-    sets: &[&str],
+    first_line_sets: &[&str],
     progressions: &[&str],
     second_lines: &[&str],
     tails: &[&str],
@@ -593,7 +600,7 @@ fn programs(
     });
     let mut programs = Vec::new();
     for (header, template) in HEADERS {
-        for sets in sets {
+        for sets in first_line_sets {
             for progression in progressions {
                 for second in second_lines {
                     for tail in tails {

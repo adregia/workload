@@ -816,7 +816,7 @@ fn section_wide_parts(
         let after_separator = after.take();
         let unreadable = unreadable_token(c, Place::SectionWide).zip(after_separator);
         let modifier = section_wide_value(c).map_err(|error| match unreadable {
-            Some((token, after)) if error.start == start && !probing => {
+            Some((token, separator_end)) if error.start == start && !probing => {
                 let text = &c.text()[start..end];
                 let mut rest = Cursor::new(c.text(), start + token, end);
                 rest.skip_whitespace_and_continuations();
@@ -827,29 +827,29 @@ fn section_wide_parts(
                     return error;
                 }
                 SyntaxError {
-                    start: after,
-                    end: after,
+                    start: separator_end,
+                    end: separator_end,
                     ..error
                 }
             }
             _ => error,
         })?;
-        match (modifier, after_separator) {
-            (Some(modifier), _) => {
+        match modifier {
+            Some(modifier) => {
                 group.push(modifier);
                 group_spans.push(c.read_since(start));
             }
-            (None, after) if after.is_some() || group.is_empty() => {
+            None if after_separator.is_some() || group.is_empty() => {
                 // A part with no value is an error immediately after its
                 // separator.
                 let error = c.error(SetsExpected::SectionWideValue);
                 return Err(SyntaxError {
-                    start: after.unwrap_or(error.start),
-                    end: after.unwrap_or(error.end),
+                    start: after_separator.unwrap_or(error.start),
+                    end: after_separator.unwrap_or(error.end),
                     ..error
                 });
             }
-            (None, _) => {
+            None => {
                 groups.push(group);
                 spans.push(group_spans);
                 return Ok(Overrides {
@@ -984,7 +984,7 @@ fn unreadable_token(c: &Cursor<'_>, place: Place) -> Option<usize> {
         return None;
     }
     let word = rest
-        .find(|c: char| !is_word_character(c))
+        .find(|character: char| !is_word_character(character))
         .unwrap_or(rest.len());
     let first = rest.chars().next().map_or(0, char::len_utf8);
     Some(word.max(first))
@@ -995,7 +995,7 @@ fn parses(mut rest: Cursor<'_>, place: Place, or_a_word: bool) -> bool {
     rest.skip_whitespace_and_continuations();
     let text = rest.rest();
     let word = text
-        .find(|c: char| !is_word_character(c))
+        .find(|character: char| !is_word_character(character))
         .unwrap_or(text.len());
     let is_a_word = word > 0
         && !text.starts_with(|c: char| c.is_ascii_digit())
@@ -1171,9 +1171,9 @@ fn label(c: &mut Cursor<'_>) -> Result<Modifier, SyntaxError> {
     c.advance(1);
     let inside = c.pos();
     let rest = c.rest();
-    let stops = |(at, c): (usize, char)| {
-        if c != '\\' {
-            return LABEL_STOPS.contains(&c).then_some(at);
+    let stops = |(at, character): (usize, char)| {
+        if character != '\\' {
+            return LABEL_STOPS.contains(&character).then_some(at);
         }
         let after = rest[at + 1..].trim_start_matches([' ', '\t', '\r']);
         let ends_line = after.is_empty() || after.starts_with('\n');
@@ -1290,7 +1290,7 @@ fn bare_number(
     expected: SetsExpected,
 ) -> SyntaxError {
     let rest = c.rest();
-    let at_its_text = if rest.starts_with(|c: char| c.is_ascii_digit()) {
+    let at_its_text = if rest.starts_with(|digit: char| digit.is_ascii_digit()) {
         whole_number_alone_ahead(c)
     } else if plus {
         rest.starts_with(STRAY)
@@ -1307,13 +1307,16 @@ fn bare_number(
 /// Whether a whole number is at the cursor with no unit after it, and no `x`
 /// that would make it the count of a set group.
 fn whole_number_alone_ahead(c: &Cursor<'_>) -> bool {
-    let digits = c.rest().trim_start_matches(|c: char| c.is_ascii_digit());
+    let digits = c
+        .rest()
+        .trim_start_matches(|digit: char| digit.is_ascii_digit());
     let after = digits.trim_start_matches(is_space_or_continuation);
     let after = after.strip_prefix('+').unwrap_or(after);
     let counts = after
         .trim_start_matches(is_space_or_continuation)
         .starts_with('x');
-    let measured = digits.starts_with(|c: char| c.is_ascii_alphabetic() || c == '%' || c == '.');
+    let measured =
+        digits.starts_with(|unit: char| unit.is_ascii_alphabetic() || unit == '%' || unit == '.');
     !counts && !measured
 }
 

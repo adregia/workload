@@ -228,10 +228,10 @@ fn sum_gives_each_set_the_weight_used_plus_the_increase() {
         after(&source, &done),
         ["Keg Lift / 1x10 70lb, 1x10 60lb, 1x10 10lb / progress: sum(20, 10lb)"]
     );
-    let source = day(&["Keg Lift / 2x10 50lb / progress: sum(20, 10lb)"]);
+    let one_group = day(&["Keg Lift / 2x10 50lb / progress: sum(20, 10lb)"]);
     let same = keg_lift_at(&[(12, "40lb"), (9, "40lb")]);
     assert_eq!(
-        after(&source, &same),
+        after(&one_group, &same),
         ["Keg Lift / 2x10 50lb / progress: sum(20, 10lb)"]
     );
 }
@@ -388,14 +388,14 @@ fn an_exercise_that_copies_a_progression_gains_its_own_once_its_counters_differ(
             "Keg Lift / ...Log Lift / 105lb",
         ]
     );
-    let template = [
+    let counted = [
         "base: Log Lift / used: none / 3x5 100lb / progress: lp(5lb, 2, 0, 10lb)",
         "Keg Lift / ...base: Log Lift",
     ];
     assert_eq!(
-        after(&day(&template), &keg_lift(&[5, 5, 5])),
+        after(&day(&counted), &keg_lift(&[5, 5, 5])),
         [
-            template[0],
+            counted[0],
             "Keg Lift / ...base: Log Lift / progress: lp(5lb, 2, 1, 10lb)",
         ]
     );
@@ -459,19 +459,22 @@ fn dp_writes_the_bound_that_the_performed_variation_decides_on_every_line() {
 fn an_entered_weight_replaces_the_weight_of_its_set_on_every_line_before_the_change() {
     let next = "# Next\n## Heavy\nKeg Lift / 2x5 70% / 2x5 80lb+ / 2x5 100lb";
     let entered = keg_lift_at(&[(5, "100lb"), (5, "")]);
-    let source = |progress: &str| {
+    let with_progress = |progress: &str| {
         let line = format!("Keg Lift / 2x5 / progress: {progress}");
         format!("{}{next}", day(&[&line]))
     };
     assert_eq!(
-        after(&source("sum(90, 5lb)"), &entered),
+        after(&with_progress("sum(90, 5lb)"), &entered),
         [
             "Keg Lift / 1x5 100lb, 1x5 / progress: sum(90, 5lb)",
             "Keg Lift / 1x5 100lb, 1x5 70% / 1x5 100lb+, 1x5 80lb+ / 2x5 100lb",
         ]
     );
-    let next = "# Next\n## Heavy\nKeg Lift / 1x5 70%, 1x5 80lb+";
-    let source = format!("{}{next}", day(&["Keg Lift / 2x5 / progress: lp(5lb)"]));
+    let one_variation = "# Next\n## Heavy\nKeg Lift / 1x5 70%, 1x5 80lb+";
+    let source = format!(
+        "{}{one_variation}",
+        day(&["Keg Lift / 2x5 / progress: lp(5lb)"])
+    );
     assert_eq!(
         after(&source, &entered),
         [
@@ -578,10 +581,10 @@ fn a_line_written_out_keeps_everything_but_its_weeks_and_shared_scripts() {
 #[test]
 fn a_line_written_out_takes_its_descriptions_and_the_line_break_there() {
     let line = "Log Lift[1-2] / ...Keg Lift / progress: lp(5lb)";
-    let source = format!(
+    let described = format!(
         "# 1\n## Heavy\n{LIGHTER}\n\n// Slow\n/// Mine\n\n// Tall\n{line}\n# 2\r\n## Heavy\r\n{HEAVIER}\r\n\r\n// Far\r\nSled Drag / 1x1"
     );
-    let written_text = written(&source, &log_lift(&[5, 5, 5]));
+    let written_text = written(&described, &log_lift(&[5, 5, 5]));
     assert_eq!(written_text.errors, []);
     assert_eq!(
         written_text.text(),
@@ -598,14 +601,14 @@ fn a_line_written_out_takes_its_descriptions_and_the_line_break_there() {
 #[test]
 fn a_line_written_out_keeps_its_place_and_writes_out_the_repeated_lines_it_would_pass() {
     let repeated = "Log Lift[1-3] / ...Keg Lift / progress: lp(5lb)";
-    let source = weeks(&[
+    let at_the_start = weeks(&[
         &[repeated, LIGHTER, "Sled Drag[1-3] / 1x1"],
         &["Yoke Walk / 1x2", HEAVIER],
         &[HEAVIER],
     ]);
     let done = log_lift(&[5, 5, 5]);
     assert_eq!(
-        after(&source, &done),
+        after(&at_the_start, &done),
         [
             "Log Lift / ...Keg Lift / 105lb / progress: lp(5lb)",
             LIGHTER,
@@ -619,7 +622,7 @@ fn a_line_written_out_keeps_its_place_and_writes_out_the_repeated_lines_it_would
             "Sled Drag / 1x1",
         ]
     );
-    let source = weeks(&[
+    let at_the_end = weeks(&[
         &[
             LIGHTER,
             "Yoke Walk / 1x2",
@@ -631,7 +634,7 @@ fn a_line_written_out_keeps_its_place_and_writes_out_the_repeated_lines_it_would
         &["base: Keg Lift / used: none / 1x1", HEAVIER],
     ]);
     assert_eq!(
-        after(&source, &done),
+        after(&at_the_end, &done),
         [
             LIGHTER,
             "Yoke Walk / 1x2",
@@ -929,8 +932,8 @@ fn set_groups_are_edited_only_while_the_text_edited_so_far_still_parses() {
     let target = super::own_meaning("Keg Lift / 3x6 / 105lb").expect("the line parses");
     let edits = own_lists(text, &line, &target, &super::own_meaning);
     assert_eq!(apply(text, &edits), "Keg Lift / 3x6 / 105lb");
-    let edits = own_lists(text, &line, &target, &|_| None);
-    assert_eq!(apply(text, &edits), "Keg Lift / 3x5 / 105lb");
+    let weight_only = own_lists(text, &line, &target, &|_| None);
+    assert_eq!(apply(text, &weight_only), "Keg Lift / 3x5 / 105lb");
 }
 
 #[test]
@@ -954,17 +957,17 @@ fn a_workout_on_a_week_or_day_the_program_doesnt_have_changes_nothing() {
 #[test]
 fn edits_that_meet_at_one_place_are_made_in_the_order_of_the_text() {
     let reused = "Keg Lift / 2x5 / 3x5 / progress: lp(5lb)";
-    let source = day(&[reused, "Log Lift / ...Keg Lift/80lb"]);
+    let reusing = day(&[reused, "Log Lift / ...Keg Lift/80lb"]);
     assert_eq!(
-        after(&source, &log_lift(&[5, 5])),
+        after(&reusing, &log_lift(&[5, 5])),
         [
             reused,
             "Log Lift / ...Keg Lift / 2x5 85lb / 2x5 85lb, 1x5 80lb"
         ]
     );
-    let source = day(&["Keg Lift / 2x5/100lb / 3x5 / progress: lp(5lb)"]);
+    let own = day(&["Keg Lift / 2x5/100lb / 3x5 / progress: lp(5lb)"]);
     assert_eq!(
-        after(&source, &keg_lift(&[5, 5])),
+        after(&own, &keg_lift(&[5, 5])),
         ["Keg Lift / 2x5 105lb / 2x5 105lb, 1x5 100lb / progress: lp(5lb)"]
     );
     let counted = "Keg Lift / 2x5 / 3x5 / progress: lp(5lb, 2, 1)";
@@ -1010,10 +1013,10 @@ fn two_days(first: &str) -> String {
 }
 
 fn changed(source: &str, completed: &str) -> Vec<(usize, String)> {
-    let before = source.lines();
-    let after = written(source, completed);
-    assert_eq!(after.errors, [], "{source}");
-    let lines = before.zip(after.text().lines()).enumerate();
+    let source_lines = source.lines();
+    let written_text = written(source, completed);
+    assert_eq!(written_text.errors, [], "{source}");
+    let lines = source_lines.zip(written_text.text().lines()).enumerate();
     let changed = lines.filter(|(_, (before, after))| before != after);
     changed
         .map(|(index, (_, after))| (index, after.to_owned()))
@@ -1055,28 +1058,28 @@ fn a_progression_is_copied_from_the_reuse_that_supplies_it() {
 #[test]
 fn a_reusing_line_keeps_whether_its_weight_is_asked_for() {
     let raised = "Keg Lift / 3x5 105lb+ / progress: lp(5lb)";
-    let source = day(&[
+    let plain = day(&[
         "Keg Lift / 3x5 100lb+ / progress: lp(5lb)",
         "Log Lift / ...Keg Lift",
     ]);
     assert_eq!(
-        after(&source, &keg_lift(&[5, 5, 5])),
+        after(&plain, &keg_lift(&[5, 5, 5])),
         [raised, "Log Lift / ...Keg Lift / 100lb+"]
     );
-    let source = day(&[
+    let timed = day(&[
         "Keg Lift / 3x5 100lb+ / progress: lp(5lb)",
         "Log Lift / 60s / ...Keg Lift",
     ]);
     assert_eq!(
-        after(&source, &keg_lift(&[5, 5, 5])),
+        after(&timed, &keg_lift(&[5, 5, 5])),
         [raised, "Log Lift / 60s / ...Keg Lift / 3x5 100lb+ 60s"]
     );
-    let source = day(&[
+    let partly_asked = day(&[
         "Keg Lift / 1x5 100lb+, 2x5 100lb / progress: lp(5lb)",
         "Log Lift / ...Keg Lift",
     ]);
     assert_eq!(
-        after(&source, &keg_lift(&[5, 5, 5])),
+        after(&partly_asked, &keg_lift(&[5, 5, 5])),
         [
             "Keg Lift / 1x5 105lb+, 2x5 105lb / progress: lp(5lb)",
             "Log Lift / ...Keg Lift / 1x5 100lb+, 2x5 100lb"
@@ -1086,21 +1089,21 @@ fn a_reusing_line_keeps_whether_its_weight_is_asked_for() {
 
 #[test]
 fn a_set_variation_with_no_sets_keeps_its_place_when_its_line_is_reprinted() {
-    let source = day(&[
+    let reusing = day(&[
         "Keg Lift / 2x5 100lb / 0x5 / progress: dp(5lb, 5, 10)",
         "Log Lift / ...Keg Lift",
     ]);
     assert_eq!(
-        after(&source, &keg_lift(&[5, 5])),
+        after(&reusing, &keg_lift(&[5, 5])),
         [
             "Keg Lift / 2x6 100lb / 0x5 / progress: dp(5lb, 5, 10)",
             "Log Lift / ...Keg Lift / 2x5 100lb / 0x1"
         ]
     );
-    let source = day(&["Keg Lift / 3x5 / 0x5, 100lb / progress: lp(5lb)"]);
+    let own = day(&["Keg Lift / 3x5 / 0x5, 100lb / progress: lp(5lb)"]);
     let done = with_weights("1", &[(5, "110lb"), (5, ""), (5, "")]);
     assert_eq!(
-        after(&source, &session(1, 1, &[did("keg lift", &done)])),
+        after(&own, &session(1, 1, &[did("keg lift", &done)])),
         ["Keg Lift / 1x5 115lb, 2x5 105lb / 0x1 / progress: lp(5lb)"]
     );
 }
@@ -1223,9 +1226,9 @@ fn with_settings_a_percentage_is_taken_of_the_one_rep_max() {
         ("1x5 100lb", "lp(5lb, 1, 0, 5%, 1, 0)", 0, "1x5 85lb"),
         ("1x5", "lp(5lb, 1, 0, 5%, 1, 0)", 0, "1x5 -5%"),
     ];
-    for (sets, progress, reps, expected) in cases {
+    for (planned, progress, reps, expected) in cases {
         let line = |sets: &str| format!("Keg Lift / {sets} / progress: {progress}");
-        assert_eq!(settled_line(&line(sets), &[(reps, "")]), line(expected));
+        assert_eq!(settled_line(&line(planned), &[(reps, "")]), line(expected));
     }
 }
 
@@ -1306,15 +1309,15 @@ fn an_exercise_the_settings_do_not_list_has_no_one_rep_max_and_loads_every_weigh
         ("1x5 100lb", lowers, 0, ""),
         ("1x5 60%", "lp(5lb, 1, 0, 5lb, 1, 0)", 0, ""),
     ] {
-        let (errors, lines) = given(sets, progress, reps, used);
+        let (refusal, unchanged) = given(sets, progress, reps, used);
         let expected =
             "exercises[0]: expected a one-rep max for the exercise in the athlete's settings";
-        assert_eq!(errors, [expected], "{sets} {progress}");
-        assert_eq!(lines, [line(sets, progress)]);
+        assert_eq!(refusal, [expected], "{sets} {progress}");
+        assert_eq!(unchanged, [line(sets, progress)]);
     }
     let elsewhere = "# Base\n## Heavy\nKeg Lift / 1x5 100lb / progress: lp(5lb)\n## Light\nKeg Lift / 1x5 60%\n";
-    let (errors, _) = settled(elsewhere, &keg_lift_at(&[(5, "")]), NOT_LISTED);
-    assert_eq!(errors.len(), 1, "another line needs the one-rep max");
+    let (refusal, _) = settled(elsewhere, &keg_lift_at(&[(5, "")]), NOT_LISTED);
+    assert_eq!(refusal.len(), 1, "another line needs the one-rep max");
 }
 
 #[test]
@@ -1364,10 +1367,10 @@ fn a_reusing_line_cant_mix_weights_and_percentages_over_a_section_wide_weight() 
     let given = IN_POUNDS.replace("keg lift", "log lift");
     let reusing = "Log Lift / ...Keg Lift / 60%";
     let wide = "Keg Lift / 2x5 / 100lb / progress: sum(8, 2%)";
-    let (errors, lines) = settled(&day(&[wide, reusing]), &log_lift, &given);
+    let (refusal, unchanged) = settled(&day(&[wide, reusing]), &log_lift, &given);
     let expected = "exercises[0]: expected a change that the text can say without changing another line's meaning";
-    assert_eq!(errors, [expected]);
-    assert_eq!(lines, [wide, reusing]);
+    assert_eq!(refusal, [expected]);
+    assert_eq!(unchanged, [wide, reusing]);
     let in_group = "Keg Lift / 2x5 100lb / progress: sum(8, 2%)";
     let (errors, lines) = settled(&day(&[in_group, reusing]), &log_lift, &given);
     assert_eq!(errors, NOTHING);

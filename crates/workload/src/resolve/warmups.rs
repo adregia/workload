@@ -27,26 +27,29 @@ use std::collections::HashMap;
 
 use super::Warmup;
 use super::properties::Properties;
-use super::repeats::Grid;
+use super::repeats::{Grid, InstanceIndex, PerInstance, PerLine};
 use super::reuse::Reused;
 
 pub(super) fn warmups<'p>(
     grid: &Grid<'p>,
-    lines: &[Properties<'p>],
-    reused: &[Reused],
-) -> Vec<Warmup<'p>> {
-    let written = |index: usize| lines[grid.instances[index].line_index].warmup.as_ref();
+    lines: &PerLine<Properties<'p>>,
+    reused: &PerInstance<Reused>,
+) -> PerInstance<Warmup<'p>> {
+    let written = |index: InstanceIndex| lines[grid.instances[index].line_index].warmup.as_ref();
+    // The first warmup that each exercise writes.
     let mut first = HashMap::new();
-    for index in 0..grid.instances.len() {
+    for index in grid.instances.indexes() {
         if let Some(warmup) = written(index) {
             first.entry(grid.identity(index)).or_insert(warmup);
         }
     }
+    // For an exercise on a day number: its instance in the latest week so
+    // far, and the warmup written there in the latest week so far.
     let mut last = HashMap::new();
     let mut last_written = HashMap::new();
     let mut resolved = Vec::with_capacity(grid.instances.len());
     let mut earlier = Vec::with_capacity(grid.instances.len());
-    for (index, instance) in grid.instances.iter().enumerate() {
+    for (index, instance) in grid.instances.indexed() {
         let identity = grid.identity(index);
         let key = (identity, instance.day_index);
         earlier.push(last.insert(key, index));
@@ -63,18 +66,21 @@ pub(super) fn warmups<'p>(
     }
     let mut copies = Copies {
         reused,
-        earlier: &earlier,
-        resolved,
+        earlier: earlier.into_iter().collect(),
+        resolved: resolved.into_iter().collect(),
     };
-    (0..grid.instances.len())
-        .map(|index| copies.of(index))
-        .collect()
+    let warmups = grid.instances.indexes().map(|index| copies.of(index));
+    warmups.collect()
 }
 
 struct Copies<'a, 'p> {
-    reused: &'a [Reused],
-    earlier: &'a [Option<usize>],
-    resolved: Vec<Option<Warmup<'p>>>,
+    reused: &'a PerInstance<Reused>,
+    /// For each instance, the instance of its exercise on the same day number
+    /// in the nearest earlier week.
+    earlier: PerInstance<Option<InstanceIndex>>,
+    /// The warmup of each instance, where one is settled: before any copying,
+    /// that's the warmup its exercise writes.
+    resolved: PerInstance<Option<Warmup<'p>>>,
 }
 
 impl<'p> Copies<'_, 'p> {
@@ -84,11 +90,11 @@ impl<'p> Copies<'_, 'p> {
     /// default warmup, which terminates a chain that leads back to itself.
     /// The chain is walked with an explicit stack, so its length is bounded
     /// by memory rather than by the call stack.
-    fn of(&mut self, index: usize) -> Warmup<'p> {
+    fn of(&mut self, index: InstanceIndex) -> Warmup<'p> {
         let mut pending = Vec::new();
         self.start(index, &mut pending);
         while let Some(&top) = pending.last() {
-            let target = self.reused[top].instance_index;
+            let target = self.reused[top].target;
             if self.start_any(target, &mut pending) {
                 continue;
             }
@@ -108,11 +114,15 @@ impl<'p> Copies<'_, 'p> {
 
     /// Pushes an instance whose warmup is unresolved onto the stack, and
     /// returns whether it pushed one.
-    fn start_any(&mut self, index: Option<usize>, pending: &mut Vec<usize>) -> bool {
+    fn start_any(
+        &mut self,
+        index: Option<InstanceIndex>,
+        pending: &mut Vec<InstanceIndex>,
+    ) -> bool {
         index.is_some_and(|index| self.start(index, pending))
     }
 
-    fn start(&mut self, index: usize, pending: &mut Vec<usize>) -> bool {
+    fn start(&mut self, index: InstanceIndex, pending: &mut Vec<InstanceIndex>) -> bool {
         let starts = self.resolved[index].is_none();
         if starts {
             self.resolved[index] = Some(Warmup::Default);

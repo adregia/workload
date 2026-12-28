@@ -12,7 +12,7 @@ setup: && wasm-bindgen
     cargo install --locked cargo-llvm-cov cargo-deny cargo-insta cargo-fuzz
 
 # Run every CI check except the minimum-Rust-version build and fuzzing.
-check: fmt-check lint coverage conformance schema guide oracle-selftest wasm-test upstream-names core-deps versions deny
+check: fmt-check lint test coverage wasm-test upstream-names core-deps versions deny
 
 # Format the code.
 fmt:
@@ -26,7 +26,7 @@ fmt-check:
 lint:
     cargo clippy --workspace --all-targets -- -D warnings
 
-# Run tests.
+# Run every test, the examples in doc comments included.
 test:
     cargo test --workspace --locked
 

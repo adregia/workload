@@ -2,6 +2,9 @@
 //! every rule declared in `conformance/rules.json` is cited by at least one
 //! case. See the repository README for the case format.
 
+// Tables and end-to-end checks are long by nature; the limit is for the crates themselves.
+#![allow(clippy::too_many_lines)]
+
 mod actual;
 #[path = "../common/mod.rs"]
 mod common;
@@ -266,9 +269,9 @@ fn cases(root: &Path, failures: &mut Vec<String>) -> Vec<PathBuf> {
         }
     }
     let mut cases = Vec::new();
-    for (case, parts) in parts {
+    for (case, present) in parts {
         let name = repo_relative(root, &case);
-        match parts {
+        match present {
             Parts {
                 input: true,
                 expectation: true,
@@ -331,7 +334,7 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
     let mut exercises = None;
     let mut equipment = None;
     let mut resolution = Vec::new();
-    let mut written = None;
+    let mut expected_written = None;
     for (key, value) in object.fields() {
         match key.as_str() {
             "rules" => check_rules(value, rules, cited, &mut messages),
@@ -349,7 +352,7 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
             "equipment" => equipment = Some(equipment_names(value, &mut messages)),
             "resolution" | "resolved" => resolution.push((key.clone(), value.clone())),
             "written" => match value {
-                Value::String(text) => written = Some(text.clone()),
+                Value::String(text) => expected_written = Some(text.clone()),
                 _ => messages.push(format!("written: expected a string, found {value}")),
             },
             "note" if matches!(value, Value::String(_)) => {}
@@ -407,7 +410,7 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
     if exercises.is_none() {
         let needing = resolution.iter().map(|(key, _)| key.as_str());
         let needing = needing.chain(equipment.as_ref().map(|_| "equipment"));
-        for key in needing.chain(written.as_ref().map(|_| "written")) {
+        for key in needing.chain(expected_written.as_ref().map(|_| "written")) {
             messages.push(format!(
                 "`{key}` needs `exercises`, the exercise list that the resolver gets"
             ));
@@ -454,9 +457,9 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
             "",
             &mut messages,
         );
-        if let (Some(workout), Some(expected)) = (workout, written) {
+        if let (Some(workout), Some(expected_written)) = (workout, expected_written) {
             let written = workload::write_back(&parse.tree, &resolved, &workout, settings.as_ref());
-            check_written(&input, &written, &expected, &mut messages);
+            check_written(&input, &written, &expected_written, &mut messages);
         }
     }
     messages
@@ -530,7 +533,7 @@ fn exercise_list(value: &Value, messages: &mut Vec<String>) -> Vec<Exercise> {
                 let fields = object.fields().iter();
                 let mut values = fields
                     .filter(|(name, _)| name == key)
-                    .map(|(_, value)| value);
+                    .map(|(_, found)| found);
                 values.next().filter(|_| object.fields().len() == 2)
             };
             let Some(Value::String(name)) = field("name") else {

@@ -13,14 +13,14 @@ pub(crate) fn match_expectation(
 ) {
     match (expected, actual) {
         (Value::Object(expected_object), Value::Object(actual_object)) => {
-            for (key, expected) in expected_object.fields() {
+            for (key, expected_field) in expected_object.fields() {
                 let at = if path.is_empty() {
                     key.clone()
                 } else {
                     format!("{path}.{key}")
                 };
                 match actual.get(key) {
-                    Some(actual) => match_expectation(expected, actual, &at, messages),
+                    Some(actual) => match_expectation(expected_field, actual, &at, messages),
                     None => {
                         let fields = actual_object.fields().iter();
                         let keys: Vec<_> = fields.map(|(k, _)| k.as_str()).collect();
@@ -35,8 +35,10 @@ pub(crate) fn match_expectation(
         (Value::Array(expected_items), Value::Array(actual_items))
             if expected_items.len() == actual_items.len() =>
         {
-            for (index, (expected, actual)) in expected_items.iter().zip(actual_items).enumerate() {
-                match_expectation(expected, actual, &format!("{path}[{index}]"), messages);
+            for (index, (expected_item, actual_item)) in
+                expected_items.iter().zip(actual_items).enumerate()
+            {
+                match_expectation(expected_item, actual_item, &format!("{path}[{index}]"), messages);
             }
         }
         (Value::Array(expected_items), Value::Array(actual_items)) => messages.push(format!(

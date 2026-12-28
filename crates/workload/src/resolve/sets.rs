@@ -206,8 +206,8 @@ fn reps_with_second_item(group: &SetGroup) -> (u32, Option<u32>, bool) {
     if reps.is_amrap() {
         return (min, max, amrap);
     }
-    let with_digits = |reps: u32| {
-        let joined = format!("{reps}{second_count}");
+    let with_digits = |count: u32| {
+        let joined = format!("{count}{second_count}");
         joined.parse().unwrap_or(u32::MAX)
     };
     match max {

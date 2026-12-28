@@ -13,7 +13,7 @@
 //! - What a line's properties mean for the other lines of its exercise, and
 //!   for a line that reuses it, is documented in `progressions` and `warmups`.
 
-use super::repeats::Grid;
+use super::repeats::{Grid, PerLine};
 use super::{LineSets, Warmup, WarmupLists, variations};
 use crate::model::{Entry, Section};
 use crate::{CustomCall, Progress, PropertyValue, SectionKind};
@@ -43,7 +43,7 @@ pub(super) struct Written<'p, T> {
     pub(super) section: &'p Section,
 }
 
-pub(super) fn of_lines<'p>(grid: &Grid<'p>) -> Vec<Properties<'p>> {
+pub(super) fn of_lines<'p>(grid: &Grid<'p>) -> PerLine<Properties<'p>> {
     let lines = grid.lines.iter().map(|placed| {
         let mut properties = Properties::default();
         let mut warmup_sets = Vec::new();

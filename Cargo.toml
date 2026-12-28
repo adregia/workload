@@ -21,6 +21,9 @@ unreachable_pub = "warn"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+match_bool = "warn"
+shadow_unrelated = "warn"
+too_many_lines = "warn"
 
 [profile.wasm]
 inherits = "release"

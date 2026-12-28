@@ -65,9 +65,9 @@
 //!   **(pending)** Whether that check reaches a repeated copy of the line in
 //!   another week. Until then, it doesn't.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use super::repeats::{Grid, PlacedLine};
+use super::repeats::{Grid, GridDay, Identity, PerInstance, PerLine, PlacedLine};
 use super::reuse::{Described, Targets};
 use super::{ResolveExpected, current, line_error};
 use crate::annotation::reuse_in_heading;
@@ -86,16 +86,68 @@ pub(super) fn descriptions<'p>(
     grid: &Grid<'p>,
     targets: &Targets<'_>,
     errors: &mut Vec<Diagnostic>,
-) -> Vec<Option<&'p str>> {
-    let of_lines: Vec<_> = grid.lines.iter().map(|placed| own(placed.entry)).collect();
+) -> PerInstance<Option<&'p str>> {
+    let of_lines: PerLine<_> = grid.lines.iter().map(|placed| own(placed.entry)).collect();
+    let sources = sources(grid, &of_lines);
+    let above: PerLine<_> = (grid.lines.iter())
+        .map(|line| reuse_above_heading(grid, line))
+        .collect();
+    let mut reported = HashSet::new();
+    let descriptions = grid.instances.indexed().map(|(index, instance)| {
+        let line = &grid.lines[instance.line_index];
+        let above = above[instance.line_index].as_ref();
+        let above = above.filter(|_| instance.week_index == line.week_index);
+        // The instance's description is either a reuse or text, never both.
+        let (reuse, text) = match sources[index] {
+            Some(Source::Reuse(reuse)) => (Some(reuse), None),
+            Some(Source::Text(text)) => (None, Some(text)),
+            None => (None, None),
+        };
+        let Some(target) = reuse.map(DescriptionReuse::target).or(above) else {
+            return text;
+        };
+        let Some(found) = targets.described(grid, instance, target) else {
+            // A reuse that names nothing is shown as the text it's written as.
+            return reuse.map(DescriptionReuse::text).or(text);
+        };
+        let (is_self, source) = match found {
+            Described::Instance(described) => (described == index, sources[described]),
+            Described::UnplacedLine(line_index) => (false, of_lines[line_index]),
+        };
+        let expected = match source {
+            _ if is_self => ResolveExpected::TargetOtherThanSelf,
+            Some(Source::Reuse(_)) => ResolveExpected::DescriptionWithoutReuse,
+            Some(Source::Text(described)) if reuse.is_some() => return Some(described),
+            None if reuse.is_some() => return None,
+            // A reuse above the line's heading only checks the line.
+            _ => return text,
+        };
+        if reported.insert(instance.line_index) {
+            let header = line.entry.header_text().between_spaces();
+            let week_index = Some(instance.week_index);
+            errors.push(line_error(line.entry, header, expected, week_index));
+        }
+        None
+    });
+    descriptions.collect()
+}
+
+/// The description that each instance has before any reuse is followed: its
+/// line's own, or else the one that its exercise has on the same day number
+/// in the nearest earlier week.
+fn sources<'p>(
+    grid: &Grid<'p>,
+    of_lines: &PerLine<Option<Source<'p>>>,
+) -> PerInstance<Option<Source<'p>>> {
     // For each day number, the description that each exercise has there in
     // the nearest earlier week.
-    let mut nearest: Vec<HashMap<usize, Option<Source<'p>>>> = Vec::new();
-    let mut sources = vec![None; grid.instances.len()];
-    let mut in_own_week = vec![None; grid.lines.len()];
+    let mut nearest: Vec<HashMap<Identity, Option<Source<'p>>>> = Vec::new();
+    let mut sources: PerInstance<_> = grid.instances.iter().map(|_| None).collect();
+    let mut in_own_week: PerLine<_> = grid.lines.iter().map(|_| None).collect();
     for week in &grid.weeks {
+        // A week with fewer days ends what the days it lacks hand down.
         nearest.resize_with(week.days.len(), HashMap::new);
-        for index in week.days.iter().flat_map(|day| day.instances.clone()) {
+        for index in week.days.iter().flat_map(GridDay::instances) {
             let instance = &grid.instances[index];
             let line = &grid.lines[instance.line_index];
             if instance.week_index < line.week_index {
@@ -111,52 +163,14 @@ pub(super) fn descriptions<'p>(
             }
         }
     }
-    for (index, instance) in grid.instances.iter().enumerate() {
+    // A copy repeated into a week before its line's own has what the line has
+    // in its own week.
+    for (index, instance) in grid.instances.indexed() {
         if instance.week_index < grid.lines[instance.line_index].week_index {
             sources[index] = in_own_week[instance.line_index];
         }
     }
-    let above: Vec<_> = (grid.lines.iter())
-        .map(|line| reuse_above_heading(grid, line))
-        .collect();
-    let mut reported = vec![false; grid.lines.len()];
-    let instances = grid.instances.iter().enumerate();
-    instances
-        .map(|(index, instance)| {
-            let line = &grid.lines[instance.line_index];
-            let above = above[instance.line_index].as_ref();
-            let above = above.filter(|_| instance.week_index == line.week_index);
-            let (own, inherited) = match sources[index] {
-                Some(Source::Reuse(reuse)) => (Some(reuse), None),
-                Some(Source::Text(text)) => (None, Some(text)),
-                None => (None, None),
-            };
-            let Some(reuse) = own.map(DescriptionReuse::target).or(above) else {
-                return inherited;
-            };
-            let Some(found) = targets.described(grid, instance, reuse) else {
-                return own.map(DescriptionReuse::text).or(inherited);
-            };
-            let (is_self, source) = match found {
-                Described::Instance(found) => (found == index, sources[found]),
-                Described::UnplacedLine(line_index) => (false, of_lines[line_index]),
-            };
-            let expected = match source {
-                _ if is_self => ResolveExpected::TargetOtherThanSelf,
-                Some(Source::Reuse(_)) => ResolveExpected::DescriptionWithoutReuse,
-                Some(Source::Text(text)) if own.is_some() => return Some(text),
-                None if own.is_some() => return None,
-                _ => return inherited,
-            };
-            if !reported[instance.line_index] {
-                reported[instance.line_index] = true;
-                let found = line.entry.header_text().between_spaces();
-                let week_index = Some(instance.week_index);
-                errors.push(line_error(line.entry, found, expected, week_index));
-            }
-            None
-        })
-        .collect()
+    sources
 }
 
 /// The reuse that the description of the heading above a line parses as, when

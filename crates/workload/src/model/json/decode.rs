@@ -243,30 +243,30 @@ fn front_matter(value: &Value, path: &Path<'_>) -> Result<FrontMatter, JsonError
 }
 
 fn check_order(path: &Path<'_>, mut last: u32, weeks: &[Week]) -> Result<(), JsonError> {
-    let mut check = |path: &Path<'_>, span: Span| {
+    let mut check = |item_path: &Path<'_>, span: Span| {
         let start = span.start.line;
         if start <= last {
             let message =
                 format!("starts on line {start}, but the one before it ends on line {last}");
-            return Err(path.key("span").error(message));
+            return Err(item_path.key("span").error(message));
         }
         last = span.end.line;
         Ok(())
     };
-    for (index, week) in weeks.iter().enumerate() {
-        let path = path.index(index);
+    for (week_index, week) in weeks.iter().enumerate() {
+        let path = path.index(week_index);
         if let Some(heading) = &week.heading {
             check(&path.key("heading"), heading.span)?;
         }
         let path = path.key("days");
-        for (index, day) in week.days.iter().enumerate() {
-            let path = path.index(index);
+        for (day_index, day) in week.days.iter().enumerate() {
+            let path = path.index(day_index);
             if let Some(heading) = &day.heading {
                 check(&path.key("heading"), heading.span)?;
             }
             let path = path.key("entries");
-            for (index, entry) in day.entries.iter().enumerate() {
-                check(&path.index(index), entry.span)?;
+            for (entry_index, entry) in day.entries.iter().enumerate() {
+                check(&path.index(entry_index), entry.span)?;
             }
         }
     }
@@ -275,9 +275,11 @@ fn check_order(path: &Path<'_>, mut last: u32, weeks: &[Week]) -> Result<(), Jso
 
 fn week(value: &Value, path: &Path<'_>) -> Result<Week, JsonError> {
     let [heading, days] = object(value, path, ["heading", "days"])?;
-    let heading = optional(heading, &path.key("heading"), |value, path| {
-        self::heading(value, path, "#")
-    })?;
+    let heading = optional(
+        heading,
+        &path.key("heading"),
+        |heading_value, heading_path| self::heading(heading_value, heading_path, "#"),
+    )?;
     let days_path = path.key("days");
     let days = items(days, &days_path, day)?;
     let slots = days.iter().map(|day| Slot {
@@ -290,9 +292,11 @@ fn week(value: &Value, path: &Path<'_>) -> Result<Week, JsonError> {
 
 fn day(value: &Value, path: &Path<'_>) -> Result<Day, JsonError> {
     let [heading, entries] = object(value, path, ["heading", "entries"])?;
-    let heading = optional(heading, &path.key("heading"), |value, path| {
-        self::heading(value, path, "##")
-    })?;
+    let heading = optional(
+        heading,
+        &path.key("heading"),
+        |heading_value, heading_path| self::heading(heading_value, heading_path, "##"),
+    )?;
     let entries = items(entries, &path.key("entries"), entry)?;
     Ok(Day::new(heading, entries))
 }
@@ -360,8 +364,8 @@ fn heading(value: &Value, path: &Path<'_>, marker: &str) -> Result<Heading, Json
         return Err(name_path.error(message));
     }
     let descriptions_path = path.key("descriptions");
-    let descriptions = items(descriptions, &descriptions_path, |value, path| {
-        description(value, path, Gap::JoinsDescriptions)
+    let descriptions = items(descriptions, &descriptions_path, |item, item_path| {
+        description(item, item_path, Gap::JoinsDescriptions)
     })?;
     if descriptions.len() > 1 {
         let count = descriptions.len();
@@ -407,9 +411,11 @@ fn entry(value: &Value, path: &Path<'_>) -> Result<Entry, JsonError> {
             ))
         })?;
         let entry = Entry {
-            descriptions: items(descriptions, &path.key("descriptions"), |value, path| {
-                description(value, path, Gap::SeparatesDescriptions)
-            })?,
+            descriptions: items(
+                descriptions,
+                &path.key("descriptions"),
+                |item, item_path| description(item, item_path, Gap::SeparatesDescriptions),
+            )?,
             notes: items(notes, &path.key("notes"), note)?,
             ..moved
         };
@@ -442,14 +448,14 @@ fn written_entry(text: &str, ending: &str) -> Result<Entry, String> {
     }
 }
 
-fn moved(mut entry: Entry, start: Location) -> Option<Entry> {
+fn moved(mut entry: Entry, origin: Location) -> Option<Entry> {
     let place = |location: Location| {
         let column = if location.line == 1 {
-            start.column.checked_add(location.column)
+            origin.column.checked_add(location.column)
         } else {
             Some(location.column)
         };
-        let line = (start.line - 1).checked_add(location.line);
+        let line = (origin.line - 1).checked_add(location.line);
         line.zip(column)
             .map(|(line, column)| Location::new(line, column))
     };
@@ -572,12 +578,13 @@ fn check_written_back(
         .flat_map(Annotations::descriptions)
         .map(|description| (description.is_current(), description.content()))
         .collect();
-    if matches!(read[..], [(mark, held)] if mark == current && same_content(held, content)) {
+    if matches!(read[..], [(is_current, held)] if is_current == current && same_content(held, content))
+    {
         return Ok(());
     }
     let read = read
         .first()
-        .map_or(Value::Null, |(_, content)| encode_content(content));
+        .map_or(Value::Null, |(_, held)| encode_content(held));
     let message = format!("is not what a description can hold: {lines:?} holds {read}");
     Err(path.error(message))
 }
@@ -653,7 +660,7 @@ fn exact_keys(object: &Object, path: &Path<'_>, keys: &[&str]) -> Result<(), Jso
 pub(crate) fn known_keys(object: &Object, path: &Path<'_>, keys: &[&str]) -> Result<(), JsonError> {
     for (key, _) in object.fields() {
         if !keys.contains(&key.as_str()) {
-            let shape: Vec<_> = keys.iter().map(|key| format!("`{key}`")).collect();
+            let shape: Vec<_> = keys.iter().map(|known| format!("`{known}`")).collect();
             let message = format!("unknown key; expected only {}", shape.join(", "));
             return Err(path.key(key).error(message));
         }
@@ -684,7 +691,7 @@ pub(crate) fn items<'v, T>(
     };
     let values = values.iter().enumerate();
     values
-        .map(|(index, value)| read(value, &path.index(index)))
+        .map(|(index, item)| read(item, &path.index(index)))
         .collect()
 }
 
@@ -794,7 +801,7 @@ mod tests {
         match value {
             Value::Object(object) => {
                 let mut fields: Vec<_> = (object.fields().iter())
-                    .map(|(key, value)| (key.clone(), sorted(value)))
+                    .map(|(key, field)| (key.clone(), sorted(field)))
                     .collect();
                 fields.sort_by(|(a, _), (b, _)| a.cmp(b));
                 object_of(fields)
@@ -1247,20 +1254,20 @@ mod tests {
     #[test]
     fn a_note_is_one_line() {
         let path = "weeks.0.days.0.entries.0.notes.0.text";
-        let value = edited(
+        let two_lines = edited(
             "/// Felt fine.\nPlank",
             path,
             "Felt fine.\nSlept well.".into(),
         );
         assert_eq!(
-            error(&value),
+            error(&two_lines),
             rejected(
                 "weeks[0].days[0].entries[0].notes[0].text",
                 "holds a line break, but a note is one line"
             )
         );
-        let value = edited("/// Felt fine.\nPlank", path, "  Slept\rwell.\r".into());
-        let program = Program::from_json(&value).expect("a note of one line is read");
+        let one_line = edited("/// Felt fine.\nPlank", path, "  Slept\rwell.\r".into());
+        let program = Program::from_json(&one_line).expect("a note of one line is read");
         let entry = &program.weeks()[0].days()[0].entries()[0];
         assert_eq!(entry.notes()[0].text(), "  Slept\rwell.\r");
     }

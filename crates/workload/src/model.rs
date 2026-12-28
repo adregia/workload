@@ -865,9 +865,9 @@ mod tests {
         let program = program(source);
         let week = &program.weeks()[0];
         let heading = week.heading().unwrap();
-        let description = &heading.descriptions()[0];
-        assert_eq!(place(description.span()), ((1, 0), (4, 11)));
-        assert_eq!(description.content(), &text("Deload.\nGo easy."));
+        let above_heading = &heading.descriptions()[0];
+        assert_eq!(place(above_heading.span()), ((1, 0), (4, 11)));
+        assert_eq!(above_heading.content(), &text("Deload.\nGo easy."));
         assert_eq!(place(heading.notes()[0].span()), ((2, 0), (2, 14)));
         let entry = &week.days()[0].entries()[0];
         let description = &entry.descriptions()[0];

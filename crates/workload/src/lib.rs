@@ -5,6 +5,9 @@
 //! public Liftoscript documentation and behavior observed in an unmodified
 //! Liftosaur build. See the clean-implementation rule in the README.
 
+// Tables of cases are long by nature; the limit is for the crate's own code.
+#![cfg_attr(test, allow(clippy::too_many_lines))]
+
 mod amount;
 mod annotation;
 mod diagnostic;

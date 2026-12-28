@@ -270,15 +270,15 @@ fn exercise(value: &Value, path: &Path<'_>) -> Result<CompletedExercise, JsonErr
     let [label, names, equipment] = decode::object(identity, &identity_path, keys)?;
     let label = optional(label, &identity_path.key("label"), string)?;
     let names_path = identity_path.key("names");
-    let names = items(names, &names_path, |name, path| {
-        string(name, path).map(str::to_owned)
+    let names = items(names, &names_path, |item, item_path| {
+        string(item, item_path).map(str::to_owned)
     })?;
     if names.is_empty() {
         return Err(names_path.error("expected at least one name"));
     }
     let equipment_path = identity_path.key("equipment");
-    let equipment = items(equipment, &equipment_path, |name, path| {
-        Ok(optional(name, path, string)?.map(str::to_owned))
+    let equipment = items(equipment, &equipment_path, |item, item_path| {
+        Ok(optional(item, item_path, string)?.map(str::to_owned))
     })?;
     if equipment.len() != names.len() {
         return Err(equipment_path.error("expected one equipment for each name"));

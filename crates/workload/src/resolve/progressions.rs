@@ -99,7 +99,7 @@ use std::collections::{HashMap, HashSet};
 use std::mem::discriminant;
 
 use super::properties::{Properties, Written, WrittenProgress};
-use super::repeats::{Grid, Instance};
+use super::repeats::{Grid, Identity, Instance, InstanceIndex, LineIndex, PerInstance, PerLine};
 use super::reuse::{Lookup, Reused, Targets, reuses};
 use super::{ResolveExpected, line_error, section_error};
 use crate::diagnostic::Diagnostic;
@@ -107,23 +107,23 @@ use crate::scan::Trimmed;
 use crate::{CustomCall, CustomScript, Progress, Reuse, StateVariable};
 
 pub(super) struct Progressions<'p> {
-    pub(super) of_instances: Vec<Option<Cow<'p, Progress>>>,
-    pub(super) copied: Vec<Option<Copied>>,
+    pub(super) of_instances: PerInstance<Option<Cow<'p, Progress>>>,
+    pub(super) copied: PerInstance<Option<Copied>>,
     /// Whether the `dp` that each instance runs is one over a rep range.
-    pub(super) is_over_range: Vec<bool>,
+    pub(super) is_over_range: PerInstance<bool>,
 }
 
 pub(super) fn progressions<'p>(
     grid: &Grid<'p>,
     targets: &Targets<'_>,
-    lines: &[Properties<'p>],
-    reused: &[Reused],
+    lines: &PerLine<Properties<'p>>,
+    reused: &PerInstance<Reused>,
     errors: &mut Vec<Diagnostic>,
 ) -> Progressions<'p> {
     let kind = Kind {
-        of_line: |line_index: usize| lines[line_index].progress,
-        is_none: |own: &WrittenProgress<'p>| *own.progress == Progress::None,
-        script: |own: &WrittenProgress<'p>| match own.progress {
+        of_line: &|line_index| lines[line_index].progress,
+        is_none: &|own: &WrittenProgress<'p>| *own.progress == Progress::None,
+        script: &|own: &WrittenProgress<'p>| match own.progress {
             Progress::Custom(call) => script_of(grid, targets, call),
             _ => ScriptOf::None,
         },
@@ -136,30 +136,26 @@ pub(super) fn progressions<'p>(
         let Progress::Custom(call) = progress else {
             return Lookup::Found(Cow::Borrowed(progress));
         };
-        let custom = |identity: usize| match written(identity).map(|own| own.progress) {
-            Some(Progress::Custom(call)) => Some(call),
+        let custom = |identity| match written(identity).map(|first| first.progress) {
+            Some(Progress::Custom(first_call)) => Some(first_call),
             _ => None,
         };
         let script = with_script(call, |reuse| {
-            let found = targets.exercise(grid, reuse);
-            found.and_then(|identity| {
-                let found = custom(identity);
-                let through = |call| match reuses_sets(identity) {
-                    true => call,
-                    false => through_template(grid, targets, call, &custom),
-                };
-                Lookup::Found(found.map(through))
+            let named = targets.exercise(grid, reuse);
+            named.and_then(|identity| {
+                let supplier = script_supplier(grid, targets, identity, &custom, reuses_sets);
+                Lookup::Found(supplier)
             })
         });
-        script.and_then(|call| {
-            Lookup::Found(match call {
+        script.and_then(|with_script| {
+            Lookup::Found(match with_script {
                 Cow::Borrowed(_) => Cow::Borrowed(progress),
-                Cow::Owned(call) => Cow::Owned(Progress::Custom(call)),
+                Cow::Owned(changed) => Cow::Owned(Progress::Custom(changed)),
             })
         })
     });
-    let copied = (0..grid.instances.len()).map(|index| {
-        let ((by, from), copied, here) = shared.copied(grid, index)?;
+    let copied = grid.instances.indexes().map(|index| {
+        let (source, copied, here) = shared.copied(grid, index)?;
         let here = match here {
             None => Supplied::Nothing,
             Some(here) if discriminant(here.progress) == discriminant(copied.progress) => {
@@ -167,56 +163,63 @@ pub(super) fn progressions<'p>(
             }
             Some(_) => Supplied::AnotherKind,
         };
-        Some(Copied { by, from, here })
+        Some(Copied {
+            by: source.by,
+            from: source.from,
+            here,
+        })
+    });
+    let is_over_range = grid.instances.indexes().map(|index| {
+        let run = shared.run_by(grid, index);
+        run.is_some_and(|run| run.is_over_range)
     });
     Progressions {
         of_instances: shared.of_instances(grid, &kind, &resolved),
         copied: copied.collect(),
-        is_over_range: (0..grid.instances.len())
-            .map(|index| {
-                let own = shared.run_by(grid, index);
-                own.is_some_and(|own| own.is_over_range)
-            })
-            .collect(),
+        is_over_range: is_over_range.collect(),
     }
 }
 
 pub(super) fn updates<'p>(
     grid: &Grid<'p>,
     targets: &Targets<'_>,
-    lines: &[Properties<'p>],
-    reused: &[Reused],
+    lines: &PerLine<Properties<'p>>,
+    reused: &PerInstance<Reused>,
     errors: &mut Vec<Diagnostic>,
-) -> Vec<Option<Cow<'p, CustomCall>>> {
+) -> PerInstance<Option<Cow<'p, CustomCall>>> {
     let kind = Kind {
-        of_line: |line_index: usize| lines[line_index].update,
-        is_none: |_: &&CustomCall| false,
-        script: |call: &&CustomCall| script_of(grid, targets, call),
+        of_line: &|line_index| lines[line_index].update,
+        is_none: &|_: &&CustomCall| false,
+        script: &|call: &&CustomCall| script_of(grid, targets, call),
         conflict: ResolveExpected::OneUpdatePerExercise,
         chain: None,
     };
     let shared = Shared::new(grid, reused, &kind, errors);
     let resolved = shared.resolved(grid, &kind, errors, |call, written, reuses_sets| {
         with_script(call, |reuse| {
-            let found = targets.exercise(grid, reuse);
-            found.and_then(|identity| {
-                let found = written(identity);
-                let through = |call| match reuses_sets(identity) {
-                    true => call,
-                    false => through_template(grid, targets, call, written),
-                };
-                Lookup::Found(found.map(through))
+            let named = targets.exercise(grid, reuse);
+            named.and_then(|identity| {
+                let supplier = script_supplier(grid, targets, identity, written, reuses_sets);
+                Lookup::Found(supplier)
             })
         })
     });
     shared.of_instances(grid, &kind, &resolved)
 }
 
-struct Kind<L, N, S> {
-    of_line: L,
-    is_none: N,
-    script: S,
+/// What differs between `progress:` and `update:` in the rules they share.
+struct Kind<'a, 'p, T> {
+    /// What a line writes.
+    of_line: &'a dyn Fn(LineIndex) -> Option<Written<'p, T>>,
+    /// Whether what a line writes is `none`.
+    is_none: &'a dyn Fn(&T) -> bool,
+    /// Where the script of what a line writes comes from.
+    script: &'a dyn Fn(&T) -> ScriptOf,
+    /// The error for a line that writes something else than its exercise's
+    /// first.
     conflict: ResolveExpected,
+    /// The error for copying from an exercise that only copies itself, when
+    /// that's an error.
     chain: Option<ResolveExpected>,
 }
 
@@ -225,7 +228,7 @@ enum ScriptOf {
     /// Its own `{~`…`~}` block.
     Block,
     /// Another exercise, which is `None` when the program doesn't have it.
-    Reused(Option<usize>),
+    Reused(Option<Identity>),
     /// It has no script.
     None,
 }
@@ -240,6 +243,7 @@ fn script_of(grid: &Grid<'_>, targets: &Targets<'_>, call: &CustomCall) -> Scrip
     }
 }
 
+/// What an exercise writes first, which all of its instances share.
 struct First<'p, T> {
     written: Written<'p, T>,
     week_index: usize,
@@ -258,8 +262,8 @@ fn is_repeated_back(grid: &Grid<'_>, instance: &Instance) -> bool {
 /// instance's own reuse supplies.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Copied {
-    pub(super) by: usize,
-    pub(super) from: usize,
+    pub(super) by: LineIndex,
+    pub(super) from: LineIndex,
     pub(super) here: Supplied,
 }
 
@@ -277,49 +281,89 @@ pub(crate) enum Supplied {
     AnotherKind,
 }
 
+/// An instance that may copy what the target of its set reuse has: one of an
+/// exercise that writes nothing, on a line that writes nothing.
+#[derive(Clone, Copy)]
+struct Candidate {
+    index: InstanceIndex,
+    identity: Identity,
+    target: InstanceIndex,
+}
+
+/// Where an exercise that writes nothing copies from.
+#[derive(Clone, Copy)]
+struct Source {
+    /// The exercise that writes what is copied.
+    exercise: Identity,
+    /// The reusing line whose set reuse supplies it.
+    by: LineIndex,
+    /// The line that the reuse names.
+    from: LineIndex,
+}
+
+/// What the instances of each exercise share: what the exercise writes first,
+/// or else what it copies through a set reuse.
 struct Shared<'p, T> {
-    written: HashMap<usize, First<'p, T>>,
-    copied_from: HashMap<usize, usize>,
-    /// For each exercise that copies a progression, the reusing line that
-    /// supplies it and the target line it copies from.
-    copied_lines: HashMap<usize, (usize, usize)>,
+    /// What each exercise writes first.
+    first: HashMap<Identity, First<'p, T>>,
+    /// Where each exercise that writes nothing copies from.
+    copied: HashMap<Identity, Source>,
     /// For each instance whose own set reuse supplies a progression, the
     /// source exercise that writes it.
-    supplied: HashMap<usize, usize>,
+    supplied: HashMap<InstanceIndex, Identity>,
     /// The line of each exercise's first instance that takes what the
     /// exercise writes.
-    first_lines: HashMap<usize, usize>,
+    first_lines: HashMap<Identity, LineIndex>,
 }
 
 impl<'p, T: Copy + PartialEq> Shared<'p, T> {
-    fn new<L, N, S>(
+    fn new(
         grid: &Grid<'p>,
-        reused: &[Reused],
-        kind: &Kind<L, N, S>,
+        reused: &PerInstance<Reused>,
+        kind: &Kind<'_, 'p, T>,
         errors: &mut Vec<Diagnostic>,
-    ) -> Self
-    where
-        L: Fn(usize) -> Option<Written<'p, T>>,
-        N: Fn(&T) -> bool,
-        S: Fn(&T) -> ScriptOf,
-    {
-        let mut written = HashMap::new();
-        let mut first_lines = HashMap::new();
-        let mut reported = vec![false; grid.lines.len()];
-        for (index, instance) in grid.instances.iter().enumerate() {
+    ) -> Self {
+        let mut shared = Self {
+            first: HashMap::new(),
+            copied: HashMap::new(),
+            supplied: HashMap::new(),
+            first_lines: HashMap::new(),
+        };
+        shared.find_first_written(grid, kind, errors);
+        let candidates = shared.candidates(grid, reused, kind);
+        shared.copy(grid, kind, &candidates, errors);
+        report_chains(grid, &shared.copied, &candidates, kind.chain, errors);
+        shared
+    }
+
+    /// Finds what each exercise writes first, in the order of the instances,
+    /// and the line of its first instance that takes it. A later line of the
+    /// exercise that writes something else is an error.
+    fn find_first_written(
+        &mut self,
+        grid: &Grid<'p>,
+        kind: &Kind<'_, 'p, T>,
+        errors: &mut Vec<Diagnostic>,
+    ) {
+        let mut reported = HashSet::new();
+        for (index, instance) in grid.instances.indexed() {
+            let identity = grid.identity(index);
             let own = (kind.of_line)(instance.line_index);
             let is_none = own.is_some_and(|own| (kind.is_none)(&own.value));
-            let is_repeated_back = is_repeated_back(grid, instance);
-            if !is_none && (own.is_some() || !is_repeated_back) {
-                first_lines
-                    .entry(grid.identity(index))
-                    .or_insert(instance.line_index);
+            let repeated_back = is_repeated_back(grid, instance);
+            // A `none` takes nothing, and neither does a copy repeated into
+            // an earlier week from a line that writes nothing.
+            if !is_none && (own.is_some() || !repeated_back) {
+                let first_line = self.first_lines.entry(identity);
+                first_line.or_insert(instance.line_index);
             }
-            let Some(own) = own.filter(|_| !is_none && !is_repeated_back) else {
+            // Neither a `none` nor a copy repeated into an earlier week is
+            // the first to write, and neither conflicts.
+            let Some(own) = own.filter(|_| !is_none && !repeated_back) else {
                 continue;
             };
             let week_index = instance.week_index;
-            match written.entry(grid.identity(index)) {
+            match self.first.entry(identity) {
                 Entry::Vacant(vacant) => {
                     let entry = grid.lines[instance.line_index].entry;
                     vacant.insert(First {
@@ -330,140 +374,157 @@ impl<'p, T: Copy + PartialEq> Shared<'p, T> {
                 }
                 Entry::Occupied(first) => {
                     let differs = first.get().written.value != own.value;
-                    if differs && !reported[instance.line_index] {
-                        reported[instance.line_index] = true;
+                    if differs && reported.insert(instance.line_index) {
                         errors.push(section_error(own.section, kind.conflict, Some(week_index)));
                     }
                 }
             }
         }
-        let mut copies = Vec::new();
-        let mut gets_nothing = HashSet::new();
-        for (index, instance) in grid.instances.iter().enumerate() {
+    }
+
+    /// The instances that may copy from the target of their set reuse, in
+    /// order. Once a target with `none` supplies nothing to an exercise, no
+    /// later instance of that exercise is one.
+    fn candidates(
+        &self,
+        grid: &Grid<'p>,
+        reused: &PerInstance<Reused>,
+        kind: &Kind<'_, 'p, T>,
+    ) -> Vec<Candidate> {
+        let mut candidates = Vec::new();
+        let mut stopped = HashSet::new();
+        for (index, instance) in grid.instances.indexed() {
             let identity = grid.identity(index);
             let has_own = (kind.of_line)(instance.line_index).is_some();
-            let Some(target) = reused[index].instance_index else {
+            let Some(target) = reused[index].target else {
                 continue;
             };
-            let target_line = (kind.of_line)(grid.instances[target].line_index);
-            let disabled = target_line.is_some_and(|own| (kind.is_none)(&own.value));
-            if has_own || written.contains_key(&identity) {
+            if has_own || self.first.contains_key(&identity) {
                 continue;
             }
-            let nothing_there = target_line.is_none()
-                && written.contains_key(&grid.identity(target))
-                && is_repeated_back(grid, &grid.instances[target]);
-            if disabled {
-                gets_nothing.insert(identity);
-            } else if !nothing_there && !gets_nothing.contains(&identity) {
-                copies.push((index, identity, target));
+            let target_instance = &grid.instances[target];
+            let of_target = (kind.of_line)(target_instance.line_index);
+            let target_is_none = of_target.is_some_and(|own| (kind.is_none)(&own.value));
+            // A target that is a copy repeated into an earlier week, on a
+            // line that writes nothing, supplies nothing and stops nothing.
+            let target_takes_nothing = of_target.is_none()
+                && self.first.contains_key(&grid.identity(target))
+                && is_repeated_back(grid, target_instance);
+            if target_is_none {
+                stopped.insert(identity);
+            } else if !target_takes_nothing && !stopped.contains(&identity) {
+                candidates.push(Candidate {
+                    index,
+                    identity,
+                    target,
+                });
             }
         }
-        let mut copied_from = HashMap::new();
-        let mut copied_lines = HashMap::new();
-        let mut supplied = HashMap::new();
-        for &(index, identity, target) in &copies {
-            let from = grid.identity(target);
-            if written.contains_key(&from) {
-                supplied.insert(index, from);
-            }
-            let copied = written.get(&from).zip(match copied_from.entry(identity) {
-                Entry::Vacant(vacant) => Some(vacant),
-                Entry::Occupied(_) => None,
+        candidates
+    }
+
+    /// Gives each exercise the copy of its first candidate whose target's
+    /// exercise writes something. A copy whose script is itself reused is an
+    /// error, unless a template supplies that script as a block to a target
+    /// that is a template too.
+    fn copy(
+        &mut self,
+        grid: &Grid<'p>,
+        kind: &Kind<'_, 'p, T>,
+        candidates: &[Candidate],
+        errors: &mut Vec<Diagnostic>,
+    ) {
+        for candidate in candidates {
+            let exercise = grid.identity(candidate.target);
+            let Some(first) = self.first.get(&exercise) else {
+                continue;
+            };
+            self.supplied.insert(candidate.index, exercise);
+            let Entry::Vacant(vacant) = self.copied.entry(candidate.identity) else {
+                continue;
+            };
+            let instance = &grid.instances[candidate.index];
+            let target = &grid.instances[candidate.target];
+            vacant.insert(Source {
+                exercise,
+                by: instance.line_index,
+                from: target.line_index,
             });
-            if let Some((first, vacant)) = copied {
-                vacant.insert(from);
-                let instance = &grid.instances[index];
-                let lines = (instance.line_index, grid.instances[target].line_index);
-                copied_lines.insert(identity, lines);
-                let entry = grid.lines[instance.line_index].entry;
-                let target = &grid.instances[target];
-                let to_template = grid.lines[target.line_index].is_template_in(target.week_index);
-                let from_template = |owner: Option<usize>| {
-                    let own = owner.filter(|&owner| grid.has_template(owner));
-                    let own = own.and_then(|owner| written.get(&owner));
-                    own.is_some_and(|own| {
-                        matches!((kind.script)(&own.written.value), ScriptOf::Block)
-                    })
-                };
-                let expected = ResolveExpected::TargetWithOwnScript;
-                let week_index = Some(instance.week_index);
-                match (kind.script)(&first.written.value) {
-                    ScriptOf::Block | ScriptOf::None => {}
-                    ScriptOf::Reused(owner) if to_template && from_template(owner) => {}
-                    ScriptOf::Reused(_) if to_template => {
-                        let found = entry.header_text().between_spaces();
-                        errors.push(line_error(entry, found, expected, week_index));
-                    }
-                    ScriptOf::Reused(_) => {
-                        let (section, _) = reuses(entry).next().expect("the line reuses a line");
-                        errors.push(section_error(section, expected, week_index));
-                    }
+            let entry = grid.lines[instance.line_index].entry;
+            let to_template = grid.lines[target.line_index].is_template_in(target.week_index);
+            let expected = ResolveExpected::TargetWithOwnScript;
+            let week_index = Some(instance.week_index);
+            match (kind.script)(&first.written.value) {
+                ScriptOf::Block | ScriptOf::None => {}
+                ScriptOf::Reused(owner)
+                    if to_template && self.is_template_with_block(grid, kind, owner) => {}
+                ScriptOf::Reused(_) if to_template => {
+                    let header = entry.header_text().between_spaces();
+                    errors.push(line_error(entry, header, expected, week_index));
                 }
-            }
-        }
-        let mut reported = vec![false; grid.lines.len()];
-        for (index, identity, target) in copies {
-            let instance = &grid.instances[index];
-            let target = grid.identity(target);
-            let chained = identity != target && copied_from.contains_key(&target);
-            if let Some(expected) = kind.chain.filter(|_| chained) {
-                if !reported[instance.line_index] {
-                    reported[instance.line_index] = true;
-                    let entry = grid.lines[instance.line_index].entry;
+                ScriptOf::Reused(_) => {
                     let (section, _) = reuses(entry).next().expect("the line reuses a line");
-                    errors.push(section_error(section, expected, Some(instance.week_index)));
+                    errors.push(section_error(section, expected, week_index));
                 }
             }
-        }
-        Self {
-            written,
-            copied_from,
-            copied_lines,
-            supplied,
-            first_lines,
         }
     }
 
-    /// For an instance of an exercise that copies a progression, returns the
-    /// `(reusing_line, target_line)` pair, the copied progression, and
-    /// whatever progression this instance's own reuse supplies.
-    fn copied(&self, grid: &Grid<'p>, index: usize) -> Option<((usize, usize), T, Option<T>)> {
-        let identity = grid.identity(index);
-        let lines = self.copied_lines.get(&identity)?;
-        let value = |identity: &usize| self.written[identity].written.value;
-        let copied = value(&self.copied_from[&identity]);
-        Some((*lines, copied, self.supplied.get(&index).map(value)))
+    /// Whether the exercise is a template that writes its script as a block.
+    fn is_template_with_block(
+        &self,
+        grid: &Grid<'p>,
+        kind: &Kind<'_, 'p, T>,
+        exercise: Option<Identity>,
+    ) -> bool {
+        let template = exercise.filter(|&template| grid.has_template(template));
+        let first = template.and_then(|template| self.first.get(&template));
+        first.is_some_and(|first| matches!((kind.script)(&first.written.value), ScriptOf::Block))
+    }
+
+    /// For an instance of an exercise that copies: where the copy comes from,
+    /// what is copied, and what this instance's own reuse supplies.
+    fn copied(&self, grid: &Grid<'p>, index: InstanceIndex) -> Option<(Source, T, Option<T>)> {
+        let source = *self.copied.get(&grid.identity(index))?;
+        let written = |exercise: &Identity| self.first[exercise].written.value;
+        let here = self.supplied.get(&index).map(written);
+        Some((source, written(&source.exercise), here))
     }
 
     /// What the exercise of this instance writes, or else what the instance's
     /// own set reuse supplies.
-    fn run_by(&self, grid: &Grid<'p>, index: usize) -> Option<T> {
+    fn run_by(&self, grid: &Grid<'p>, index: InstanceIndex) -> Option<T> {
         let identity = grid.identity(index);
-        let from = self.supplied.get(&index).unwrap_or(&identity);
-        self.written.get(from).map(|first| first.written.value)
+        let exercise = self.supplied.get(&index).unwrap_or(&identity);
+        self.first.get(exercise).map(|first| first.written.value)
     }
 
-    fn resolved<L, N, S, R: ToOwned + ?Sized>(
+    /// Resolves what each exercise writes first. `resolve` is given what is
+    /// written, what any exercise writes first, and whether the line that
+    /// writes an exercise's first reuses sets. An exercise whose value fails
+    /// to resolve is an error and maps to `None`.
+    fn resolved<R: ToOwned + ?Sized>(
         &self,
         grid: &Grid<'p>,
-        kind: &Kind<L, N, S>,
+        kind: &Kind<'_, 'p, T>,
         errors: &mut Vec<Diagnostic>,
-        resolve: impl Fn(T, &dyn Fn(usize) -> Option<T>, &dyn Fn(usize) -> bool) -> Lookup<Cow<'p, R>>,
-    ) -> HashMap<usize, Option<Cow<'p, R>>>
-    where
-        L: Fn(usize) -> Option<Written<'p, T>>,
-    {
-        let written =
-            |identity: usize| self.written.get(&identity).map(|first| first.written.value);
-        let reuses_sets = |identity: usize| {
-            self.written
-                .get(&identity)
-                .is_some_and(|first| first.reuses_sets)
+        resolve: impl Fn(
+            T,
+            &dyn Fn(Identity) -> Option<T>,
+            &dyn Fn(Identity) -> bool,
+        ) -> Lookup<Cow<'p, R>>,
+    ) -> HashMap<Identity, Option<Cow<'p, R>>> {
+        let written = |identity| {
+            let first = self.first.get(&identity);
+            first.map(|first| first.written.value)
         };
-        let resolved = self.written.iter().map(|(&identity, first)| {
-            let resolved = match resolve(first.written.value, &written, &reuses_sets) {
-                Lookup::Found(resolved) => Some(resolved),
+        let reuses_sets = |identity| {
+            let first = self.first.get(&identity);
+            first.is_some_and(|first| first.reuses_sets)
+        };
+        let resolved = self.first.iter().map(|(&identity, first)| {
+            let value = match resolve(first.written.value, &written, &reuses_sets) {
+                Lookup::Found(value) => Some(value),
                 Lookup::Failed(expected) => {
                     let week_index = Some(first.week_index);
                     let line_index = self.first_lines[&identity];
@@ -478,48 +539,72 @@ impl<'p, T: Copy + PartialEq> Shared<'p, T> {
                         Some(_) => section_error(first.written.section, expected, week_index),
                         None => {
                             let entry = grid.lines[line_index].entry;
-                            let found = entry.header_text().between_spaces();
-                            line_error(entry, found, expected, week_index)
+                            let header = entry.header_text().between_spaces();
+                            line_error(entry, header, expected, week_index)
                         }
                     });
                     None
                 }
                 Lookup::ExplainedByUnplacedLine => None,
             };
-            (identity, resolved)
+            (identity, value)
         });
         resolved.collect()
     }
 
-    fn of_instances<L, N, S, R>(
+    fn of_instances<R>(
         &self,
         grid: &Grid<'p>,
-        kind: &Kind<L, N, S>,
-        resolved: &HashMap<usize, Option<Cow<'p, R>>>,
-    ) -> Vec<Option<Cow<'p, R>>>
+        kind: &Kind<'_, 'p, T>,
+        resolved: &HashMap<Identity, Option<Cow<'p, R>>>,
+    ) -> PerInstance<Option<Cow<'p, R>>>
     where
-        L: Fn(usize) -> Option<Written<'p, T>>,
-        N: Fn(&T) -> bool,
         R: ToOwned + ?Sized + 'p,
         T: AsWritten<'p, R>,
     {
-        let instances = grid.instances.iter().enumerate();
-        instances
-            .map(|(index, instance)| {
-                let own = (kind.of_line)(instance.line_index);
-                if own.is_some_and(|own| (kind.is_none)(&own.value)) {
-                    return None;
-                }
-                let identity = grid.identity(index);
-                let from = self.copied_from.get(&identity).unwrap_or(&identity);
-                let first = self.written.get(from)?;
-                if *from == identity && own.is_none() && is_repeated_back(grid, instance) {
-                    return None;
-                }
-                let as_written = || Cow::Borrowed(first.written.value.unresolved());
-                Some(resolved[from].clone().unwrap_or_else(as_written))
-            })
-            .collect()
+        let of_instances = grid.instances.indexed().map(|(index, instance)| {
+            let own = (kind.of_line)(instance.line_index);
+            if own.is_some_and(|own| (kind.is_none)(&own.value)) {
+                return None;
+            }
+            let identity = grid.identity(index);
+            let exercise = (self.copied.get(&identity)).map_or(identity, |source| source.exercise);
+            let first = self.first.get(&exercise)?;
+            // A copy repeated into an earlier week takes nothing that another
+            // line of its exercise writes.
+            if exercise == identity && own.is_none() && is_repeated_back(grid, instance) {
+                return None;
+            }
+            // A value that failed to resolve is kept as written.
+            let as_written = || Cow::Borrowed(first.written.value.unresolved());
+            Some(resolved[&exercise].clone().unwrap_or_else(as_written))
+        });
+        of_instances.collect()
+    }
+}
+
+/// Reports each line whose reuse would copy from an exercise that only copies
+/// itself, when that's an error (`chain` is the error then).
+fn report_chains(
+    grid: &Grid<'_>,
+    copied: &HashMap<Identity, Source>,
+    candidates: &[Candidate],
+    chain: Option<ResolveExpected>,
+    errors: &mut Vec<Diagnostic>,
+) {
+    let Some(expected) = chain else {
+        return;
+    };
+    let mut reported = HashSet::new();
+    for candidate in candidates {
+        let exercise = grid.identity(candidate.target);
+        let chained = candidate.identity != exercise && copied.contains_key(&exercise);
+        let instance = &grid.instances[candidate.index];
+        if chained && reported.insert(instance.line_index) {
+            let entry = grid.lines[instance.line_index].entry;
+            let (section, _) = reuses(entry).next().expect("the line reuses a line");
+            errors.push(section_error(section, expected, Some(instance.week_index)));
+        }
     }
 }
 
@@ -539,13 +624,31 @@ impl<'p> AsWritten<'p, Progress> for WrittenProgress<'p> {
     }
 }
 
+/// The call that supplies its script to a reuse of an exercise's script: the
+/// call that the exercise writes first, or, when the line that writes it
+/// reuses no sets, the call that [`through_template`] finds from there.
+fn script_supplier<'p>(
+    grid: &Grid<'_>,
+    targets: &Targets<'_>,
+    exercise: Identity,
+    written: &dyn Fn(Identity) -> Option<&'p CustomCall>,
+    reuses_sets: &dyn Fn(Identity) -> bool,
+) -> Option<&'p CustomCall> {
+    let call = written(exercise)?;
+    Some(if reuses_sets(exercise) {
+        call
+    } else {
+        through_template(grid, targets, call, written)
+    })
+}
+
 /// The call that supplies its script to a reuse of `call`'s script: `call`
 /// itself, or the call of the template that `call` reuses its own script from.
 fn through_template<'p>(
     grid: &Grid<'_>,
     targets: &Targets<'_>,
     call: &'p CustomCall,
-    written: &dyn Fn(usize) -> Option<&'p CustomCall>,
+    written: &dyn Fn(Identity) -> Option<&'p CustomCall>,
 ) -> &'p CustomCall {
     let owner = match script_of(grid, targets, call) {
         ScriptOf::Reused(Some(owner)) if grid.has_template(owner) => written(owner),
@@ -554,6 +657,10 @@ fn through_template<'p>(
     owner.unwrap_or(call)
 }
 
+/// Resolves the script of a call. A call with its own block is itself; a call
+/// that reuses a script takes the block of the call that `find` supplies, and
+/// fails when that call has no block. A state variable named twice keeps its
+/// last value, in the place of the first.
 fn with_script<'p>(
     call: &'p CustomCall,
     find: impl FnOnce(&Reuse) -> Lookup<Option<&'p CustomCall>>,
@@ -566,17 +673,20 @@ fn with_script<'p>(
         });
     };
     find(reuse).and_then(|found| {
-        let has_block = |call: &&CustomCall| matches!(call.script(), CustomScript::Block(_));
+        let has_block =
+            |supplier: &&CustomCall| matches!(supplier.script(), CustomScript::Block(_));
         match found.filter(has_block) {
-            Some(found) => {
+            Some(supplier) => {
                 let variables = variables.unwrap_or_else(|| call.variables().to_vec());
-                Lookup::Found(Cow::Owned(found.with_variables(variables)))
+                Lookup::Found(Cow::Owned(supplier.with_variables(variables)))
             }
             None => Lookup::Failed(ResolveExpected::TargetWithScript),
         }
     })
 }
 
+/// The variables with only the last of each name, in the place of the first
+/// of that name, or `None` when no name is there twice.
 fn last_of_each_name(variables: &[StateVariable]) -> Option<Vec<StateVariable>> {
     let mut places = HashMap::new();
     let mut kept: Vec<StateVariable> = Vec::with_capacity(variables.len());

@@ -106,13 +106,14 @@ fn workload_matches_the_oracle_results() {
     io::stderr()
         .write_all(format!("{}\n", comparison.summary).as_bytes())
         .ok();
-    assert!(comparison.different == 0, "{}", comparison.report);
+    assert!(comparison.differences == 0, "{}", comparison.report);
 }
 
 struct Comparison {
     report: String,
     summary: String,
-    different: usize,
+    /// How many cases and workouts differ, taken together.
+    differences: usize,
 }
 
 struct Results {
@@ -251,7 +252,7 @@ fn compare(results: &Results, inputs: Option<&Path>, decisions: &[Decision]) -> 
     Comparison {
         report,
         summary,
-        different: different + written(WorkoutOutcome::Different),
+        differences: different + written(WorkoutOutcome::Different),
     }
 }
 
@@ -311,8 +312,8 @@ fn workout_differences(
         (Ok(expected), Ok(actual)) => (expected, actual),
         (expected, actual) => {
             let rejected = [("upstream's", expected), ("its own", actual)];
-            let rejected = rejected.into_iter().filter_map(|(whose, program)| {
-                let at = program.err()?;
+            let rejected = rejected.into_iter().filter_map(|(whose, attempt)| {
+                let at = attempt.err()?;
                 Some(format!("Workload rejects {whose} text at {at}"))
             });
             let messages = rejected.chain(texts).collect();
@@ -385,12 +386,12 @@ fn written_program(text: &str, exercises: &ExerciseList) -> Result<Value, String
         return Err(positions(&errors));
     }
     let mut resolved = workload_side(resolved.to_json());
-    if let Value::Object(program) = &mut resolved {
-        let fields = program
+    if let Value::Object(object) = &mut resolved {
+        let fields = object
             .fields()
             .iter()
             .filter(|(key, _)| key != "progressions");
-        *program = Object::new(fields.cloned().collect()).expect("the keys were unique");
+        *object = Object::new(fields.cloned().collect()).expect("the keys were unique");
     }
     for_each_exercise(&mut resolved, |exercise| {
         let fields = exercise.fields().iter();
@@ -425,7 +426,7 @@ fn by_effect(progression: &Value) -> Value {
         Some(Value::Number(number)) => number.as_str().parse().unwrap_or(default),
         _ => default,
     };
-    let number = |count: i64| Value::Number(Number::new(&count.to_string()).expect("a count"));
+    let number = |whole: i64| Value::Number(Number::new(&whole.to_string()).expect("a count"));
     let decrease = progression.get("decrease").filter(|decrease| {
         let amount = decrease.get("amount").map(|amount| match amount {
             Value::Number(amount) => amount.as_str().parse::<f64>().unwrap_or(0.0),
@@ -622,8 +623,8 @@ fn canonical_numbers(value: &mut Value) {
                     ("amount", amount) => canonical_number(amount),
                     ("rpe", Value::Object(rpe)) => {
                         let mut fields = rpe.iter_mut();
-                        if let Some((_, rpe)) = fields.find(|(k, _)| *k == "value") {
-                            canonical_number(rpe);
+                        if let Some((_, number)) = fields.find(|(k, _)| *k == "value") {
+                            canonical_number(number);
                         }
                     }
                     (_, field) => canonical_numbers(field),

@@ -94,11 +94,11 @@ pub(crate) fn annotated(source: &str) -> Vec<String> {
         };
         let descriptions = annotations.descriptions().iter().map(|description| {
             let mark = if description.is_current() { "!" } else { "" };
-            let lines = description.lines();
+            let line_range = description.lines();
             format!(
                 "{}..{} {mark}{:?}",
-                lines.start + 1,
-                lines.end + 1,
+                line_range.start + 1,
+                line_range.end + 1,
                 description.content()
             )
         });
@@ -242,10 +242,10 @@ fn exercise(exercise: &ResolvedExercise<'_>) -> String {
     match exercise.warmup() {
         Warmup::Default => {}
         Warmup::None => add("warmup none".to_owned()),
-        Warmup::Sets(lists) => {
-            let lists = lists.as_slice().iter().map(ToString::to_string);
-            let lists: Vec<_> = lists.collect();
-            add(format!("warmup {}", lists.join(", ")));
+        Warmup::Sets(warmup_lists) => {
+            let warmup_lists = warmup_lists.as_slice().iter().map(ToString::to_string);
+            let warmup_lists: Vec<_> = warmup_lists.collect();
+            add(format!("warmup {}", warmup_lists.join(", ")));
         }
     }
     if let Some(superset) = exercise.superset() {

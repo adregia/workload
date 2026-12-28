@@ -143,49 +143,15 @@ pub fn parse_with_mode(source: &str, mode: ParseMode) -> Parse {
     let mut locator = Locator::new(source);
     let mut pending = Pending::default();
     let mut start = 0;
-    if let Some(scan) = scan_front_matter(source) {
-        match (mode, scan) {
-            (ParseMode::Extended, FrontMatterScan::Closed { end, body }) => {
-                let (text, ending) = split_ending(&source[..end]);
-                lines.push(Line {
-                    kind: LineKind::FrontMatter,
-                    text: text.to_owned(),
-                    ending,
-                    exercise: None,
-                    annotations: None,
-                    front_matter: Some(source[body].to_owned()),
-                });
-                start = end;
-            }
-            (ParseMode::Extended, FrontMatterScan::Unclosed) => {
-                let (text, ending) = split_ending(source);
-                errors.push(locator.diagnostic(0, 3, LineExpected::FrontMatterClose.into()));
-                lines.push(Line {
-                    kind: LineKind::FrontMatter,
-                    text: text.to_owned(),
-                    ending,
-                    exercise: None,
-                    annotations: None,
-                    front_matter: None,
-                });
-                start = source.len();
-            }
-            (ParseMode::Strict, FrontMatterScan::Closed { end, .. }) => {
-                let (text, ending) = split_ending(&source[..end]);
-                errors.push(locator.diagnostic(0, 3, LineExpected::NoFrontMatter.into()));
-                lines.push(Line {
-                    kind: LineKind::FrontMatter,
-                    text: text.to_owned(),
-                    ending,
-                    exercise: None,
-                    annotations: None,
-                    front_matter: None,
-                });
-                start = end;
-            }
-            (ParseMode::Strict, FrontMatterScan::Unclosed) => {}
+    if let Some((line, error, end)) = front_matter_line(source, mode) {
+        if let Some(expected) = error {
+            errors.push(locator.diagnostic(0, FENCE.len(), expected.into()));
         }
+        lines.push(line);
+        start = end;
     }
+    // `start`, `end`, and `open` are places in the source. The parsers of a
+    // line count from the start of the line's text.
     while start < source.len() {
         let physical_end = physical_line_end(source, start);
         let kind = classify(split_ending(&source[start..physical_end]).0);
@@ -219,32 +185,23 @@ pub fn parse_with_mode(source: &str, mode: ParseMode) -> Parse {
                 Some(pending.take(gap))
             }
         };
-        let exercise = (kind == LineKind::Exercise).then(|| {
+        let mut exercise = None;
+        if kind == LineKind::Exercise {
             let line_end = match (unclosed, ending) {
                 (Some(open), _) => LineEnd::UnclosedBlock(open - start),
                 (None, LineEnding::Eof) => LineEnd::Text,
                 (None, _) if end == source.len() => LineEnd::LastBreak,
                 (None, _) => LineEnd::Break,
             };
-            let (exercise, line_errors) = exercise::parse(text, line_end);
-            for error in line_errors {
-                errors.push(locator.diagnostic(
-                    start + error.start,
-                    start + error.end,
-                    error.expected,
-                ));
+            let (parsed, mut line_errors) = exercise::parse(text, line_end);
+            if let Some(open) = unclosed {
+                line_errors.extend(unclosed_block_errors(text, open - start));
             }
-            exercise
-        });
-        if let Some(open) = unclosed {
-            let before = exercise::before_script(text, open - start);
-            if let BeforeScript::Text(extra) = before {
-                let error = SyntaxError::at(text, extra, ExerciseExpected::SectionEnd);
+            for error in line_errors {
                 let (from, to) = (start + error.start, start + error.end);
                 errors.push(locator.diagnostic(from, to, error.expected));
             }
-            let at = open + usize::from(matches!(before, BeforeScript::Call));
-            errors.push(locator.diagnostic(at, open + 2, LineExpected::ScriptBlockClose.into()));
+            exercise = Some(parsed);
         }
         lines.push(Line {
             kind,
@@ -260,6 +217,57 @@ pub fn parse_with_mode(source: &str, mode: ParseMode) -> Parse {
         tree: Tree { lines, mode },
         errors,
     }
+}
+
+/// The `---` that opens and closes a front matter block.
+const FENCE: &str = "---";
+
+/// The line that a front matter block at the start of the source makes, the
+/// error at its opening `---` if it has one, and where the block ends.
+fn front_matter_line(source: &str, mode: ParseMode) -> Option<(Line, Option<LineExpected>, usize)> {
+    let (end, body, error) = match (mode, scan_front_matter(source)?) {
+        (ParseMode::Extended, FrontMatterScan::Closed { end, body }) => (end, Some(body), None),
+        (ParseMode::Extended, FrontMatterScan::Unclosed) => {
+            (source.len(), None, Some(LineExpected::FrontMatterClose))
+        }
+        (ParseMode::Strict, FrontMatterScan::Closed { end, .. }) => {
+            (end, None, Some(LineExpected::NoFrontMatter))
+        }
+        (ParseMode::Strict, FrontMatterScan::Unclosed) => return None,
+    };
+    let (text, ending) = split_ending(&source[..end]);
+    let line = Line {
+        kind: LineKind::FrontMatter,
+        text: text.to_owned(),
+        ending,
+        exercise: None,
+        annotations: None,
+        front_matter: body.map(|body| source[body].to_owned()),
+    };
+    Some((line, error, end))
+}
+
+/// The errors of a line whose `{~` at `open` is never closed: one where text
+/// follows a function call before the block, and then the block's own, which
+/// starts at the `~` when a call comes directly before the block and at the
+/// `{` otherwise.
+fn unclosed_block_errors(text: &str, open: usize) -> Vec<SyntaxError> {
+    let mut errors = Vec::new();
+    let before = exercise::before_script(text, open);
+    if let BeforeScript::Text(extra) = before {
+        errors.push(SyntaxError::at(text, extra, ExerciseExpected::SectionEnd));
+    }
+    let after_brace = open + "{".len();
+    errors.push(SyntaxError {
+        start: if matches!(before, BeforeScript::Call) {
+            after_brace
+        } else {
+            open
+        },
+        end: open + "{~".len(),
+        expected: LineExpected::ScriptBlockClose.into(),
+    });
+    errors
 }
 
 enum FrontMatterScan {
@@ -294,7 +302,7 @@ fn scan_front_matter(source: &str) -> Option<FrontMatterScan> {
 
 fn is_front_matter_fence(physical: &str) -> bool {
     physical
-        .strip_prefix("---")
+        .strip_prefix(FENCE)
         .is_some_and(|rest| rest.bytes().all(|b| b == b' ' || b == b'\t'))
 }
 

@@ -86,8 +86,8 @@ pub(super) fn changed(
     for variation in &mut new {
         for (index, set) in variation.sets.iter_mut().enumerate() {
             if let Some(Some((amount, unit))) = change.entered.get(index) {
-                let is_same = |(old, in_unit): &(Decimal, LoadUnit)| {
-                    in_unit == unit && Amount::of(old) == Amount::of(amount)
+                let is_same = |(written, in_unit): &(Decimal, LoadUnit)| {
+                    in_unit == unit && Amount::of(written) == Amount::of(amount)
                 };
                 set.load = set.load.take().filter(is_same);
                 set.load.get_or_insert_with(|| (amount.clone(), *unit));

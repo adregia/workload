@@ -77,7 +77,7 @@ fn a_program_both_sides_resolve_alike_is_identical() {
         &[accepted("squat", SQUAT, &one_day(&squat("100", "8")))],
     );
     assert_eq!(cases_report(&comparison), ["squat: identical"]);
-    assert_eq!(comparison.different, 0);
+    assert_eq!(comparison.differences, 0);
 }
 
 #[test]
@@ -280,7 +280,7 @@ fn a_recorded_decision_is_counted_apart_until_its_case_no_longer_differs() {
         "  recorded as a decision, but no longer differs"
     );
     assert!(report.contains(&"open: different"));
-    assert_eq!(comparison.different, 2);
+    assert_eq!(comparison.differences, 2);
     let summary = "3 cases (3 accepted, 0 rejected, and 0 crashed upstream): 0 identical, 1 recorded decisions, 2 different; upstream commit c0ffee, dirty: false";
     assert_eq!(comparison.summary, summary);
 }
@@ -294,14 +294,14 @@ fn upstreams_lines_are_placed_by_their_order_numbers_before_they_are_compared() 
     };
     let input = "# Week 1\n## Day 1\nSquat[2] / 1x5\nBench Press / 1x5\n";
     let as_written = format!("{}, {}", line("squat", 2), line("bench press", 0));
-    let comparison = compare("order", &[accepted("placed", input, &one_day(&as_written))]);
-    assert_eq!(cases_report(&comparison), ["placed: identical"]);
+    let placed = compare("order", &[accepted("placed", input, &one_day(&as_written))]);
+    assert_eq!(cases_report(&placed), ["placed: identical"]);
     let unnumbered = format!("{}, {}", line("squat", 0), line("bench press", 0));
-    let comparison = compare(
+    let kept = compare(
         "no-order",
         &[accepted("kept", input, &one_day(&unnumbered))],
     );
-    assert_eq!(cases_report(&comparison)[0], "kept: different");
+    assert_eq!(cases_report(&kept)[0], "kept: different");
 }
 
 #[test]
@@ -322,7 +322,7 @@ fn the_report_is_written_beside_the_results_and_ends_with_the_summary() {
         compare_and_write_report(&path, None, &[]).expect("the results file is well formed");
     let summary = "4 cases (2 accepted, 1 rejected, and 1 crashed upstream): 1 identical, 0 recorded decisions, 3 different; upstream commit 0123abc, dirty: true";
     assert_eq!(comparison.summary, summary);
-    assert_eq!(comparison.different, 3);
+    assert_eq!(comparison.differences, 3);
     assert!(comparison.report.ends_with(&format!("\n\n{summary}\n")));
     let report = path.with_file_name("results.report.txt");
     let written = fs::read_to_string(report).expect("the report is written");
@@ -410,7 +410,7 @@ fn a_malformed_results_file_is_reported() {
 
 const PROGRESSING: &str = "# Week 1\n## Day 1\nSquat / 2x5 100kg / progress: lp(2.5kg)\n";
 
-fn squat_workout(reps: [u32; 2]) -> String {
+fn squat_workout(reps_by_set: [u32; 2]) -> String {
     let set = |number: u32, reps: u32| {
         format!(
             r#"{{"variation": 1, "set": {number}, "reps": {reps}, "weight": null, "rpe": null}}"#
@@ -418,8 +418,8 @@ fn squat_workout(reps: [u32; 2]) -> String {
     };
     format!(
         r#"{{"week": 1, "day": 1, "exercises": [{{"exercise": {{"label": null, "names": ["squat"], "equipment": ["barbell"]}}, "sets": [{}, {}]}}]}}"#,
-        set(1, reps[0]),
-        set(2, reps[1])
+        set(1, reps_by_set[0]),
+        set(2, reps_by_set[1])
     )
 }
 
@@ -496,7 +496,7 @@ fn a_workout_compares_the_program_each_side_writes_back_by_meaning() {
             r#"    "Squat / 2x5 102.5kg / progress: lp(2.5kg)""#,
         ]
     );
-    assert_eq!(comparison.different, 1);
+    assert_eq!(comparison.differences, 1);
     let summary = "2 cases (2 accepted, 0 rejected, and 0 crashed upstream): 2 identical, 0 recorded decisions, 0 different; 2 workouts: 1 same, 1 different, 0 unsupported by the harness, 0 crashed upstream, 0 out of scope; upstream commit c0ffee, dirty: false";
     assert_eq!(comparison.summary, summary);
 }
@@ -627,7 +627,7 @@ fn a_workout_upstream_couldnt_run_or_workload_leaves_out_is_counted_apart() {
             "  workout: Workload: exercises[0]: expected an increase or decrease in `lb` or `kg`",
         ]
     );
-    assert_eq!(comparison.different, 0);
+    assert_eq!(comparison.differences, 0);
 }
 
 #[test]
@@ -698,10 +698,10 @@ fn a_workout_that_cant_be_compared_is_a_difference() {
             with_workout("lost", PROGRESSING, &same)
         ),
     );
-    let comparison =
+    let without_inputs =
         compare_and_write_report(&path, None, &[]).expect("the results file is well formed");
     assert_eq!(
-        cases_report(&comparison)[1],
+        cases_report(&without_inputs)[1],
         "  workout: the case has a workout, so WORKLOAD_ORACLE_INPUTS must name the folder of the inputs"
     );
 }

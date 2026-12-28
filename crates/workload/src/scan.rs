@@ -80,7 +80,7 @@ fn token_len(rest: &str) -> usize {
     match rest.chars().next() {
         None => 0,
         Some(c) if c.is_alphanumeric() || c == '_' => rest
-            .find(|c: char| !c.is_alphanumeric() && c != '.' && c != '_')
+            .find(|inside: char| !inside.is_alphanumeric() && inside != '.' && inside != '_')
             .unwrap_or(rest.len()),
         Some(c) => c.len_utf8(),
     }

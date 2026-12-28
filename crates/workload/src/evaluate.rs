@@ -436,8 +436,10 @@ impl<'a> Performance<'a> {
         completed: &'a CompletedExercise,
         lift: Option<Lift>,
     ) -> Result<Option<Self>, SetError> {
-        let sets = completed.sets().iter().enumerate();
-        let mut warmup_sets = sets.clone().filter(|(_, set)| set.variation().is_none());
+        let completed_sets = completed.sets().iter().enumerate();
+        let mut warmup_sets = completed_sets
+            .clone()
+            .filter(|(_, set)| set.variation().is_none());
         if *exercise.warmup() != Warmup::Default {
             let mut count = None;
             let mut count = || *count.get_or_insert_with(|| exercise.warmup().sets().count());
@@ -445,17 +447,17 @@ impl<'a> Performance<'a> {
                 return Err((index, "set", EvaluateExpected::WarmupSet));
             }
         }
-        let mut working_sets = sets
+        let mut working_sets = completed_sets
             .filter_map(|(index, set)| Some((index, set.variation()?, set)))
             .peekable();
         let Some(&(first, performed, _)) = working_sets.peek() else {
             return Ok(None);
         };
         let variations = exercise.set_variations();
-        let Some(variation) = nth(&variations, performed) else {
+        let Some(prescribed) = nth(&variations, performed) else {
             return Err((first, "variation", EvaluateExpected::SetVariation));
         };
-        let mut sets: Vec<_> = variation.sets().map(|set| (set, None)).collect();
+        let mut sets: Vec<_> = prescribed.sets().map(|set| (set, None)).collect();
         for (index, variation, set) in working_sets {
             if variation != performed {
                 return Err((index, "variation", EvaluateExpected::OneSetVariation));
@@ -702,8 +704,8 @@ fn settled_raise(
     for ((set, done), entered) in performance.sets.iter().zip(performance.entered_weights()) {
         // An entered weight is written into its set before the raise.
         let (used, from) = if let Some((amount, unit)) = entered {
-            let entered = Quantity::of(&amount, unit);
-            (entered, entered)
+            let weight = Quantity::of(&amount, unit);
+            (weight, weight)
         } else {
             let loaded = loaded(&lift, set)?;
             let used = done.and_then(CompletedSet::weight);
@@ -789,8 +791,7 @@ pub(crate) mod tests {
     fn shown(outcome: &Outcome<'_, '_>) -> String {
         let identity = outcome.exercise.identity();
         let mut parts = vec![identity.names().join(" | ")];
-        let entered = outcome.change.entered.iter().zip(1..);
-        for (entered, set) in entered {
+        for (entered, set) in outcome.change.entered.iter().zip(1..) {
             if let Some((amount, unit)) = entered {
                 parts.push(format!("enter {} {unit} for {set}", amount.as_str()));
             }
@@ -867,7 +868,7 @@ pub(crate) mod tests {
 
     pub(crate) fn sets(variation: &str, reps: &[u32]) -> String {
         let sets = reps.iter().zip(1..);
-        let sets = sets.map(|(reps, number)| set(variation, number, *reps, "", ""));
+        let sets = sets.map(|(count, number)| set(variation, number, *count, "", ""));
         sets.collect::<Vec<_>>().join(",")
     }
 
@@ -1182,9 +1183,8 @@ pub(crate) mod tests {
             ["keg lift; add 2.5 2.5 2.5 kg; reset 10"]
         );
         for below_one in ["dp(2.5kg, -1, 8)", "dp(2.5kg, 0, 8)"] {
-            let source = program("3x8 60kg", below_one);
             assert_eq!(
-                outcomes(&source, &keg_lift(&[8, 8, 8])),
+                outcomes(&program("3x8 60kg", below_one), &keg_lift(&[8, 8, 8])),
                 ["keg lift; add 2.5 2.5 2.5 kg; reset 0"],
                 "{below_one}"
             );
@@ -1252,22 +1252,22 @@ pub(crate) mod tests {
         };
         let on_day = |day: u32| session(1, day, &[did("log lift", &sets("1", &[5, 5, 5]))]);
         let counted = ["log lift; counters 1 0"];
-        let source = two_days("", " / progress: lp(5lb, 2)");
-        assert_eq!(outcomes(&source, &on_day(1)), NOTHING);
-        assert_eq!(outcomes(&source, &on_day(2)), counted);
-        assert_eq!(outcomes(&source, &on_day(3)), NOTHING);
-        let source = two_days(" / progress: lp(10lb, 2)", " / progress: lp(5lb)");
-        assert_eq!(outcomes(&source, &on_day(1)), counted);
-        assert_eq!(outcomes(&source, &on_day(2)), counted);
-        assert_eq!(outcomes(&source, &on_day(3)), NOTHING);
-        let source = two_days(" / progress: dp(5lb, 5, 8)", " / progress: lp(5lb)");
+        let one_supplies = two_days("", " / progress: lp(5lb, 2)");
+        assert_eq!(outcomes(&one_supplies, &on_day(1)), NOTHING);
+        assert_eq!(outcomes(&one_supplies, &on_day(2)), counted);
+        assert_eq!(outcomes(&one_supplies, &on_day(3)), NOTHING);
+        let both_supply = two_days(" / progress: lp(10lb, 2)", " / progress: lp(5lb)");
+        assert_eq!(outcomes(&both_supply, &on_day(1)), counted);
+        assert_eq!(outcomes(&both_supply, &on_day(2)), counted);
+        assert_eq!(outcomes(&both_supply, &on_day(3)), NOTHING);
+        let two_kinds = two_days(" / progress: dp(5lb, 5, 8)", " / progress: lp(5lb)");
         assert_eq!(
-            outcomes(&source, &on_day(1)),
+            outcomes(&two_kinds, &on_day(1)),
             ["log lift; reps [6, 6, 6]"],
-            "{source}"
+            "{two_kinds}"
         );
         assert_eq!(
-            errors(&source, &on_day(2)),
+            errors(&two_kinds, &on_day(2)),
             [
                 "exercises[0]: expected a line that copies the same kind of progression as its exercise does"
             ]
@@ -1447,6 +1447,7 @@ pub(crate) mod tests {
             IncreaseInUnit,
             WeightUsedInUnit,
             IncreaseInHalves,
+            OneRepMax,
             WeightInRange,
             OneTextPerLine,
             WritableChange,
@@ -1469,6 +1470,7 @@ pub(crate) mod tests {
                 "an increase or decrease in the unit of the weights it changes",
                 "a weight used in the unit of the weight written",
                 "an increase or decrease in `kg` that is a whole number of halves",
+                "a one-rep max for the exercise in the athlete's settings",
                 "weights small enough to compute",
                 "a repeated line that can be written out in each of its weeks",
                 "a change that the text can say without changing another line's meaning",
