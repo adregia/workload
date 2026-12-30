@@ -129,7 +129,7 @@ tool, a browser package, and a React Native package.
 > validates program files, formats them, and converts them to JSON. The
 > [browser package](#browser-package) runs the parser and the resolver in a
 > browser. The [React Native package](#react-native-package) is a spike that
-> runs them on Android and the Web; its iOS build has never run.
+> runs them on iOS, Android, and the Web.
 
 ## Command-line tool
 
@@ -300,8 +300,8 @@ for one platform. `just uniffi-pack` builds it with both, and packs it into a
 tarball in `target/uniffi-pack`. It fails if a library is missing, and only a Mac
 can build the one for iOS. On Linux, `just uniffi-pack android` packs the
 package without iOS. An [example app](crates/workload-uniffi/example/README.md) gets
-the same results on an Android emulator and in Chromium as in Node.js. The iOS
-build has never run.
+the same results on an Android emulator, on an iPhone simulator, and in Chromium
+as in Node.js.
 
 The package's [README](crates/workload-uniffi/README.md) has a usage example,
 explains how to add the package to an Expo app, and lists the generated files.
@@ -431,7 +431,7 @@ On pull requests that change the React Native package or the `justfile`, the
 **Mobile** workflow runs `just uniffi-example` on an Android emulator and an
 iPhone simulator. It also runs `just uniffi-pack` on a Mac, and keeps the tarball
 as the artifact `workload-uniffi`. `just check` doesn't include these, because
-they need the Android SDK and a Mac. The Mobile workflow has never run.
+they need the Android SDK and a Mac.
 
 ### Releases
 
@@ -474,7 +474,7 @@ To release:
    package on a Mac and uploads it to the release. If the job fails, the release
    has no package. Select **Re-run failed jobs** to try again.
 
-The `upload-package` job and the iOS build that it needs have never run.
+The `upload-package` job has never run.
 
 New crates with `version.workspace = true` need no setup. If other crates
 depend on a new crate, its version in `[workspace.dependencies]` needs an entry

@@ -41,9 +41,13 @@ jobs:
             "ndk;27.1.12297006" "cmake;3.22.1" \
             "emulator" "system-images;android-36;google_apis_playstore;x86_64"
       # The runner's own defaults are another NDK, and Java 25, which the Android Gradle Plugin can't use.
+      # Gradle and the emulator keep their files outside `target`, because Swatinem/rust-cache saves that
+      # folder with their folders but without the files in them, and Gradle fails when it finds them.
       - run: |
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.1.12297006"
           export JAVA_HOME="$JAVA_HOME_17_X64"
+          export GRADLE_USER_HOME="$RUNNER_TEMP/gradle"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
           just uniffi-example android
       - uses: actions/upload-artifact@v4
         if: always()

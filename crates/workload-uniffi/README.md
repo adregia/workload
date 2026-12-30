@@ -6,7 +6,7 @@ functions on every platform. iOS and Android run native code, and browsers and N
 WebAssembly. TypeScript types are included.
 
 This package is a spike. Its [example app](https://github.com/adregia/workload/tree/main/crates/workload-uniffi/example)
-gets the same results on an Android emulator and in Chromium as in Node.js. The iOS build has never run.
+gets the same results on an Android emulator, on an iPhone simulator, and in Chromium as in Node.js.
 
 ## Install
 
@@ -92,14 +92,14 @@ same version. A test fails if they don't.
 
 Run these commands in the repository's root:
 
-| Command                       | Result                                                                                               |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `just uniffi`                 | The package for the Web and Node.js                                                                  |
-| `just uniffi-android`         | The same, with the Android library. Needs the Android NDK                                            |
-| `just uniffi-ios`             | The same, with the iOS library. Needs a Mac with Xcode. Has never run                                |
-| `just uniffi-pack`            | A tarball with both libraries in `target/uniffi-pack`. Needs the NDK and a Mac. Has never run on one |
-| `just uniffi-pack android`    | The same tarball without the iOS library. Needs the Android NDK                                      |
-| `just uniffi-example android` | The example app's results on Android compared with Node.js. Also takes `ios` or `web`                |
+| Command                       | Result                                                                                |
+| ----------------------------- | ------------------------------------------------------------------------------------- |
+| `just uniffi`                 | The package for the Web and Node.js                                                   |
+| `just uniffi-android`         | The same, with the Android library. Needs the Android NDK                             |
+| `just uniffi-ios`             | The same, with the iOS library. Needs a Mac with Xcode                                |
+| `just uniffi-pack`            | A tarball with both libraries in `target/uniffi-pack`. Needs the NDK and a Mac        |
+| `just uniffi-pack android`    | The same tarball without the iOS library. Needs the Android NDK                       |
+| `just uniffi-example android` | The example app's results on Android compared with Node.js. Also takes `ios` or `web` |
 
 `just uniffi-pack` deletes the libraries of earlier builds, builds both again, and fails if the tarball
 lacks either of them. On Linux it fails before it builds anything, because only a Mac can build the iOS

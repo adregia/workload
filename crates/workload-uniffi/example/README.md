@@ -15,7 +15,7 @@ The printed line and a screenshot are saved in `proof/`.
 | Platform  | Needs                                                                                    |
 | --------- | ---------------------------------------------------------------------------------------- |
 | `android` | The Android SDK in `ANDROID_HOME`, or in `~/Android/Sdk`, with the packages listed below |
-| `ios`     | A Mac with Apple silicon, Xcode, and CocoaPods. This one has never run                   |
+| `ios`     | A Mac with Apple silicon, Xcode, and CocoaPods                                           |
 | `web`     | Chromium as `chromium`, or another Chromium-based browser in `CHROME`                    |
 
 For Android, the script starts its own emulator and stops it afterward. To use a device that's already
