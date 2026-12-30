@@ -35,7 +35,7 @@
     "dist/native",
     "dist/web/**/*.js",
     "dist/web/**/*.wasm",
-    "index.d.ts",
+    "/index.d.ts",
     "index.js",
     "index.native.ts",
     "ios"
