@@ -1,0 +1,76 @@
+{
+  "name": "workload-uniffi",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Parser and resolver for the Workload training program language, for React Native and the Web",
+  "homepage": "https://github.com/adregia/workload",
+  "author": "The Workload authors",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/adregia/workload.git",
+    "directory": "crates/workload-uniffi"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "react-native": "./index.native.ts",
+      "default": "./index.js"
+    },
+    "./workload_uniffi_bg.wasm": "./dist/web/wasm-bindgen/index_bg.wasm"
+  },
+  "browser": "./index.js",
+  "react-native": "./index.native.ts",
+  "files": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT",
+    "WorkloadUniffi.podspec",
+    "WorkloadUniffiFramework.xcframework",
+    "android",
+    "api.d.ts",
+    "api.js",
+    "cpp",
+    "dist/*.d.ts",
+    "dist/native",
+    "dist/web/**/*.js",
+    "dist/web/**/*.wasm",
+    "index.d.ts",
+    "index.js",
+    "index.native.ts",
+    "ios"
+  ],
+  "codegenConfig": {
+    "name": "WorkloadUniffiSpec",
+    "type": "modules",
+    "jsSrcsDir": "dist/native",
+    "android": {
+      "javaPackageName": "com.workloaduniffi"
+    }
+  },
+  "scripts": {
+    "types": "json2ts --unreachableDefinitions -i ../../schemas/program.schema.json -o dist/program.d.ts && json2ts --unreachableDefinitions -i ../../schemas/resolved.schema.json -o dist/resolved.d.ts",
+    "build": "npm run types && tsc",
+    "test": "node --test test/package.test.js && tsc -p test"
+  },
+  "dependencies": {
+    "@ubjs/core": "0.31.0-8"
+  },
+  "peerDependencies": {
+    "react-native": "*",
+    "uniffi-bindgen-react-native": "0.31.0-8"
+  },
+  "peerDependenciesMeta": {
+    "react-native": {
+      "optional": true
+    },
+    "uniffi-bindgen-react-native": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "json-schema-to-typescript": "17.0.2",
+    "typescript": "7.1.2",
+    "uniffi-bindgen-react-native": "0.31.0-8"
+  }
+}

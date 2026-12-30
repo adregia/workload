@@ -1,0 +1,85 @@
+name: Mobile
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/mobile.yml
+      - crates/workload-uniffi/**
+      - crates/workload-uniffi-web/**
+      - justfile
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just
+      - uses: Swatinem/rust-cache@v2
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      # The versions that React Native and the Android Gradle Plugin ask for.
+      - name: Install the Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platform-tools" "platforms;android-36" "build-tools;36.0.0" \
+            "ndk;27.1.12297006" "cmake;3.22.1" \
+            "emulator" "system-images;android-36;google_apis_playstore;x86_64"
+      # The runner's own defaults are another NDK, and Java 25, which the Android Gradle Plugin can't use.
+      - run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.1.12297006"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          just uniffi-example android
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-proof
+          path: crates/workload-uniffi/example/proof
+
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just
+      - uses: Swatinem/rust-cache@v2
+      - run: just uniffi-example ios
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-proof
+          path: crates/workload-uniffi/example/proof
+      - name: Install the Android NDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.1.12297006"
+      # The runner's own default is another NDK.
+      - run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.1.12297006"
+          just uniffi-pack
+      - uses: actions/upload-artifact@v4
+        with:
+          name: workload-uniffi
+          path: target/uniffi-pack/*.tgz
+          if-no-files-found: error

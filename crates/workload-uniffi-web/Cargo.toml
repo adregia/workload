@@ -1,0 +1,21 @@
+[package]
+name = "workload-uniffi-web"
+version.workspace = true
+# The generated module doesn't compile in the 2024 edition.
+edition = "2021"
+rust-version.workspace = true
+license.workspace = true
+description = "WebAssembly build of the Workload UniFFI bindings"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# The version of uniffi-bindgen-react-native in crates/workload-uniffi/package.json, which generates the code that calls it.
+uniffi-runtime-javascript = { version = "=0.31.0-8", features = ["wasm32"] }
+wasm-bindgen = { version = "0.2.130", default-features = false }
+workload-uniffi.workspace = true
+
+# Empty on purpose: the generated module needs `unsafe` and has no doc comments.
+[lints]

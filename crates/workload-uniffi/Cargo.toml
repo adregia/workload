@@ -1,0 +1,20 @@
+[package]
+name = "workload-uniffi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "UniFFI bindings of the Workload parser and resolver for React Native and the Web"
+publish = false
+
+[lib]
+# The binding generator reads the exports from the static library, and iOS and Android apps link it.
+crate-type = ["lib", "staticlib"]
+
+[dependencies]
+# The version that uniffi-bindgen-react-native 0.31 generates bindings for.
+uniffi = { version = "=0.31", default-features = false }
+workload.workspace = true
+
+[lints]
+workspace = true

@@ -20,6 +20,11 @@
         },
         {
           "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.workspace.dependencies['workload-uniffi'].version"
+        },
+        {
+          "type": "toml",
           "path": "Cargo.lock",
           "jsonpath": "$.package[?(!@.source)].version"
         },
@@ -27,6 +32,21 @@
           "type": "toml",
           "path": "fuzz/Cargo.lock",
           "jsonpath": "$.package[?(@.name.value==\"workload\")].version"
+        },
+        {
+          "type": "json",
+          "path": "crates/workload-uniffi/package.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "crates/workload-uniffi/package-lock.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "crates/workload-uniffi/package-lock.json",
+          "jsonpath": "$.packages[''].version"
         },
         {
           "type": "json",

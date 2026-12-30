@@ -1,0 +1,12 @@
+/android
+/cpp
+/dist
+/ios
+/node_modules
+/*.podspec
+/*.xcframework
+/LICENSE-*
+/api.d.ts
+/api.js
+/index.d.ts
+/index.js

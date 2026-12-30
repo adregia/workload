@@ -1,0 +1,7 @@
+// The Android Gradle Plugin builds a library with version 35.0.0 of the build tools unless the library
+// names another, and Expo's don't. Build them all with the app's version, so that one is enough.
+allprojects {
+    plugins.withId("com.android.library") {
+        android.buildToolsVersion = rootProject.ext.buildToolsVersion
+    }
+}

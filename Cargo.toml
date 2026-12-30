@@ -1,6 +1,12 @@
 [workspace]
 resolver = "3"
-members = ["crates/workload", "crates/workload-cli", "crates/workload-wasm"]
+members = [
+    "crates/workload",
+    "crates/workload-cli",
+    "crates/workload-uniffi",
+    "crates/workload-uniffi-web",
+    "crates/workload-wasm",
+]
 # The fuzz crate needs a nightly compiler, so it is built separately.
 exclude = ["fuzz"]
 
@@ -13,6 +19,7 @@ description = "Workload: a language for training programs, compatible with Lifto
 
 [workspace.dependencies]
 workload = { path = "crates/workload", version = "0.1.0" }
+workload-uniffi = { path = "crates/workload-uniffi", version = "0.1.0" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
