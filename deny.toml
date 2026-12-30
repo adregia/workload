@@ -21,6 +21,13 @@ exceptions = [
     { crate = "unicode-ident", allow = ["Unicode-3.0"] },
     { crate = "borrow-or-share", allow = ["MIT-0"] },
     { crate = "foldhash", allow = ["Zlib"] },
+    { crate = "uniffi", allow = ["MPL-2.0"] },
+    { crate = "uniffi_core", allow = ["MPL-2.0"] },
+    { crate = "uniffi_internal_macros", allow = ["MPL-2.0"] },
+    { crate = "uniffi_macros", allow = ["MPL-2.0"] },
+    { crate = "uniffi_meta", allow = ["MPL-2.0"] },
+    { crate = "uniffi_pipeline", allow = ["MPL-2.0"] },
+    { crate = "uniffi-runtime-javascript", allow = ["MPL-2.0"] },
 ]
 confidence-threshold = 0.9
 

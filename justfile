@@ -1,6 +1,8 @@
 # Run `just` to list the recipes. Install just with `cargo install just`
 # or `brew install just`.
 
+hide_local_paths := 'export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$(rustc --print sysroot)=/rust"'
+
 # List the recipes.
 default:
     @just --list --unsorted
@@ -12,7 +14,7 @@ setup: && wasm-bindgen
     cargo install --locked cargo-llvm-cov cargo-deny cargo-insta cargo-fuzz
 
 # Run every CI check except the minimum-Rust-version build and fuzzing.
-check: fmt-check lint test coverage wasm-test upstream-names core-deps versions deny
+check: fmt-check lint test coverage wasm-test uniffi-test upstream-names core-deps versions deny
 
 # Format the code.
 fmt:
@@ -53,16 +55,19 @@ wasm-bindgen:
     crate=$(cargo pkgid --locked wasm-bindgen)
     cargo install --locked --root target/wasm-bindgen --version "=${crate##*@}" wasm-bindgen-cli
 
-# Build the npm package in crates/workload-wasm. Needs Node.js.
-wasm: wasm-bindgen
+_wasm-build crate out *flags: wasm-bindgen
     #!/bin/sh
     set -eu
-    # The panic messages in the binary name source files, so replace the local folders that hold them.
-    RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$(rustc --print sysroot)=/rust" \
-        cargo build --locked -p workload-wasm --profile wasm --target wasm32-unknown-unknown --target-dir target
-    rm -rf crates/workload-wasm/dist
-    target/wasm-bindgen/bin/wasm-bindgen --target web --no-typescript --remove-name-section --out-dir crates/workload-wasm/dist \
-        target/wasm32-unknown-unknown/wasm/workload_wasm.wasm
+    {{hide_local_paths}}
+    cargo build --locked -p {{crate}} --profile wasm --target wasm32-unknown-unknown --target-dir target
+    rm -rf {{out}}
+    target/wasm-bindgen/bin/wasm-bindgen --target web --remove-name-section --out-dir {{out}} {{flags}} \
+        target/wasm32-unknown-unknown/wasm/{{replace(crate, "-", "_")}}.wasm
+
+# Build the npm package in crates/workload-wasm. Needs Node.js.
+wasm: (_wasm-build "workload-wasm" "crates/workload-wasm/dist" "--no-typescript")
+    #!/bin/sh
+    set -eu
     cp LICENSE-APACHE LICENSE-MIT crates/workload-wasm/
     cd crates/workload-wasm
     npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
@@ -71,6 +76,104 @@ wasm: wasm-bindgen
 # Build the npm package, then run its tests and check its types.
 wasm-test: wasm
     cd crates/workload-wasm && npm test
+
+# Install the npm dependencies of crates/workload-uniffi, and build the ubrn binding generator that they include into `target/ubrn`. Needs Node.js.
+ubrn:
+    #!/bin/sh
+    set -eu
+    package=crates/workload-uniffi
+    (cd $package && npm ci --ignore-scripts --no-audit --no-fund --prefer-offline)
+    RUSTFLAGS=--cap-lints=warn CARGO_PROFILE_DEV_DEBUG=false cargo build --target-dir target/ubrn \
+        --manifest-path $package/node_modules/uniffi-bindgen-react-native/crates/ubrn_cli/Cargo.toml
+
+_uniffi-bindings: ubrn
+    #!/bin/sh
+    set -eu
+    cargo build --locked -p workload-uniffi --target-dir target
+    ubrn="$PWD/target/ubrn/debug/uniffi-bindgen-react-native"
+    library="$PWD/target/debug/libworkload_uniffi.a"
+    cd crates/workload-uniffi
+    rm -rf dist
+    "$ubrn" generate wasm bindings --no-format --library --ts-dir dist/web --cpp-dir ../workload-uniffi-web/src "$library"
+    "$ubrn" generate jsi bindings --no-format --library --ts-dir dist/native/bindings --cpp-dir cpp/generated "$library"
+    "$ubrn" generate jsi turbo-module --config ubrn.config.yaml workload_uniffi
+
+# Build the npm package in crates/workload-uniffi for the Web and Node.js, and generate its code for iOS and Android. Needs Node.js.
+uniffi: _uniffi-bindings (_wasm-build "workload-uniffi-web" "crates/workload-uniffi/dist/web/wasm-bindgen" "--out-name index")
+    cp LICENSE-APACHE LICENSE-MIT crates/workload-uniffi/
+    cd crates/workload-uniffi && npm run build
+
+# Build the npm package in crates/workload-uniffi with the library for Android in it. Needs Node.js, and the Android NDK in `ANDROID_NDK_HOME`.
+uniffi-android: uniffi
+    #!/bin/sh
+    set -eu
+    cargo install --locked --root target/cargo-ndk --version =4.1.2 cargo-ndk
+    rustup target add aarch64-linux-android x86_64-linux-android
+    export PATH="$PWD/target/cargo-ndk/bin:$PATH"
+    export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-${ANDROID_HOME:-$HOME/Android/Sdk}/ndk/27.1.12297006}"
+    {{hide_local_paths}}
+    ubrn="$PWD/target/ubrn/debug/uniffi-bindgen-react-native"
+    cd crates/workload-uniffi
+    "$ubrn" build android --config ubrn.config.yaml --and-generate --release
+
+# Build the npm package in crates/workload-uniffi with the library for iOS in it. Needs Node.js, and a Mac with Xcode.
+uniffi-ios: uniffi
+    #!/bin/sh
+    set -eu
+    rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+    {{hide_local_paths}}
+    ubrn="$PWD/target/ubrn/debug/uniffi-bindgen-react-native"
+    cd crates/workload-uniffi
+    "$ubrn" build ios --config ubrn.config.yaml --and-generate --release
+
+# Build the npm package in crates/workload-uniffi with the libraries for iOS and Android in it, pack it into the folder `out`, and fail if the tarball lacks a file that an app needs. Only a Mac can build the library for iOS, so for a package without it, run `just uniffi-pack android`.
+uniffi-pack platforms="android ios" out="target/uniffi-pack":
+    #!/bin/sh
+    set -eu
+    platforms={{quote(platforms)}}
+    out={{quote(out)}}
+    libraries=android/src/main/jniLibs
+    framework=WorkloadUniffiFramework.xcframework
+    needs="index.js index.d.ts index.native.ts api.js cpp/generated/workload_uniffi.cpp dist/native/index.tsx
+        dist/web/workload_uniffi.js dist/web/wasm-bindgen/index.js dist/web/wasm-bindgen/index_bg.wasm
+        android/build.gradle $libraries/arm64-v8a/libworkload_uniffi.a $libraries/x86_64/libworkload_uniffi.a"
+    builds=uniffi-android
+    case $platforms in
+        android) ;;
+        "android ios")
+            needs="$needs WorkloadUniffi.podspec ios/WorkloadUniffi.mm $framework/Info.plist
+                $framework/ios-arm64/libworkload_uniffi.a $framework/ios-arm64-simulator/libworkload_uniffi.a"
+            if [ {{os()}} != macos ]; then
+                echo "error: only a Mac can build the library for iOS. For a package without it, run 'just uniffi-pack android'." >&2
+                exit 1
+            fi
+            builds="$builds uniffi-ios" ;;
+        *) echo "error: the platforms must be 'android ios' or 'android', not '$platforms'." >&2; exit 2 ;;
+    esac
+    rm -rf crates/workload-uniffi/$libraries crates/workload-uniffi/$framework
+    "{{just_executable()}}" $builds
+
+    mkdir -p "$out"
+    out=$(cd "$out" && pwd)
+    tarball="$out/$(cd crates/workload-uniffi && npm pack --silent --pack-destination "$out")"
+    packed=$(tar -tzf "$tarball")
+    missing=$(for file in $needs; do echo "$packed" | grep -qxF "package/$file" || echo "  $file"; done)
+    if [ -n "$missing" ]; then
+        rm "$tarball"
+        echo "error: the package for $platforms is incomplete, so its tarball was deleted. It lacks:" >&2
+        echo "$missing" >&2
+        exit 1
+    fi
+    echo "$tarball has the libraries for $platforms ($(($(wc -c < "$tarball"))) bytes, $(($(echo "$packed" | wc -l))) files)."
+
+# Build crates/workload-uniffi for a platform (`android`, `ios`, or `web`), run its example app there, and fail unless the app gets the same results as Node.js (see the README in `example`).
+uniffi-example platform:
+    "{{just_executable()}}" {{ if platform == "web" { "uniffi" } else { "uniffi-" + platform } }}
+    node crates/workload-uniffi/example/prove.mjs {{quote(platform)}}
+
+# Build both npm packages, then run the tests of crates/workload-uniffi and check that it has the same types as crates/workload-wasm.
+uniffi-test: wasm uniffi
+    cd crates/workload-uniffi && npm test
 
 # Run the unit and CLI tests, not the conformance cases, and fail if coverage is below 100%.
 coverage:
@@ -89,7 +192,7 @@ core-deps:
     fi
     echo "crates/workload has no dependencies."
 
-# Fail if the crates, the npm package, the specification, the grammar, and the lockfiles don't all have the same version. Needs Node.js.
+# Fail if the crates, the npm packages, the specification, the grammar, and the lockfiles don't all have the same version. Needs Node.js.
 versions:
     #!/bin/sh
     set -eu
@@ -105,15 +208,18 @@ versions:
     for crate in $(echo "$crates" | sed -n 's/^\([^ ]*\) v\([^ ]*\).*/\1=\2/p'); do
         check "crates/${crate%=*}/Cargo.toml" "${crate#*=}"
     done
-    check "Cargo.toml ([workspace.dependencies] workload)" "$(sed -n '/^\[workspace\.dependencies\]$/,/^\[/s/^workload = .*version = "\([^"]*\)".*/\1/p' Cargo.toml)"
+    for crate in workload workload-uniffi; do
+        check "Cargo.toml ([workspace.dependencies] $crate)" "$(sed -n '/^\[workspace\.dependencies\]$/,/^\[/s/^'$crate' = .*version = "\([^"]*\)".*/\1/p' Cargo.toml)"
+    done
     check fuzz/Cargo.lock "$(sed -n '/^name = "workload"$/{n;s/^version = "\(.*\)"$/\1/p;}' fuzz/Cargo.lock)"
     # release-please updates only the lines with its marker in these two files, so a missing marker fails too.
     check docs/spec.md "$(sed -n 's/^- \*\*Version:\*\* `\(.*\)` <!-- x-release-please-version -->$/\1/p' docs/spec.md)"
     check docs/grammar.ebnf "$(sed -n 's/^ \* Specification version : \(.*\) (x-release-please-version)$/\1/p' docs/grammar.ebnf)"
-    npm=crates/workload-wasm
-    check $npm/package.json "$(node -p "require('./$npm/package.json').version")"
-    check $npm/package-lock.json "$(node -p "require('./$npm/package-lock.json').version")"
-    check "$npm/package-lock.json (packages[''])" "$(node -p "require('./$npm/package-lock.json').packages[''].version")"
+    for npm in crates/workload-uniffi crates/workload-wasm; do
+        check $npm/package.json "$(node -p "require('./$npm/package.json').version")"
+        check $npm/package-lock.json "$(node -p "require('./$npm/package-lock.json').version")"
+        check "$npm/package-lock.json (packages[''])" "$(node -p "require('./$npm/package-lock.json').packages[''].version")"
+    done
     if [ "$status" -eq 0 ]; then echo "Every version is $expected."; fi
     exit "$status"
 

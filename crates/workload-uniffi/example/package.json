@@ -1,0 +1,20 @@
+{
+  "name": "workload-uniffi-example",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Throwaway app that proves workload-uniffi on iOS, Android, and the Web",
+  "main": "App.tsx",
+  "scripts": {
+    "prove": "node prove.mjs"
+  },
+  "dependencies": {
+    "@expo/metro-runtime": "~57.0.19",
+    "expo": "~57.0.34",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "react-native": "0.86.3",
+    "react-native-web": "~0.21.0",
+    "uniffi-bindgen-react-native": "0.31.0-8",
+    "workload-uniffi": "file:workload-uniffi.tgz"
+  }
+}

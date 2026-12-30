@@ -1,0 +1,11 @@
+{
+  "expo": {
+    "name": "WorkloadSpike",
+    "slug": "workload-spike",
+    "version": "0.0.0",
+    "platforms": ["android", "ios", "web"],
+    "android": { "package": "com.workload.spike" },
+    "ios": { "bundleIdentifier": "com.workload.spike" },
+    "web": { "output": "single" }
+  }
+}

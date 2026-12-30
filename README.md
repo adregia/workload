@@ -14,6 +14,7 @@
   <a href="docs/guide.md">Language guide</a> ·
   <a href="#command-line-tool">Command-line tool</a> ·
   <a href="#browser-package">Browser package</a> ·
+  <a href="#react-native-package">React Native package</a> ·
   <a href="#building">Building</a> ·
   <a href="#checks">Checks</a> ·
   <a href="#releases">Releases</a> ·
@@ -37,7 +38,7 @@ It's designed to be compatible with Liftoscript, the training program syntax use
 being reimplemented from the ground up without leveraging any of Liftosaur's source code.
 
 Each release includes a specification, JSON schemas, a conformance suite, a Rust crate, a command-line
-tool, and a browser package.
+tool, a browser package, and a React Native package.
 
 > **New to Workload?** Start with the **[Workload Language Guide](docs/guide.md)** for a progressive,
 > example-led walkthrough written for coaches and lifters. Looking for formal rules and parser
@@ -127,7 +128,8 @@ tool, and a browser package.
 > ["Oracle" runs](#oracle-runs)). The [command-line tool](#command-line-tool)
 > validates program files, formats them, and converts them to JSON. The
 > [browser package](#browser-package) runs the parser and the resolver in a
-> browser.
+> browser. The [React Native package](#react-native-package) is a spike that
+> runs them on iOS, Android, and the Web.
 
 ## Command-line tool
 
@@ -268,6 +270,42 @@ each function. The [example page](crates/workload-wasm/example/index.html) shows
 the errors, the resolved program, and the program as written, and updates them
 as you type.
 
+## React Native package
+
+`crates/workload-uniffi` builds the npm package `workload-uniffi`, a spike with
+the same functions and types as the browser package for apps that run on iOS,
+Android, and the Web. [UniFFI](https://mozilla.github.io/uniffi-rs/) and
+[uniffi-bindgen-react-native](https://github.com/jhugman/uniffi-bindgen-react-native)
+generate its bindings.
+
+The release workflow attaches the package to each GitHub release, so another
+repository can install it by version. No release exists yet, and the upload has
+never run. For version `X.Y.Z`, run:
+
+```sh
+npm install https://github.com/adregia/workload/releases/download/vX.Y.Z/workload-uniffi-X.Y.Z.tgz
+```
+
+An Expo app also needs
+[a few more steps](crates/workload-uniffi/README.md#in-an-expo-app). To build
+the package for the Web and Node.js from this repository, first set up the tools
+as [Building](#building) describes, and then run:
+
+```sh
+just uniffi
+```
+
+`just uniffi-android` and `just uniffi-ios` each build it with the native library
+for one platform. `just uniffi-pack` builds it with both, and packs it into a
+tarball in `target/uniffi-pack`. It fails if a library is missing, and only a Mac
+can build the one for iOS. On Linux, `just uniffi-pack android` packs the
+package without iOS. An [example app](crates/workload-uniffi/example/README.md) gets
+the same results on an Android emulator, on an iPhone simulator, and in Chromium
+as in Node.js.
+
+The package's [README](crates/workload-uniffi/README.md) has a usage example,
+explains how to add the package to an Expo app, and lists the generated files.
+
 ## Contribution
 
 ### Clean-implementation rule
@@ -310,6 +348,8 @@ as **(observed)**, just like any other observed behavior.
 | --------------------- | ---------------------------------------------------------------- |
 | `crates/workload`     | Core library (zero dependencies)                                 |
 | `crates/workload-cli` | The `workload` command-line tool                                 |
+| `crates/workload-uniffi` | The `workload-uniffi` npm package for React Native and the Web |
+| `crates/workload-uniffi-web` | The WebAssembly build of `workload-uniffi`                 |
 | `crates/workload-wasm` | The `workload-wasm` npm package for browsers                    |
 | `docs`                | [Language guide](docs/guide.md) (`guide.md`), [specification](docs/spec.md) (`spec.md`), and [EBNF grammar](docs/grammar.ebnf) (`grammar.ebnf`) |
 | `conformance`         | Conformance test suite, detailed below                           |
@@ -334,10 +374,11 @@ cargo run -p workload-cli -- --version
 ```
 
 Building and running tests require nothing beyond that. To build the
-[browser package](#browser-package) or run the full local check suite, install
-[just](https://just.systems) (`cargo install just` or `brew install just`) and
-[Node.js](https://nodejs.org) 22.19 or later, then install the auxiliary tooling
-once:
+[browser package](#browser-package) or the
+[React Native package](#react-native-package), or to run the full local check
+suite, install [just](https://just.systems) (`cargo install just` or
+`brew install just`) and [Node.js](https://nodejs.org) 22.19 or later, then
+install the auxiliary tooling once:
 
 ```sh
 just setup
@@ -369,6 +410,7 @@ just check   # runs every check below except MSRV, fuzzing, and the write-back m
 | Guide examples       | `just guide`                              | Guide examples in `docs/guide.md` drifting from the parser, resolver, or write-back engine                         |
 | Oracle comparer      | `just oracle-selftest`                    | Regressions in the oracle comparer or in the test helpers it shares with the conformance runner                    |
 | Browser package      | `just wasm-test`                          | A package that fails to build, or has wrong results, types, or files                                               |
+| React Native package | `just uniffi-test`                        | A package that fails to generate or build for the Web, or whose results or types differ from the browser package    |
 | Upstream names       | `just upstream-names`                     | An upstream identifier used anywhere but `oracle/upstream.js`, the one file flagged for legal review               |
 | No core dependencies | `just core-deps`                          | Any dependency introduced into `crates/workload`                                                                   |
 | Versions             | `just versions`                           | A crate, npm package, specification, grammar, or lockfile whose version differs from the others                    |
@@ -385,13 +427,20 @@ On release pull requests, the **Release checks** workflow also runs
 `workload` has a breaking change but the release only increments the patch
 version. It has nothing to compare until the first release is out.
 
+On pull requests that change the React Native package or the `justfile`, the
+**Mobile** workflow runs `just uniffi-example` on an Android emulator and an
+iPhone simulator. It also runs `just uniffi-pack` on a Mac, and keeps the tarball
+as the artifact `workload-uniffi`. `just check` doesn't include these, because
+they need the Android SDK and a Mac.
+
 ### Releases
 
-The crates, the npm package, the specification, the grammar, and the JSON
+The crates, the npm packages, the specification, the grammar, and the JSON
 Schemas share one version, which follows
 [section 1.4 of the specification](docs/spec.md#14-versioning-and-change-numbering).
-A release is a `vX.Y.Z` tag and a GitHub release. Publishing to crates.io and
-npm isn't automated yet.
+A release is a `vX.Y.Z` tag and a GitHub release, which has the
+[React Native package](#react-native-package) as `workload-uniffi-X.Y.Z.tgz`.
+Publishing to crates.io and npm isn't automated yet.
 
 [release-please](https://github.com/googleapis/release-please) works out the
 next version and the changelog from the
@@ -421,6 +470,11 @@ To release:
    workflow opens with `GITHUB_TOKEN`.
 3. Once CI passes, merge the pull request. The **Release please** workflow then
    creates the tag and the GitHub release.
+4. Wait for the workflow's `upload-package` job, which builds the React Native
+   package on a Mac and uploads it to the release. If the job fails, the release
+   has no package. Select **Re-run failed jobs** to try again.
+
+The `upload-package` job has never run.
 
 New crates with `version.workspace = true` need no setup. If other crates
 depend on a new crate, its version in `[workspace.dependencies]` needs an entry

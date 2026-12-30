@@ -1,0 +1,3 @@
+const NO_MODULE_TO_LOAD_ON_IOS_AND_ANDROID = undefined;
+
+export default NO_MODULE_TO_LOAD_ON_IOS_AND_ANDROID;

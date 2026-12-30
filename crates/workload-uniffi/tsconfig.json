@@ -1,0 +1,11 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "target": "es2022",
+    "lib": ["esnext", "dom"],
+    "module": "nodenext",
+    "types": [],
+    "declaration": true
+  },
+  "files": ["index.ts"]
+}
