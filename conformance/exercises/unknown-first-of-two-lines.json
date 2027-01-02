@@ -6,12 +6,14 @@
     {
       "line": 3,
       "column": 0,
+      "found": "Hoverboard Press",
       "expected": "resolve.known-exercise",
       "week": null
     },
     {
       "line": 4,
       "column": 0,
+      "found": "Moon Walk",
       "expected": "resolve.known-exercise",
       "week": null
     }

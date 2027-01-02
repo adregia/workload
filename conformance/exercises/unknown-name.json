@@ -1,13 +1,13 @@
 {
   "rules": ["exercises.unknown-name"],
-  "note": "`Bulgarian Bag Spin` represents a custom exercise: the resolver receives custom exercises alongside built-in ones without distinguishing them. Validating every variant and the exact error column are Workload's own choices. Skipping validation for `used: none` templates follows the documentation, and templates are omitted from their day.",
+  "note": "`Bulgarian Bag Spin` represents a custom exercise: the resolver receives custom exercises alongside built-in ones without distinguishing them. Validating every variant, the exact error column, and the name as the `found` text are Workload's own choices. Skipping validation for `used: none` templates follows the documentation, and templates are omitted from their day.",
   "diagnostics": [],
   "exercises": ["Zercher Carry", "Reverse Hyper", "Bulgarian Bag Spin"],
   "resolution": [
     {
       "line": 5,
       "column": 0,
-      "found": "Reverse Hyper | Glute Ham Bridge",
+      "found": "Glute Ham Bridge",
       "expected": "resolve.known-exercise",
       "week": null
     }

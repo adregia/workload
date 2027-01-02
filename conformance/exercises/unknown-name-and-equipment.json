@@ -1,0 +1,33 @@
+{
+  "rules": [
+    "exercises.unknown-name",
+    "exercises.equipment-with-name",
+    "exercises.one-error-per-name"
+  ],
+  "diagnostics": [],
+  "exercises": ["Pogo Hop"],
+  "equipment": ["sled"],
+  "resolution": [
+    {
+      "line": 3,
+      "column": 0,
+      "found": "Tire Flip",
+      "expected": "resolve.known-exercise",
+      "week": null
+    },
+    {
+      "line": 3,
+      "column": 0,
+      "found": "jet pack",
+      "expected": "resolve.known-equipment",
+      "week": null
+    },
+    {
+      "line": 3,
+      "column": 0,
+      "found": "moon boots",
+      "expected": "resolve.known-equipment",
+      "week": null
+    }
+  ]
+}

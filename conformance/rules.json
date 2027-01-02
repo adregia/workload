@@ -200,6 +200,11 @@
     "source": "observed, sessions 1 and 14"
   },
   {
+    "id": "exercises.one-error-per-name",
+    "rule": "Each unknown exercise name and each unknown equipment name on a line is an error of its own, and `found` is that name as written, without any label. The errors are in the order of the line's variations, with a variation's name before its equipment, and a name that several variations write is reported for each. All of them are at the first character of the line that isn't whitespace.",
+    "source": "workload extension (own choice)"
+  },
+  {
     "id": "exercises.name-case",
     "rule": "Exercise names match entries in the exercise list case-insensitively.",
     "source": "observed, session 1"
@@ -381,7 +386,7 @@
   },
   {
     "id": "header.name-taken-whole",
-    "rule": "A header name that ends with a comma, or that has two commas, is no syntax error. The text after the first comma is equipment that no equipment list holds, so the line names an unknown exercise.",
+    "rule": "A header name that ends with a comma, or that has two commas, is no syntax error. The text after the first comma is equipment that no equipment list holds, so it's reported as unknown equipment.",
     "source": "observed, session 17"
   },
   {
@@ -476,7 +481,7 @@
   },
   {
     "id": "exercises.equipment-with-name",
-    "rule": "Equipment is checked together with the name: a name with equipment that isn't in the equipment list is an unknown exercise. Any known equipment is accepted with any known exercise.",
+    "rule": "A name with equipment that isn't in the equipment list is an error, also when the name itself is known. Any known equipment is accepted with any known exercise.",
     "source": "observed, session 14"
   },
   {

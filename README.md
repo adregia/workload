@@ -62,11 +62,12 @@ tool, and an npm package for React Native and the Web.
 > - `Program::to_json` serializes the model to JSON, and `Program::from_json`
 >   deserializes and strictly validates it. The format is defined in
 >   `schemas/program.schema.json`.
-> - `workload::resolve` validates exercise names against a caller-supplied
->   `ExerciseList`. Each `Exercise` pairs a name with an `ExerciseOrigin`
->   (built-in or custom) and, optionally, its default equipment. The list also
->   names the equipment that exists, and `ExerciseList::from_json` reads the
->   whole list from JSON. The resolver expands each exercise line
+> - `workload::resolve` validates exercise names and equipment against a
+>   caller-supplied `ExerciseList`, reporting each unknown name as an error of
+>   its own. Each `Exercise` pairs a name with an `ExerciseOrigin` (built-in or
+>   custom) and, optionally, its default equipment. The list also names the
+>   equipment that exists, and `ExerciseList::from_json` reads the whole list
+>   from JSON. The resolver expands each exercise line
 >   across every week in its range, orders each day by its lines' order
 >   numbers, resolves reuse between lines, and applies section-wide overrides
 >   so that every `ResolvedExercise` carries its concrete set lists. Each
@@ -127,6 +128,10 @@ tool, and an npm package for React Native and the Web.
 > - `workload::format` lays out a program's text consistently without changing
 >   what it means (see [Format rules](#format-rules)). A program with syntax or
 >   structure errors isn't formatted; its errors are returned instead.
+> - `Expected::code` and `EvaluateExpected::code` return the stable code of a
+>   diagnostic or a write-back error (such as `resolve.known-exercise`), so that
+>   an app can act on one kind of error without matching its words.
+>   [docs/diagnostic-codes.md](docs/diagnostic-codes.md) lists every code.
 > - `workload::json` provides `Value`, the model's JSON representation,
 >   along with `json::parse` for parsing JSON text.
 > - [docs/guide.md](docs/guide.md) provides an example-led, user-facing guide to
@@ -357,7 +362,7 @@ as **(observed)**, just like any other observed behavior.
 | `crates/workload-cli` | The `workload` command-line tool                                 |
 | `crates/workload-uniffi` | The `workload-uniffi` npm package for React Native and the Web |
 | `crates/workload-uniffi-web` | The WebAssembly build of `workload-uniffi`                 |
-| `docs`                | [Language guide](docs/guide.md) (`guide.md`), [specification](docs/spec.md) (`spec.md`), and [EBNF grammar](docs/grammar.ebnf) (`grammar.ebnf`) |
+| `docs`                | [Language guide](docs/guide.md) (`guide.md`), [specification](docs/spec.md) (`spec.md`), [EBNF grammar](docs/grammar.ebnf) (`grammar.ebnf`), and [diagnostic codes](docs/diagnostic-codes.md) (`diagnostic-codes.md`) |
 | `conformance`         | Conformance test suite, detailed below                           |
 | `oracle`              | Oracle runs against a local Liftosaur checkout, detailed below   |
 | `schemas`             | JSON Schemas for all JSON formats                                |
@@ -594,7 +599,7 @@ edits are verified as well: they must be in source order and non-overlapping,
 and every unchanged slice between edits must match the input byte-for-byte.
 
 Rules capture observed upstream behavior. Because upstream diagnostics report
-only a position, the `expected` id and `found` text are Workload's own
+only a position, the `expected` code and `found` text are Workload's own
 choices; wherever a rule's source doesn't record an exact position, the
 reported position is Workload's choice as well.
 
@@ -707,12 +712,14 @@ A few field details worth calling out explicitly:
   `end`; a note's `line` is likewise an index into `tree.lines`.
 - A diagnostic's `line` is 1-based, and its `column` is 0-based in UTF-16 code
   units. `found` is the offending text at that position, or `""` at the end
-  of a line.
-- A diagnostic's `expected` field is an identifier of the form
-  `<group>.<variant>` (such as `sets.count-and-reps`), derived by converting
-  the Rust `Expected` variant name to kebab-case. Parser `diagnostics` use the
-  groups `line`, `exercise`, `header`, `sets`, `reuse`, `property`, and
-  `number`; `structure` uses `program`; and `resolution` uses `resolve`.
+  of a line. For an unknown exercise name or unknown equipment, `found` is that
+  name alone, which may come later in the line or be empty.
+- A diagnostic's `expected` field is the code that `Expected::code` returns, in
+  the form `<group>.<variant>` (such as `sets.count-and-reps`).
+  [docs/diagnostic-codes.md](docs/diagnostic-codes.md) lists every code. Parser
+  `diagnostics` use the groups `line`, `exercise`, `header`, `sets`, `reuse`,
+  `property`, and `number`; `structure` uses `program`; `resolution` uses
+  `resolve`; and the `errors` of `edits` use `edit`.
 - A diagnostic's `week` is the 1-based week number where the error occurs, or
   `null` if the error isn't scoped to a single week. Only the resolver
   populates `week` (for example, when a reuse fails to locate a target in a

@@ -187,14 +187,15 @@ fn check_sets(text: &str, resolved: &Resolved<'_>) {
 fn check_errors(text: &str, resolved: &Resolved<'_>) {
     let positions: Vec<_> = resolved.errors.iter().map(|e| (e.line, e.column)).collect();
     assert!(positions.is_sorted(), "{text:?}");
-    let as_written = [
+    let unknown_names = [
         ResolveExpected::KnownExercise,
-        ResolveExpected::ShorterSetLabel,
-        ResolveExpected::FewerSets,
+        ResolveExpected::KnownEquipment,
     ]
     .map(Into::into);
+    let limits = [ResolveExpected::ShorterSetLabel, ResolveExpected::FewerSets].map(Into::into);
     for error in &resolved.errors {
-        let as_written = as_written.contains(&error.expected);
+        let is_unknown_name = unknown_names.contains(&error.expected);
+        let as_written = is_unknown_name || limits.contains(&error.expected);
         let weeks = 1..=resolved.weeks().len();
         let in_a_week = error.week.is_some_and(|week| weeks.contains(&week));
         assert_eq!(in_a_week, !as_written, "{text:?}");
@@ -205,7 +206,12 @@ fn check_errors(text: &str, resolved: &Resolved<'_>) {
             .expect("the diagnostic's line exists");
         let at = byte_offset_of_utf16_column(physical, error.column)
             .unwrap_or_else(|| panic!("no character starts at the column in {text:?}"));
-        assert!(physical[at..].starts_with(&error.found), "{text:?}");
+        let is_found = if is_unknown_name {
+            physical[at..].contains(&error.found)
+        } else {
+            physical[at..].starts_with(&error.found)
+        };
+        assert!(is_found, "{text:?}");
     }
 }
 

@@ -57,14 +57,23 @@ test("parse returns the errors in source order, with columns in UTF-16 code unit
       column: 0,
       found: "Step Up 🦵 / 2x",
       expected: "a day line above the exercise line, in the same week",
+      code: "program.day-line",
       week: null,
     },
-    { line: 2, column: 15, found: "", expected: "a whole number", week: null },
+    {
+      line: 2,
+      column: 15,
+      found: "",
+      expected: "a whole number",
+      code: "number.whole-number",
+      week: null,
+    },
     {
       line: 4,
       column: 17,
       found: "q",
       expected: "`x`, `lb`, `kg`, `%`, or `s` after the number",
+      code: "sets.count-or-unit",
       week: null,
     },
   ]);
@@ -100,14 +109,23 @@ test("resolve returns the concrete sets of each workout", () => {
 });
 
 test("resolver errors come with the resolved program", () => {
-  const text = "# Deload\n## Legs\nStep Up / 2x12\n# Peak\n## Legs\nPlank / 4x5\nStep Up / ...Thruster\n";
+  const text = "# Deload\n## Legs\nStep Up / 2x12\n# Peak\n## Legs\nPlank, weight vest / 4x5\nStep Up / ...Thruster\n";
   const { resolved, errors } = resolve(text, exercises);
   assert.deepEqual(errors, [
     {
       line: 6,
       column: 0,
       found: "Plank",
-      expected: "an exercise and equipment from the exercise list",
+      expected: "an exercise from the exercise list",
+      code: "resolve.known-exercise",
+      week: null,
+    },
+    {
+      line: 6,
+      column: 0,
+      found: "weight vest",
+      expected: "equipment from the exercise list",
+      code: "resolve.known-equipment",
       week: null,
     },
     {
@@ -115,10 +133,21 @@ test("resolver errors come with the resolved program", () => {
       column: 10,
       found: "...Thruster",
       expected: "an exercise line that the reuse names",
+      code: "resolve.reuse-target",
       week: 2,
     },
   ]);
   assert.equal(resolved.weeks.length, 2);
+});
+
+test("the unknown exercise names are the `found` of the errors with their code", () => {
+  const text = "# Deload\n## Legs\nlight: Plank, rope | step up | Moon Walk / 2x12\n  Step Up, rope / 1x8\n";
+  const unknown = (wanted) =>
+    resolve(text, exercises)
+      .errors.filter(({ code }) => code === wanted)
+      .map(({ found }) => found);
+  assert.deepEqual(unknown("resolve.known-exercise"), ["Plank", "Moon Walk"]);
+  assert.deepEqual(unknown("resolve.known-equipment"), ["rope", "rope"]);
 });
 
 test("a program with syntax or structure errors isn't resolved", () => {
@@ -179,12 +208,14 @@ test("editStructure returns the edited text, or the errors as positions in the o
   });
   const missing = { kind: "remove-day", week: 2, day: 3 };
   const expected = "a day that exists in the week";
+  const code = "edit.day-in-week";
   assert.deepEqual(editStructure(text, exercises, missing, extended), {
     text: null,
-    errors: [{ line: 6, column: 0, found: "3", expected, week: 2 }],
+    errors: [{ line: 6, column: 0, found: "3", expected, code, week: 2 }],
   });
   const [error] = editStructure(text, exercises, missing).errors;
   assert.equal(error.expected, "a program with no errors");
+  assert.equal(error.code, "edit.program-without-errors");
 });
 
 // `usize` has 32 bits in WebAssembly, so arithmetic on a week number could wrap around there.
@@ -234,9 +265,17 @@ test("format returns the formatted text, or the syntax and structure errors", ()
         column: 0,
         found: "Step Up/3x",
         expected: "a day line above the exercise line, in the same week",
+        code: "program.day-line",
         week: null,
       },
-      { line: 2, column: 10, found: "", expected: "a whole number", week: null },
+      {
+        line: 2,
+        column: 10,
+        found: "",
+        expected: "a whole number",
+        code: "number.whole-number",
+        week: null,
+      },
     ],
   });
 });
@@ -306,7 +345,8 @@ Step Up / 2x8 32.5kg
 test("writeBack needs the athlete's settings for a change that depends on them", () => {
   const text = "# Deload\n## Legs\nStep Up / 1x12 80% / progress: lp(5kg)\n";
   const expected = "a weight, not a percentage, on a set whose weight changes";
-  const skipped = { text, edits: [], errors: [{ path: "exercises[0]", expected }] };
+  const code = "evaluate.weight-not-percentage";
+  const skipped = { text, edits: [], errors: [{ path: "exercises[0]", expected, code }] };
   for (const settings of [undefined, null]) {
     assert.deepEqual(writeBack(text, exercises, stepUpsDone(12), settings), skipped);
   }
@@ -328,7 +368,10 @@ test("writeBack skips an exercise with an error and still writes the others back
   workout.exercises.unshift({ exercise: sledDrag, sets: [noSuchSet] });
   const written = writeBack(text, exercises, workout);
   assert.equal(written.text, text.replace("20kg", "25kg"));
-  assert.deepEqual(written.errors.map(({ path }) => path), ["exercises[0].sets[0].set"]);
+  assert.deepEqual(
+    written.errors.map(({ path, code }) => [path, code]),
+    [["exercises[0].sets[0].set", "evaluate.set-in-variation"]],
+  );
   assert.equal(written.edits.length, 1);
   assertEditsRebuild(text, written);
 });
@@ -340,12 +383,16 @@ test("writeBack leaves a program as written when the workout or the program has 
   assert.deepEqual(writeBack(text, exercises, missing, null, extended), {
     text,
     edits: [],
-    errors: [{ path: "week", expected: "a week that the program has" }],
+    errors: [
+      { path: "week", expected: "a week that the program has", code: "evaluate.week-in-program" },
+    ],
   });
   assert.deepEqual(writeBack(text, exercises, stepUpsDone(12)), {
     text,
     edits: [],
-    errors: [{ path: "", expected: "a program with no errors" }],
+    errors: [
+      { path: "", expected: "a program with no errors", code: "evaluate.program-without-errors" },
+    ],
   });
   const written = writeBack(text, exercises, stepUpsDone(12), null, extended);
   assert.equal(written.text, text.replace("20kg", "25kg"));
@@ -385,9 +432,11 @@ function isObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-// A case names what it expected by an id, and the package says it in words.
-function positions(errors) {
-  return errors.map(({ expected, ...position }) => position);
+// A case gives an error's code under `expected`, where the package has the words.
+function withCodes(errors) {
+  return errors.map(({ expected, ...error }) => {
+    return expected === undefined ? error : { ...error, code: expected };
+  });
 }
 
 function assertHolds(expected, actual, message) {
@@ -395,13 +444,10 @@ function assertHolds(expected, actual, message) {
 }
 
 // The package reports these with the syntax errors, and a case lists them apart, under `structure`.
-const STRUCTURE_ERRORS = [
-  "a day line above the exercise line, in the same week",
-  "a week line above the day line",
-];
+const STRUCTURE_ERRORS = ["program.day-line", "program.week-line"];
 
 function isStructureError(error) {
-  return STRUCTURE_ERRORS.includes(error.expected);
+  return STRUCTURE_ERRORS.includes(error.code);
 }
 
 test("every conformance case holds through the package", async () => {
@@ -419,10 +465,10 @@ test("every conformance case holds through the package", async () => {
 
     const parsed = parse(text, options);
     const syntax = parsed.errors.filter((error) => !isStructureError(error));
-    assertHolds(positions(expectation.diagnostics), syntax, path);
+    assertHolds(withCodes(expectation.diagnostics), syntax, path);
     if ("structure" in expectation) {
       const structure = parsed.errors.filter(isStructureError);
-      assertHolds(positions(expectation.structure), structure, path);
+      assertHolds(withCodes(expectation.structure), structure, path);
     }
     if ("model" in expectation) {
       assertHolds(expectation.model, parsed.program, path);
@@ -447,14 +493,14 @@ test("every conformance case holds through the package", async () => {
     const list = { exercises: expectation.exercises, equipment: expectation.equipment };
     const resolved = resolve(text, list, options);
     if (parsed.errors.length === 0) {
-      assertHolds(positions(expectation.resolution), resolved.errors, path);
+      assertHolds(withCodes(expectation.resolution), resolved.errors, path);
       assert.notEqual(resolved.resolved, null, path);
       assertHolds(expectation.resolved ?? {}, resolved.resolved, path);
     } else {
       assert.deepEqual(resolved, { resolved: null, errors: parsed.errors }, path);
     }
     for (const { edit, text: edited, errors } of expectation.edits ?? []) {
-      const expected = { text: edited, errors: positions(errors) };
+      const expected = { text: edited, errors: withCodes(errors) };
       assertHolds(expected, editStructure(text, list, edit, options), path);
     }
 

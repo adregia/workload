@@ -6,6 +6,7 @@
     {
       "line": 3,
       "column": 0,
+      "found": "Bench\u0085Press",
       "expected": "resolve.known-exercise",
       "week": null
     }

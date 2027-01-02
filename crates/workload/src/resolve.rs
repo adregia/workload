@@ -24,9 +24,8 @@
 //!   the first one provided; the same applies when a built-in and a custom
 //!   exercise share a name. (Our own choice.)
 //!   **(pending)** Which entry upstream selects in a case collision.
-//! - **(observed)** Equipment is checked together with the name: a variant
-//!   written with equipment is known only when its name is in the exercise list
-//!   and its equipment is in the list's equipment names, compared
+//! - **(observed)** Writing equipment that isn't one of the list's equipment
+//!   names is an error, also after a known exercise. Equipment is compared
 //!   case-insensitively and otherwise verbatim (so `trap bar` is known where
 //!   `trapbars` and `trap  bar` aren't). Any known equipment is accepted with
 //!   any known exercise. The caller supplies the equipment names; every
@@ -43,11 +42,15 @@
 //!   `repeats` documents.
 //! - Lines with header syntax errors are skipped during name validation, since
 //!   the parser has already reported the error. (Our own choice.)
-//! - **(observed)** An unknown exercise is reported at the first
-//!   non-whitespace character of its line, whichever variant is unknown. Each
-//!   line reports once, with its header as written as `found`. Diagnostics
-//!   are emitted in source order. (Our own choice for `found` and for one per
-//!   line.)
+//! - **(observed)** An unknown exercise name or unknown equipment is reported
+//!   at the first non-whitespace character of its line, whichever variant it's
+//!   in.
+//! - Each unknown name is an error of its own, with that name as written as
+//!   `found`. The name and the equipment of a variant are checked
+//!   independently, so a variant can have both errors. The errors of one line
+//!   are in the order of its variants, with a variant's name before its
+//!   equipment, and a name that several variants write is reported for each.
+//!   (Our own choice.)
 //! - **(doc)** A template never appears in a workout, so it's omitted from
 //!   resolved days, though reuse directives can still target it. Until it's
 //!   omitted at the end of resolution, a template inherits properties and
@@ -66,9 +69,11 @@
 //!   **(pending)** Whether upstream groups names that differ only in case.
 //! - Diagnostics from all passes are merged in source order (by line, then
 //!   column). Week-specific errors record the 1-based week number counted among
-//!   weeks with an explicit week line. Each diagnostic's `found` text is the
-//!   source slice at its location, truncated at the end of its physical line.
-//!   (Our own choice.)
+//!   weeks with an explicit week line. Diagnostics at the same position stay
+//!   in the order in which they were found. Each diagnostic's `found` text is
+//!   the source slice at its location, truncated at the end of its physical
+//!   line, except that an unknown exercise name or unknown equipment is `found`
+//!   on its own. (Our own choice.)
 
 mod descriptions;
 mod exercises;
@@ -109,9 +114,10 @@ use sources::Origin;
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResolveExpected {
-    /// An exercise present in the caller's exercise list, with equipment the
-    /// list knows.
+    /// An exercise name present in the caller's exercise list.
     KnownExercise,
+    /// An equipment name that the caller's exercise list knows.
+    KnownEquipment,
     /// An exercise not already present on the same day.
     ExerciseOncePerDay,
     /// An existing exercise line matching the reuse reference.
@@ -150,10 +156,35 @@ pub enum ResolveExpected {
     FewerSets,
 }
 
+crate::diagnostic::codes! {
+    /// The stable code that [`Expected::code`](crate::Expected::code) returns
+    /// for this expectation, such as `resolve.known-exercise`.
+    ResolveExpected {
+        KnownExercise => "resolve.known-exercise",
+        KnownEquipment => "resolve.known-equipment",
+        ExerciseOncePerDay => "resolve.exercise-once-per-day",
+        ReuseTarget => "resolve.reuse-target",
+        WeekInProgram => "resolve.week-in-program",
+        DayInWeek => "resolve.day-in-week",
+        TargetOnOneDay => "resolve.target-on-one-day",
+        TargetOtherThanSelf => "resolve.target-other-than-self",
+        TargetWithoutReuse => "resolve.target-without-reuse",
+        TargetWithOwnProgression => "resolve.target-with-own-progression",
+        OneProgressionPerExercise => "resolve.one-progression-per-exercise",
+        OneUpdatePerExercise => "resolve.one-update-per-exercise",
+        TargetWithScript => "resolve.target-with-script",
+        TargetWithOwnScript => "resolve.target-with-own-script",
+        DescriptionWithoutReuse => "resolve.description-without-reuse",
+        ShorterSetLabel => "resolve.shorter-set-label",
+        FewerSets => "resolve.fewer-sets",
+    }
+}
+
 impl fmt::Display for ResolveExpected {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::KnownExercise => "an exercise and equipment from the exercise list",
+            Self::KnownExercise => "an exercise from the exercise list",
+            Self::KnownEquipment => "equipment from the exercise list",
             Self::ExerciseOncePerDay => "an exercise that is not already on this day",
             Self::ReuseTarget => "an exercise line that the reuse names",
             Self::WeekInProgram => "a week that the program has",
@@ -280,12 +311,6 @@ impl ExerciseList {
     /// case-insensitively.
     pub fn has_equipment(&self, name: &str) -> bool {
         self.equipment.contains(&fold(name))
-    }
-
-    fn knows(&self, variant: &Variant) -> bool {
-        let equipment = variant.equipment();
-        self.lookup(variant.name()).is_some()
-            && equipment.is_none_or(|equipment| self.has_equipment(equipment))
     }
 }
 
@@ -661,20 +686,17 @@ fn unknown_names(
         if grid.has_template_of(&ExerciseKey::of(header, exercises)) {
             continue;
         }
-        if header
-            .variants()
-            .iter()
-            .all(|variant| exercises.knows(variant))
-        {
-            continue;
+        for variant in header.variants() {
+            if exercises.lookup(variant.name()).is_none() {
+                let expected = ResolveExpected::KnownExercise;
+                errors.push(line_error(entry, variant.name(), expected, None));
+            }
+            let equipment = variant.equipment();
+            if let Some(equipment) = equipment.filter(|name| !exercises.has_equipment(name)) {
+                let expected = ResolveExpected::KnownEquipment;
+                errors.push(line_error(entry, equipment, expected, None));
+            }
         }
-        let found = entry.header_text().between_spaces();
-        errors.push(line_error(
-            entry,
-            found,
-            ResolveExpected::KnownExercise,
-            None,
-        ));
     }
 }
 
@@ -854,7 +876,7 @@ mod tests {
                         "1.1 Keg Toss | 1x1",
                         "1.1 squat | KEG toss | Lunge | 1x1",
                         "4:2 \"Keg Toss\" => Resolve(KnownExercise)",
-                        "5:0 \"squat | KEG toss | Lunge\" => Resolve(KnownExercise)",
+                        "5:0 \"KEG toss\" => Resolve(KnownExercise)",
                     ],
                 ),
                 (
@@ -892,9 +914,9 @@ mod tests {
                     "1.1 Lunge, trap  bar | 1x1",
                     "1.1 Deadlift, kettle | 1x1",
                     "1.1 Bench Press | Chin Up, sandbag | 1x1",
-                    "5:0 \"Lunge, trap  bar\" => Resolve(KnownExercise)",
-                    "6:0 \"Deadlift, kettle\" => Resolve(KnownExercise)",
-                    "7:0 \"Bench Press | Chin Up, sandbag\" => Resolve(KnownExercise)",
+                    "5:0 \"trap  bar\" => Resolve(KnownEquipment)",
+                    "6:0 \"kettle\" => Resolve(KnownEquipment)",
+                    "7:0 \"sandbag\" => Resolve(KnownEquipment)",
                 ],
             )],
         );
@@ -908,7 +930,69 @@ mod tests {
                 "# Base\n## Heavy\nodd one: Squat | !Keg Toss / 1x1\n",
                 &[
                     "1.1 odd one: Squat | !Keg Toss | 1x1",
-                    "3:0 \"odd one: Squat | !Keg Toss\" => Resolve(KnownExercise)",
+                    "3:0 \"Keg Toss\" => Resolve(KnownExercise)",
+                ],
+            )],
+        );
+    }
+
+    #[test]
+    fn each_unknown_name_is_an_error_of_its_own_in_the_order_of_the_line() {
+        check(
+            resolved,
+            &[
+                (
+                    "# Base\n## Heavy\n  odd one: Yoke Walk, rope | Squat | Keg Toss, barbell | !Plank, chain / 1x1\n",
+                    &[
+                        "1.1 odd one: Yoke Walk, rope | Squat | Keg Toss, barbell | !Plank, chain | 1x1",
+                        "3:2 \"Yoke Walk\" => Resolve(KnownExercise)",
+                        "3:2 \"rope\" => Resolve(KnownEquipment)",
+                        "3:2 \"Keg Toss\" => Resolve(KnownExercise)",
+                        "3:2 \"chain\" => Resolve(KnownEquipment)",
+                    ],
+                ),
+                (
+                    "# Base\n## Heavy\nKeg Toss | keg toss, rope [2, 1-1] / 1x1\n",
+                    &[
+                        "1.1 Keg Toss | keg toss, rope [2, 1-1] | 1x1",
+                        "3:0 \"Keg Toss\" => Resolve(KnownExercise)",
+                        "3:0 \"keg toss\" => Resolve(KnownExercise)",
+                        "3:0 \"rope\" => Resolve(KnownEquipment)",
+                    ],
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn an_empty_name_or_equipment_is_unknown_and_found_as_empty() {
+        check(
+            resolved,
+            &[(
+                "# Base\n## Heavy\nheavy: / 1x1\nSquat, / 1x1\n",
+                &[
+                    "1.1 heavy: | 1x1",
+                    "1.1 Squat, | 1x1",
+                    "3:0 \"\" => Resolve(KnownExercise)",
+                    "4:0 \"\" => Resolve(KnownEquipment)",
+                ],
+            )],
+        );
+    }
+
+    #[test]
+    fn errors_at_the_same_position_stay_in_the_order_in_which_they_were_found() {
+        check(
+            resolved,
+            &[(
+                "# Base\n## Heavy\nKeg Toss, rope / 1x1\nKeg Toss, rope / 2x2\n",
+                &[
+                    "1.1 Keg Toss, rope | 1x1",
+                    "3:0 \"Keg Toss\" => Resolve(KnownExercise)",
+                    "3:0 \"rope\" => Resolve(KnownEquipment)",
+                    "4:0 in week 1 \"Keg Toss, rope\" => Resolve(ExerciseOncePerDay)",
+                    "4:0 \"Keg Toss\" => Resolve(KnownExercise)",
+                    "4:0 \"rope\" => Resolve(KnownEquipment)",
                 ],
             )],
         );
@@ -927,7 +1011,7 @@ mod tests {
                     "# Base\n## Heavy\nKeg Toss / 2x2\n# Peak\n## Heavy\nKeg Toss / used: none / 1x1\nKeg Toss, barbell / 1x1\n",
                     &[
                         "2.1 Keg Toss, barbell | 1x1",
-                        "7:0 \"Keg Toss, barbell\" => Resolve(KnownExercise)",
+                        "7:0 \"Keg Toss\" => Resolve(KnownExercise)",
                     ],
                 ),
             ],
@@ -968,8 +1052,8 @@ mod tests {
         check(
             resolved,
             &[(
-                "# Base\n## Heavy\nKeg | / 1x1\n",
-                &["3:5 \" \" => Header(ExerciseName)"],
+                "# Base\n## Heavy\nKeg, rope | / 1x1\n",
+                &["3:11 \" \" => Header(ExerciseName)"],
             )],
         );
     }

@@ -51,8 +51,8 @@ function App() {
 }
 
 function Errors({ of }: { of: Spike["parse"]["errors"] }) {
-  return of.map(({ line, column, found, expected }) => (
-    <Text key={`${line}:${column}`}>
+  return of.map(({ line, column, found, expected }, index) => (
+    <Text key={index}>
       line {line}, column {column}: found "{found}", expected {expected}
     </Text>
   ));

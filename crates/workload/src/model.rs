@@ -95,6 +95,15 @@ pub enum ProgramExpected {
     WeekLine,
 }
 
+crate::diagnostic::codes! {
+    /// The stable code that [`Expected::code`](crate::Expected::code) returns
+    /// for this expectation, such as `program.day-line`.
+    ProgramExpected {
+        DayLine => "program.day-line",
+        WeekLine => "program.week-line",
+    }
+}
+
 impl fmt::Display for ProgramExpected {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {

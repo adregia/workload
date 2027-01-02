@@ -60,6 +60,19 @@ pub enum ReuseExpected {
     DayEnd,
 }
 
+crate::diagnostic::codes! {
+    /// The stable code that [`Expected::code`](crate::Expected::code) returns
+    /// for this expectation, such as `reuse.start`.
+    ReuseExpected {
+        Start => "reuse.start",
+        ExerciseName => "reuse.exercise-name",
+        NameText => "reuse.name-text",
+        Day => "reuse.day",
+        DayAfterWeek => "reuse.day-after-week",
+        DayEnd => "reuse.day-end",
+    }
+}
+
 impl fmt::Display for ReuseExpected {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {

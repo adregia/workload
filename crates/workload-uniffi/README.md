@@ -206,10 +206,12 @@ same workout can give a different weight with the settings than without them, an
 Without the settings, a change that needs them (a percentage, a weight in another unit, or an increase or a
 decrease in `kg` that isn't a multiple of `0.5kg`) is an error, and its exercise stays unchanged.
 
-Each of `errors` is `{ path, expected }`, where `path` is the location in the workout, such as
-`exercises[0].sets[2].set`. An exercise with an error is skipped, and the others are still written back. A
-program that lacks the workout's week or day, or that has errors itself (reported as one error with an empty
-`path`), is returned unchanged.
+Each of `errors` is `{ path, expected, code }`, where `path` is the location in the workout, such as
+`exercises[0].sets[2].set`. `expected` is in words, and `code` is stable, as in
+[the errors in a program](#errors-in-a-program). For example, `evaluate.one-rep-max` means that the settings
+lack a one-rep max that the change needs. An exercise with an error is skipped, and the others are still
+written back. A program that lacks the workout's week or day, or that has errors itself (reported as one error
+with an empty `path`), is returned unchanged.
 
 `writeBack` throws a `TypeError` only when the text isn't a string, or the exercise list, the workout, or the
 settings don't fit their format. The types `CompletedWorkout` and `AthleteSettings` describe the last two:
@@ -221,9 +223,36 @@ every key is required, and `null` stands for an absent value.
 
 ### Errors in a program
 
-Each error is `{ line, column, found, expected, week }`. `line` is 1-based, and `column` is 0-based in
-UTF-16 code units, which is how JavaScript indexes strings. `found` is empty at the end of a line. `week` is
-`null` unless the error is limited to one week.
+Each error is `{ line, column, found, expected, code, week }`. `line` is 1-based, and `column` is 0-based in
+UTF-16 code units, which is how JavaScript indexes strings. `found` is usually the text at that position, and
+it's empty at the end of a line. Two kinds of error differ: for a name that isn't in the exercise list, it's
+that name alone (see below), and for an edit that `editStructure` can't make, it can be a value from the edit,
+such as a day number that the week doesn't have. `week` is `null` unless the error is limited to one week.
+
+`expected` says in words what should be there instead, and `code` names the same thing for an app to match.
+Renaming or removing a code, or changing what it covers, is a breaking change under
+[section 1.4 of the specification](https://github.com/adregia/workload/blob/main/docs/spec.md#14-versioning-and-change-numbering),
+while the words may change in any version. Match the code, and show the words.
+
+Each exercise name and each equipment name that isn't in the exercise list is an error of its own, at the
+first non-whitespace character of its line, with that name alone as `found`. An app can collect the exercises
+to add by their code:
+
+```js
+const { errors } = resolve("# Deload\n## Legs\nStep Up, sandbag | Sled Drag / 2x12\n", {
+  exercises: ["Step Up"],
+});
+const unknown = errors.filter(({ code }) => code === "resolve.known-exercise");
+unknown.map(({ found }) => found); // ["Sled Drag"]
+```
+
+The unknown equipment, `sandbag`, has the code `resolve.known-equipment` instead. A name is reported on each
+exercise line that writes it, and `found` is empty when a line has no name after its label (`heavy:`), or no
+equipment after a comma (`Step Up,`). The exception is an exercise that has a template (a line with a `used:`
+section): a template needn't name a real exercise, so none of that exercise's lines is checked.
+
+[Diagnostic Codes](https://github.com/adregia/workload/blob/main/docs/diagnostic-codes.md) lists every code
+with its words.
 
 ### Types
 

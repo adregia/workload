@@ -66,8 +66,7 @@ fn validate(file: &Path, exercises: Option<&ExerciseList>, mode: ParseMode) -> R
         Some(exercises) => workload::resolve(&program, exercises).errors,
         None => {
             let mut errors = workload::resolve(&program, &ExerciseList::default()).errors;
-            let unknown = Expected::Resolve(ResolveExpected::KnownExercise);
-            errors.retain(|error| error.expected != unknown);
+            errors.retain(|error| !is_unknown_name(error));
             errors
         }
     };
@@ -123,7 +122,9 @@ fn report_unusable(what: impl Display, reason: impl Display) -> Failure {
 
 fn report_errors(file: &Path, errors: &[Diagnostic]) -> Failure {
     for error in errors {
-        let found = if error.found.is_empty() {
+        let found = if error.found.is_empty() && is_unknown_name(error) {
+            "an empty name".to_owned()
+        } else if error.found.is_empty() {
             "the end of the line".to_owned()
         } else {
             format!("`{}`", error.found)
@@ -139,6 +140,13 @@ fn report_errors(file: &Path, errors: &[Diagnostic]) -> Failure {
         ));
     }
     Failure::InvalidOrUnformatted
+}
+
+fn is_unknown_name(error: &Diagnostic) -> bool {
+    matches!(
+        error.expected,
+        Expected::Resolve(ResolveExpected::KnownExercise | ResolveExpected::KnownEquipment)
+    )
 }
 
 fn report(message: &str) {

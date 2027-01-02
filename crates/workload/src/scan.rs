@@ -50,6 +50,15 @@ pub enum NumberExpected {
     SmallerNumber,
 }
 
+crate::diagnostic::codes! {
+    /// The stable code that [`Expected::code`](crate::Expected::code) returns
+    /// for this expectation, such as `number.whole-number`.
+    NumberExpected {
+        WholeNumber => "number.whole-number",
+        SmallerNumber => "number.smaller-number",
+    }
+}
+
 impl fmt::Display for NumberExpected {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {

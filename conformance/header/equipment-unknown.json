@@ -6,7 +6,8 @@
     {
       "line": 3,
       "column": 0,
-      "expected": "resolve.known-exercise",
+      "found": "trampoline",
+      "expected": "resolve.known-equipment",
       "week": null
     }
   ]

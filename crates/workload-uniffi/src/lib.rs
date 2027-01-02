@@ -139,7 +139,7 @@ pub fn format(text: String, extended: bool) -> String {
 }
 
 /// Writes a completed workout back into a program's text and returns
-/// `{"text": string, "edits": [Edit], "errors": [{"path": string, "expected": string}]}`
+/// `{"text": string, "edits": [Edit], "errors": [{"path": string, "expected": string, "code": string}]}`
 /// as JSON text.
 ///
 /// `workout` is JSON text in the format of
@@ -225,6 +225,7 @@ fn diagnostic(error: &Diagnostic) -> Value {
         ("column", error.column.into()),
         ("found", error.found.as_str().into()),
         ("expected", error.expected.to_string().into()),
+        ("code", error.expected.code().into()),
         ("week", error.week.into()),
     ])
 }
@@ -233,6 +234,7 @@ fn workout_error(error: &EvaluateError) -> Value {
     object([
         ("path", error.path.as_str().into()),
         ("expected", error.expected.to_string().into()),
+        ("code", error.expected.code().into()),
     ])
 }
 
@@ -323,9 +325,9 @@ mod tests {
         let (program, errors) = parsed(text, false);
         assert_eq!(program, model(text, ParseMode::Strict).to_json());
         let expected = concat!(
-            r#"[{"line":2,"column":0,"found":"Step Up 🦵 / 2x","expected":"a day line above the exercise line, in the same week","week":null},"#,
-            r#"{"line":2,"column":15,"found":"","expected":"a whole number","week":null},"#,
-            r#"{"line":4,"column":17,"found":"q","expected":"`x`, `lb`, `kg`, `%`, or `s` after the number","week":null}]"#,
+            r#"[{"line":2,"column":0,"found":"Step Up 🦵 / 2x","expected":"a day line above the exercise line, in the same week","code":"program.day-line","week":null},"#,
+            r#"{"line":2,"column":15,"found":"","expected":"a whole number","code":"number.whole-number","week":null},"#,
+            r#"{"line":4,"column":17,"found":"q","expected":"`x`, `lb`, `kg`, `%`, or `s` after the number","code":"sets.count-or-unit","week":null}]"#,
         );
         assert_eq!(errors, expected);
     }
@@ -333,7 +335,7 @@ mod tests {
     #[test]
     fn front_matter_needs_the_extended_mode() {
         let text = "---\nphase: taper\n---\n# Deload\n## Legs\nStep Up / 3x12\n";
-        let refused = r#"[{"line":1,"column":0,"found":"---","expected":"a program without front matter (front matter requires extended mode)","week":null}]"#;
+        let refused = r#"[{"line":1,"column":0,"found":"---","expected":"a program without front matter (front matter requires extended mode)","code":"line.no-front-matter","week":null}]"#;
         assert_eq!(parsed(text, false).1, refused);
         assert_eq!(resolved(text, false), (Value::Null, refused.to_owned()));
 
@@ -345,15 +347,16 @@ mod tests {
 
     #[test]
     fn resolve_gives_the_resolved_program_with_the_resolver_errors() {
-        let text = "# Deload\n## Legs\nStep Up / 2x12\n# Peak\n## Legs\nSled Drag / 4x5\nStep Up / ...Thruster\n";
+        let text = "# Deload\n## Legs\nStep Up / 2x12\n# Peak\n## Legs\nSled Drag, harness / 4x5\nStep Up / ...Thruster\n";
         let (program, errors) = resolved(text, false);
         let exercises = json::parse(EXERCISES).expect("the list is JSON");
         let exercises = ExerciseList::from_json(&exercises).expect("the list is usable");
         let source = model(text, ParseMode::Strict);
         assert_eq!(program, workload::resolve(&source, &exercises).to_json());
         let expected = concat!(
-            r#"[{"line":6,"column":0,"found":"Sled Drag","expected":"an exercise and equipment from the exercise list","week":null},"#,
-            r#"{"line":7,"column":10,"found":"...Thruster","expected":"an exercise line that the reuse names","week":2}]"#,
+            r#"[{"line":6,"column":0,"found":"Sled Drag","expected":"an exercise from the exercise list","code":"resolve.known-exercise","week":null},"#,
+            r#"{"line":6,"column":0,"found":"harness","expected":"equipment from the exercise list","code":"resolve.known-equipment","week":null},"#,
+            r#"{"line":7,"column":10,"found":"...Thruster","expected":"an exercise line that the reuse names","code":"resolve.reuse-target","week":2}]"#,
         );
         assert_eq!(errors, expected);
     }
@@ -400,12 +403,12 @@ mod tests {
             (
                 first,
                 false,
-                r#"{"text":null,"errors":[{"line":1,"column":0,"found":"","expected":"a program with no errors","week":null}]}"#,
+                r#"{"text":null,"errors":[{"line":1,"column":0,"found":"","expected":"a program with no errors","code":"edit.program-without-errors","week":null}]}"#,
             ),
             (
                 r#"{"kind": "move-day", "week": 2, "day": 1, "to": 2}"#,
                 true,
-                r#"{"text":null,"errors":[{"line":6,"column":0,"found":"2","expected":"a position that the week or day can have","week":2}]}"#,
+                r#"{"text":null,"errors":[{"line":6,"column":0,"found":"2","expected":"a position that the week or day can have","code":"edit.position-in-range","week":2}]}"#,
             ),
         ] {
             let edited = edit_structure(
@@ -474,7 +477,7 @@ mod tests {
     #[test]
     fn write_back_without_the_settings_it_needs_gives_the_text_unchanged_and_an_error() {
         let text = "# Deload\n## Legs\nStep Up / 1x12 80% / progress: lp(5kg)\n";
-        let skipped = r##"{"text":"# Deload\n## Legs\nStep Up / 1x12 80% / progress: lp(5kg)\n","edits":[],"errors":[{"path":"exercises[0]","expected":"a weight, not a percentage, on a set whose weight changes"}]}"##;
+        let skipped = r##"{"text":"# Deload\n## Legs\nStep Up / 1x12 80% / progress: lp(5kg)\n","edits":[],"errors":[{"path":"exercises[0]","expected":"a weight, not a percentage, on a set whose weight changes","code":"evaluate.weight-not-percentage"}]}"##;
         assert_eq!(written(text, "null"), skipped);
         let settings = r#"{"unit": "kg", "exercises": [{"name": "step up", "equipment": "dumbbell", "oneRepMax": {"amount": "50", "unit": "kg"}, "rounding": null}]}"#;
         let expected = "# Deload\n## Legs\nStep Up / 1x12 45kg / progress: lp(5kg)\n";

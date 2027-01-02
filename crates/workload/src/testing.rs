@@ -177,7 +177,7 @@ pub(crate) fn resolved(source: &str) -> Vec<String> {
         .chain(&resolved.errors)
         .map(|error| ((error.line, error.column), self::error(error)))
         .collect();
-    errors.sort();
+    errors.sort_by_key(|&(position, _)| position);
     lines.extend(errors.into_iter().map(|(_, error)| error));
     lines
 }

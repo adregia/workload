@@ -204,6 +204,26 @@ pub enum SetsExpected {
     Unit,
 }
 
+crate::diagnostic::codes! {
+    /// The stable code that [`Expected::code`](crate::Expected::code) returns
+    /// for this expectation, such as `sets.set-item`.
+    SetsExpected {
+        SetItem => "sets.set-item",
+        CountOrUnit => "sets.count-or-unit",
+        CountAndReps => "sets.count-and-reps",
+        RpeValue => "sets.rpe-value",
+        AskLoad => "sets.ask-load",
+        SetLabelText => "sets.set-label-text",
+        SetLabelEnd => "sets.set-label-end",
+        RestAfterCountUp => "sets.rest-after-count-up",
+        TimerRest => "sets.timer-rest",
+        WarmupItem => "sets.warmup-item",
+        WarmupOnce => "sets.warmup-once",
+        SectionWideValue => "sets.section-wide-value",
+        Unit => "sets.unit",
+    }
+}
+
 impl fmt::Display for SetsExpected {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {

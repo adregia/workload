@@ -27,10 +27,20 @@ export interface Diagnostic {
   line: number;
   /** The 0-based column in UTF-16 code units, which is how JavaScript indexes strings. */
   column: number;
-  /** The text at that position, or `""` at the end of a line. */
+  /**
+   * Usually the text at that position, or `""` at the end of a line. For an exercise or equipment
+   * that isn't in the exercise list, it's that name alone, which may come later in the line or be
+   * empty. For an edit that `editStructure` can't make, it can be a value from the edit.
+   */
   found: string;
-  /** What should be there instead, in words. */
+  /** What should be there instead, in words. They may change in any version. */
   expected: string;
+  /**
+   * The stable code of what should be there, such as `resolve.known-exercise`. Match it instead
+   * of the words in `expected`: renaming or removing a code, or changing what it covers, is a
+   * breaking change.
+   */
+  code: string;
   /** The 1-based week that the error is in, or `null` when it isn't limited to one week. */
   week: number | null;
 }
@@ -69,8 +79,14 @@ export interface WorkoutError {
    * program itself has errors.
    */
   path: string;
-  /** What should be there instead, in words. */
+  /** What should be there instead, in words. They may change in any version. */
   expected: string;
+  /**
+   * The stable code of what should be there, such as `evaluate.one-rep-max`. Match it instead
+   * of the words in `expected`: renaming or removing a code, or changing what it covers, is a
+   * breaking change.
+   */
+  code: string;
 }
 
 /** How to read a program. */

@@ -111,6 +111,18 @@ pub enum ExerciseExpected {
     SectionEnd,
 }
 
+crate::diagnostic::codes! {
+    /// The stable code that [`Expected::code`](crate::Expected::code) returns
+    /// for this expectation, such as `exercise.section-before-continuation`.
+    ExerciseExpected {
+        SectionBeforeContinuation => "exercise.section-before-continuation",
+        LineBreakAfterContinuation => "exercise.line-break-after-continuation",
+        ContinuationOutsideBrackets => "exercise.continuation-outside-brackets",
+        SectionAfterContinuation => "exercise.section-after-continuation",
+        SectionEnd => "exercise.section-end",
+    }
+}
+
 impl fmt::Display for ExerciseExpected {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
