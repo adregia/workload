@@ -49,21 +49,6 @@
           "jsonpath": "$.packages[''].version"
         },
         {
-          "type": "json",
-          "path": "crates/workload-wasm/package.json",
-          "jsonpath": "$.version"
-        },
-        {
-          "type": "json",
-          "path": "crates/workload-wasm/package-lock.json",
-          "jsonpath": "$.version"
-        },
-        {
-          "type": "json",
-          "path": "crates/workload-wasm/package-lock.json",
-          "jsonpath": "$.packages[''].version"
-        },
-        {
           "type": "generic",
           "path": "docs/spec.md"
         },
