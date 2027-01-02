@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.0](https://github.com/adregia/workload/compare/v0.1.0...v0.2.0) (2027-01-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* **workload:** adds a stable code to each diagnostic and reports each unknown name
+
+### Features
+
+* **workload-uniffi:** exposes format and write-back through the bindings ([6c0856c](https://github.com/adregia/workload/commit/6c0856c3dfee51e2d55f17734d47d6bd41b6eb2e))
+* **workload:** adds a stable code to each diagnostic and reports each unknown name ([7d85e4a](https://github.com/adregia/workload/commit/7d85e4a9819bc056c0966418ae0683a268e0b828))
+* **workload:** adds value sources, a printer, and structure edits for builders ([e2a048e](https://github.com/adregia/workload/commit/e2a048e8db518fe47accec94cd2cd3cb6930f90a))
+
 ## 0.1.0 (2026-12-30)
 
 

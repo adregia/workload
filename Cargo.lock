@@ -1058,7 +1058,7 @@ checksum = "f17a85883d4e6d00e8a97c586de764dabcc06133f7f1d55dce5cdc070ad7fe59"
 
 [[package]]
 name = "workload"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "jsonschema",
  "serde_json",
@@ -1066,7 +1066,7 @@ dependencies = [
 
 [[package]]
 name = "workload-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "insta",
  "proptest",
@@ -1075,7 +1075,7 @@ dependencies = [
 
 [[package]]
 name = "workload-uniffi"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "uniffi",
  "workload",
@@ -1083,7 +1083,7 @@ dependencies = [
 
 [[package]]
 name = "workload-uniffi-web"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "uniffi-runtime-javascript",
  "wasm-bindgen",

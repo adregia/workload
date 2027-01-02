@@ -10,15 +10,15 @@ members = [
 exclude = ["fuzz"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT OR Apache-2.0"
 description = "Workload: a language for training programs, compatible with Liftoscript"
 
 [workspace.dependencies]
-workload = { path = "crates/workload", version = "0.1.0" }
-workload-uniffi = { path = "crates/workload-uniffi", version = "0.1.0" }
+workload = { path = "crates/workload", version = "0.2.0" }
+workload-uniffi = { path = "crates/workload-uniffi", version = "0.2.0" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
