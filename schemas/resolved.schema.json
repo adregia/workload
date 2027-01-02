@@ -63,7 +63,8 @@
         "warmup",
         "setVariations",
         "progression",
-        "update"
+        "update",
+        "sources"
       ],
       "additionalProperties": false,
       "properties": {
@@ -120,8 +121,64 @@
         },
         "update": {
           "anyOf": [{ "$ref": "#/$defs/Update" }, { "type": "null" }]
+        },
+        "sources": { "$ref": "#/$defs/Sources" }
+      }
+    },
+    "Sources": {
+      "description": "The sources of an exercise's sets, warmup, progression, and description. Each is null when no line writes the value: for an exercise with no set lists, the default warmup, no progression here, or no description.",
+      "type": "object",
+      "required": ["sets", "warmup", "progression", "description"],
+      "additionalProperties": false,
+      "properties": {
+        "sets": {
+          "anyOf": [{ "$ref": "#/$defs/Source" }, { "type": "null" }]
+        },
+        "warmup": {
+          "anyOf": [{ "$ref": "#/$defs/Source" }, { "type": "null" }]
+        },
+        "progression": {
+          "anyOf": [{ "$ref": "#/$defs/Source" }, { "type": "null" }]
+        },
+        "description": {
+          "anyOf": [{ "$ref": "#/$defs/Source" }, { "type": "null" }]
         }
       }
+    },
+    "Source": {
+      "description": "The exercise line that writes a value, classified by how the value reaches the exercise. `span` matches the span of the same line in the program JSON.",
+      "oneOf": [
+        {
+          "description": "The exercise's own line, which may be repeated from another week.",
+          "type": "object",
+          "required": ["kind", "span"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "own" },
+            "span": { "$ref": "#/$defs/Span" }
+          }
+        },
+        {
+          "description": "Another line of the same exercise.",
+          "type": "object",
+          "required": ["kind", "span"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "exercise" },
+            "span": { "$ref": "#/$defs/Span" }
+          }
+        },
+        {
+          "description": "A line whose value is copied through a reuse, directly or through other lines.",
+          "type": "object",
+          "required": ["kind", "span"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "reuse" },
+            "span": { "$ref": "#/$defs/Span" }
+          }
+        }
+      ]
     },
     "Identity": {
       "description": "The unique key distinguishing an exercise within its day: its optional label, its normalized variant names, and the equipment of each variant. Identities are compared byte-for-byte.",

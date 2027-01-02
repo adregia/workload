@@ -29,13 +29,18 @@ use super::Warmup;
 use super::properties::Properties;
 use super::repeats::{Grid, InstanceIndex, PerInstance, PerLine};
 use super::reuse::Reused;
+use super::sources::Origin;
 
 pub(super) fn warmups<'p>(
     grid: &Grid<'p>,
     lines: &PerLine<Properties<'p>>,
     reused: &PerInstance<Reused>,
-) -> PerInstance<Warmup<'p>> {
-    let written = |index: InstanceIndex| lines[grid.instances[index].line_index].warmup.as_ref();
+) -> PerInstance<Option<(Warmup<'p>, Origin)>> {
+    let written = |index: InstanceIndex| {
+        let line_index = grid.instances[index].line_index;
+        let warmup = lines[line_index].warmup.as_ref()?;
+        Some((warmup, Origin::written_on(line_index)))
+    };
     // The first warmup that each exercise writes.
     let mut first = HashMap::new();
     for index in grid.instances.indexes() {
@@ -47,14 +52,14 @@ pub(super) fn warmups<'p>(
     // far, and the warmup written there in the latest week so far.
     let mut last = HashMap::new();
     let mut last_written = HashMap::new();
-    let mut resolved = Vec::with_capacity(grid.instances.len());
+    let mut found = Vec::with_capacity(grid.instances.len());
     let mut earlier = Vec::with_capacity(grid.instances.len());
     for (index, instance) in grid.instances.indexed() {
         let identity = grid.identity(index);
         let key = (identity, instance.day_index);
         earlier.push(last.insert(key, index));
         let Some(&first) = first.get(&identity) else {
-            resolved.push(None);
+            found.push(None);
             continue;
         };
         let own = written(index);
@@ -62,12 +67,14 @@ pub(super) fn warmups<'p>(
             last_written.insert(key, own);
         }
         let inherited = || last_written.get(&key).copied();
-        resolved.push(Some(own.or_else(inherited).unwrap_or(first).clone()));
+        let (warmup, origin) = own.or_else(inherited).unwrap_or(first);
+        found.push(Some((warmup.clone(), origin)));
     }
     let mut copies = Copies {
         reused,
         earlier: earlier.into_iter().collect(),
-        resolved: resolved.into_iter().collect(),
+        is_started: found.iter().map(Option::is_some).collect(),
+        found: found.into_iter().collect(),
     };
     let warmups = grid.instances.indexes().map(|index| copies.of(index));
     warmups.collect()
@@ -78,9 +85,8 @@ struct Copies<'a, 'p> {
     /// For each instance, the instance of its exercise on the same day number
     /// in the nearest earlier week.
     earlier: PerInstance<Option<InstanceIndex>>,
-    /// The warmup of each instance, where one is settled: before any copying,
-    /// that's the warmup its exercise writes.
-    resolved: PerInstance<Option<Warmup<'p>>>,
+    is_started: PerInstance<bool>,
+    found: PerInstance<Option<(Warmup<'p>, Origin)>>,
 }
 
 impl<'p> Copies<'_, 'p> {
@@ -90,7 +96,7 @@ impl<'p> Copies<'_, 'p> {
     /// default warmup, which terminates a chain that leads back to itself.
     /// The chain is walked with an explicit stack, so its length is bounded
     /// by memory rather than by the call stack.
-    fn of(&mut self, index: InstanceIndex) -> Warmup<'p> {
+    fn of(&mut self, index: InstanceIndex) -> Option<(Warmup<'p>, Origin)> {
         let mut pending = Vec::new();
         self.start(index, &mut pending);
         while let Some(&top) = pending.last() {
@@ -98,22 +104,19 @@ impl<'p> Copies<'_, 'p> {
             if self.start_any(target, &mut pending) {
                 continue;
             }
-            let copied = target.and_then(|target| self.resolved[target].clone());
-            let copied = copied.filter(|warmup| *warmup != Warmup::Default);
+            let copied = target.and_then(|target| self.found[target].clone());
+            let copied = copied.map(|(warmup, origin)| (warmup, origin.through_reuse()));
             let earlier = self.earlier[top];
             if copied.is_none() && self.start_any(earlier, &mut pending) {
                 continue;
             }
-            let inherited = || earlier.and_then(|earlier| self.resolved[earlier].clone());
-            let warmup = copied.or_else(inherited).unwrap_or(Warmup::Default);
-            self.resolved[top] = Some(warmup);
+            let inherited = || earlier.and_then(|earlier| self.found[earlier].clone());
+            self.found[top] = copied.or_else(inherited);
             pending.pop();
         }
-        self.resolved[index].clone().unwrap_or(Warmup::Default)
+        self.found[index].clone()
     }
 
-    /// Pushes an instance whose warmup is unresolved onto the stack, and
-    /// returns whether it pushed one.
     fn start_any(
         &mut self,
         index: Option<InstanceIndex>,
@@ -123,9 +126,9 @@ impl<'p> Copies<'_, 'p> {
     }
 
     fn start(&mut self, index: InstanceIndex, pending: &mut Vec<InstanceIndex>) -> bool {
-        let starts = self.resolved[index].is_none();
+        let starts = !self.is_started[index];
         if starts {
-            self.resolved[index] = Some(Warmup::Default);
+            self.is_started[index] = true;
             pending.push(index);
         }
         starts

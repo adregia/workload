@@ -3,6 +3,7 @@
 
 use std::fmt;
 
+use crate::edit::EditExpected;
 use crate::exercise::ExerciseExpected;
 use crate::header::HeaderExpected;
 use crate::line::LineExpected;
@@ -125,6 +126,8 @@ pub enum Expected {
     Program(ProgramExpected),
     /// Emitted by the resolver.
     Resolve(ResolveExpected),
+    /// Emitted by [`edit_structure`](crate::edit_structure).
+    Edit(EditExpected),
 }
 
 impl fmt::Display for Expected {
@@ -139,6 +142,7 @@ impl fmt::Display for Expected {
             Self::Number(expected) => expected.fmt(f),
             Self::Program(expected) => expected.fmt(f),
             Self::Resolve(expected) => expected.fmt(f),
+            Self::Edit(expected) => expected.fmt(f),
         }
     }
 }
@@ -194,6 +198,12 @@ impl From<ProgramExpected> for Expected {
 impl From<ResolveExpected> for Expected {
     fn from(expected: ResolveExpected) -> Self {
         Self::Resolve(expected)
+    }
+}
+
+impl From<EditExpected> for Expected {
+    fn from(expected: EditExpected) -> Self {
+        Self::Edit(expected)
     }
 }
 
@@ -341,6 +351,15 @@ mod tests {
             Expected::Resolve(ResolveExpected::DescriptionWithoutReuse),
             Expected::Resolve(ResolveExpected::ShorterSetLabel),
             Expected::Resolve(ResolveExpected::FewerSets),
+            Expected::Edit(EditExpected::ProgramWithoutErrors),
+            Expected::Edit(EditExpected::WeekInProgram),
+            Expected::Edit(EditExpected::DayInWeek),
+            Expected::Edit(EditExpected::PositionInRange),
+            Expected::Edit(EditExpected::HeadingName),
+            Expected::Edit(EditExpected::ReuseTargetKept),
+            Expected::Edit(EditExpected::RepeatKept),
+            Expected::Edit(EditExpected::WeeksInOneRange),
+            Expected::Edit(EditExpected::SameMeaning),
         ];
         let mut messages: Vec<_> = all.iter().map(Expected::to_string).collect();
         messages.sort();

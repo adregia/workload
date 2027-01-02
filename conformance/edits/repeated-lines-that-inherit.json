@@ -1,0 +1,14 @@
+{
+  "rules": ["edit.repeated-line"],
+  "note": "In weeks 2 and 3, the line of week 2 inherits the progression of week 1. Its copy in week 1 inherits nothing, so the line can't move there.",
+  "diagnostics": [],
+  "exercises": ["Sled Push"],
+  "resolution": [],
+  "edits": [
+    {
+      "edit": { "kind": "move-week", "week": 3, "to": 2 },
+      "text": "# One\n## Main\n## Extra\nSled Push / 2x5 / progress: lp(5lb)\n# Three\n## Main\nSled Push[1-3] / 2x3\n# Two\n## Main\n",
+      "errors": []
+    }
+  ]
+}

@@ -1,0 +1,73 @@
+{
+  "rules": ["edit.numbers", "edit.every-week", "edit.names"],
+  "note": "Every edit names a week, a day, or a position that doesn't exist in the program, or gives a name that no heading can contain.",
+  "diagnostics": [],
+  "exercises": ["Dip"],
+  "resolution": [],
+  "edits": [
+    {
+      "edit": { "kind": "remove-week", "week": 3 },
+      "text": null,
+      "errors": [
+        { "line": 8, "column": 0, "found": "3", "expected": "edit.week-in-program" }
+      ]
+    },
+    {
+      "edit": { "kind": "remove-day", "week": 3, "day": 1 },
+      "text": null,
+      "errors": [
+        { "line": 8, "column": 0, "found": "3", "expected": "edit.week-in-program" }
+      ]
+    },
+    {
+      "edit": { "kind": "remove-day", "week": 2, "day": 2 },
+      "text": null,
+      "errors": [
+        { "line": 6, "column": 0, "found": "2", "expected": "edit.day-in-week", "week": 2 }
+      ]
+    },
+    {
+      "edit": { "kind": "remove-day", "week": "every", "day": 3 },
+      "text": null,
+      "errors": [
+        { "line": 8, "column": 0, "found": "3", "expected": "edit.day-in-week" }
+      ]
+    },
+    {
+      "edit": { "kind": "move-week", "week": 1, "to": 3 },
+      "text": null,
+      "errors": [
+        { "line": 8, "column": 0, "found": "3", "expected": "edit.position-in-range" }
+      ]
+    },
+    {
+      "edit": { "kind": "insert-week", "at": 4, "name": "New", "days": [] },
+      "text": null,
+      "errors": [
+        { "line": 8, "column": 0, "found": "4", "expected": "edit.position-in-range" }
+      ]
+    },
+    {
+      "edit": { "kind": "insert-day", "week": 2, "at": 3, "name": "Walk" },
+      "text": null,
+      "errors": [
+        { "line": 6, "column": 0, "found": "3", "expected": "edit.position-in-range", "week": 2 }
+      ]
+    },
+    {
+      "edit": { "kind": "move-day", "week": "every", "day": 1, "to": 2 },
+      "text": null,
+      "errors": [
+        { "line": 6, "column": 0, "found": "2", "expected": "edit.position-in-range", "week": 2 }
+      ]
+    },
+    {
+      "edit": { "kind": "insert-week", "at": 1, "name": " New", "days": ["Main", "Ex\ntra"] },
+      "text": null,
+      "errors": [
+        { "line": 1, "column": 0, "found": " New", "expected": "edit.heading-name" },
+        { "line": 1, "column": 0, "found": "Ex\ntra", "expected": "edit.heading-name" }
+      ]
+    }
+  ]
+}

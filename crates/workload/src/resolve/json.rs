@@ -9,8 +9,11 @@
 use std::collections::HashMap;
 
 use super::descriptions::text_of;
-use super::sets::ResolvedSet;
-use super::{ExerciseKey, Resolved, ResolvedDay, ResolvedExercise, ResolvedWeek, Warmup, current};
+use super::sets::{ResolvedSet, SetVariation};
+use super::{
+    ExerciseKey, Resolved, ResolvedDay, ResolvedExercise, ResolvedWeek, Source, Sources, Warmup,
+    current,
+};
 use crate::json::Value;
 use crate::model::Heading;
 use crate::model::json::{custom_fields, decimal, object, progression, span, tagged, unit};
@@ -35,8 +38,11 @@ impl Resolved<'_> {
     /// Day           { day, name, description, exercises: [Exercise] }
     /// Exercise      { exercise: Identity, span: Span, variants: [{ name, equipment, current }],
     ///                 description, superset, warmup: Warmup, setVariations: [SetVariation],
-    ///                 progression, update: { variables: [Variable], script: Script } | null }
+    ///                 progression, update: { variables: [Variable], script: Script } | null,
+    ///                 sources: Sources }
     /// Identity      { label, names, equipment }
+    /// Sources       { sets, warmup, progression, description }, each a Source | null
+    /// Source        { kind: "own" | "exercise" | "reuse", span: Span }
     /// SetVariation  { variation, current, sets: [Set] }
     /// Warmup        { kind } and, by kind:
     ///                 "default"   nothing more
@@ -66,6 +72,11 @@ impl Resolved<'_> {
     ///   Because each exercise has at most one progression across the program,
     ///   that table records each exercise's progression once in order of first
     ///   use.
+    /// - Each of an exercise's `sources` identifies the line that writes that
+    ///   value, or is `null` when no line does. Its `span` matches that line's
+    ///   `span` in the program JSON. Its `kind` is `"reuse"` when the value is
+    ///   copied through a reuse, `"own"` when the exercise's own line writes
+    ///   it, and `"exercise"` when another line of the same exercise does.
     /// - A set's `rest` is `null` when default rest applies. A `%` `load`
     ///   represents a percentage of 1RM in a working set variation, and a
     ///   percentage of the first working set's load in a warmup.
@@ -138,7 +149,7 @@ fn day<'a>(number: usize, day: &'a ResolvedDay<'_>, progressions: &mut Progressi
     ])
 }
 
-fn heading_description(heading: &Heading) -> Option<&str> {
+pub(crate) fn heading_description(heading: &Heading) -> Option<&str> {
     heading.descriptions().first().map(text_of)
 }
 
@@ -147,15 +158,6 @@ fn exercise<'a>(exercise: &'a ResolvedExercise<'_>, progressions: &mut Progressi
     let identity = exercise.identity();
     let json = identity.to_json();
     let progression = (exercise.progress()).map(|progress| progressions.index(identity, progress));
-    let set_variations = (exercise.set_variations().iter().enumerate())
-        .map(|(index, variation)| {
-            object(vec![
-                ("variation", (index + 1).into()),
-                ("current", variation.is_current().into()),
-                ("sets", sets(variation.sets())),
-            ])
-        })
-        .collect();
     object(vec![
         ("exercise", json),
         ("span", span(exercise.entry().span())),
@@ -163,7 +165,7 @@ fn exercise<'a>(exercise: &'a ResolvedExercise<'_>, progressions: &mut Progressi
         ("description", exercise.description().into()),
         ("superset", exercise.superset().into()),
         ("warmup", warmup(exercise.warmup())),
-        ("setVariations", Value::Array(set_variations)),
+        ("setVariations", set_variations(&exercise.set_variations())),
         ("progression", progression.into()),
         (
             "update",
@@ -172,7 +174,38 @@ fn exercise<'a>(exercise: &'a ResolvedExercise<'_>, progressions: &mut Progressi
                 .map(|call| object(custom_fields(call)))
                 .into(),
         ),
+        ("sources", sources(exercise.sources())),
     ])
+}
+
+pub(crate) fn set_variations(variations: &[SetVariation<'_>]) -> Value {
+    let variations = variations.iter().enumerate();
+    let variations = variations.map(|(index, variation)| {
+        object(vec![
+            ("variation", (index + 1).into()),
+            ("current", variation.is_current().into()),
+            ("sets", sets(variation.sets())),
+        ])
+    });
+    Value::Array(variations.collect())
+}
+
+fn sources(sources: &Sources<'_>) -> Value {
+    object(vec![
+        ("sets", sources.sets().map(source).into()),
+        ("warmup", sources.warmup().map(source).into()),
+        ("progression", sources.progression().map(source).into()),
+        ("description", sources.description().map(source).into()),
+    ])
+}
+
+fn source(source: Source<'_>) -> Value {
+    let kind = match source {
+        Source::Own(_) => "own",
+        Source::Exercise(_) => "exercise",
+        Source::Reuse(_) => "reuse",
+    };
+    tagged(kind, vec![("span", span(source.line().span()))])
 }
 
 fn variants(header: &Header) -> Value {
@@ -296,12 +329,13 @@ mod tests {
                 set(2, reps(5, true), kg, rpe),
             ];
             let second = set(1, reps(3, false), "null", "null");
+            let own = r#"{"kind":"own","span":{"start":{"line":5,"column":0},"end":{"line":5,"column":145}}}"#;
             format!(
-                r#"{{"exercise":{{"label":"heavy","names":["keg load","log press"],"equipment":[null,"sandbag"]}},"span":{{"start":{{"line":5,"column":0}},"end":{{"line":5,"column":145}}}},"variants":[{{"name":"Keg LOAD","equipment":null,"current":false}},{{"name":"Log Press","equipment":"sandbag","current":true}}],"description":{description},"superset":"a","warmup":{{"kind":"sets","sets":[{warmup}]}},"setVariations":[{{"variation":1,"current":false,"sets":[{}]}},{{"variation":2,"current":true,"sets":[{second}]}}],"progression":0,"update":{{"variables":[],"script":{{"kind":"block","text":" n "}}}}}}"#,
+                r#"{{"exercise":{{"label":"heavy","names":["keg load","log press"],"equipment":[null,"sandbag"]}},"span":{{"start":{{"line":5,"column":0}},"end":{{"line":5,"column":145}}}},"variants":[{{"name":"Keg LOAD","equipment":null,"current":false}},{{"name":"Log Press","equipment":"sandbag","current":true}}],"description":{description},"superset":"a","warmup":{{"kind":"sets","sets":[{warmup}]}},"setVariations":[{{"variation":1,"current":false,"sets":[{}]}},{{"variation":2,"current":true,"sets":[{second}]}}],"progression":0,"update":{{"variables":[],"script":{{"kind":"block","text":" n "}}}},"sources":{{"sets":{own},"warmup":{own},"progression":{own},"description":null}}}}"#,
                 first.join(",")
             )
         };
-        let yoke = r#"{"exercise":{"label":null,"names":["yoke walk"],"equipment":[null]},"span":{"start":{"line":8,"column":0},"end":{"line":8,"column":33}},"variants":[{"name":"Yoke Walk","equipment":null,"current":true}],"description":null,"superset":null,"warmup":{"kind":"default"},"setVariations":[{"variation":1,"current":true,"sets":[{"set":1,"reps":{"min":1,"max":null,"amrap":false},"load":null,"asksLoad":false,"rpe":null,"timer":{"seconds":30,"countsUp":true},"rest":null,"auto":true,"label":"top"}]}],"progression":null,"update":null}"#;
+        let yoke = r#"{"exercise":{"label":null,"names":["yoke walk"],"equipment":[null]},"span":{"start":{"line":8,"column":0},"end":{"line":8,"column":33}},"variants":[{"name":"Yoke Walk","equipment":null,"current":true}],"description":null,"superset":null,"warmup":{"kind":"default"},"setVariations":[{"variation":1,"current":true,"sets":[{"set":1,"reps":{"min":1,"max":null,"amrap":false},"load":null,"asksLoad":false,"rpe":null,"timer":{"seconds":30,"countsUp":true},"rest":null,"auto":true,"label":"top"}]}],"progression":null,"update":null,"sources":{"sets":{"kind":"own","span":{"start":{"line":8,"column":0},"end":{"line":8,"column":33}}},"warmup":null,"progression":null,"description":null}}"#;
         let progression = r#"{"exercise":{"label":"heavy","names":["keg load","log press"],"equipment":[null,"sandbag"]},"progression":{"kind":"lp","increase":{"amount":"5","unit":"lb"},"attemptsNeeded":null,"currentAttempt":null,"decrease":null,"failedAttemptsNeeded":null,"currentFailedAttempt":null}}"#;
         let expected = format!(
             r#"{{"weeks":[{{"week":1,"name":"Base","description":"Easy start","days":[{{"day":1,"name":"Heavy","description":"!Push hard","exercises":[{}]}}]}},{{"week":2,"name":"Build","description":null,"days":[{{"day":1,"name":"Heavy","description":null,"exercises":[{},{yoke}]}}]}}],"progressions":[{progression}]}}"#,
@@ -341,6 +375,32 @@ mod tests {
                 r#"["sled drag"] "sum""#,
                 r#"["log press"] "dp""#,
                 r#"["keg load"] "lp""#
+            ]
+        );
+    }
+
+    #[test]
+    fn each_source_is_its_kind_and_the_span_of_the_line_that_writes_the_value() {
+        let source = "# Base\n## Heavy\n\
+                      Keg Load / 3x5 / warmup: 1x5\n\
+                      Log Press / ...Keg Load[1]\n\
+                      ## Light\n\
+                      Keg Load / 2x8 / progress: none\n";
+        let source_of = |kind: &str, line: u32, end: u32| {
+            format!(
+                r#"{{"kind":"{kind}","span":{{"start":{{"line":{line},"column":0}},"end":{{"line":{line},"column":{end}}}}}}}"#
+            )
+        };
+        let sources = |sets: &str, warmup: &str| {
+            format!(r#"{{"sets":{sets},"warmup":{warmup},"progression":null,"description":null}}"#)
+        };
+        let (own, reuse) = (source_of("own", 3, 28), source_of("reuse", 3, 28));
+        assert_eq!(
+            of_each(source, "exercise", "sources"),
+            [
+                sources(&own, &own),
+                sources(&reuse, &reuse),
+                sources(&source_of("own", 6, 31), &source_of("exercise", 3, 28)),
             ]
         );
     }

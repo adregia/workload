@@ -1,0 +1,710 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Workload builder",
+  "description": "The JSON representation produced by a program builder: a `Piece` of program text for `workload::print`, or a `StructureEdit` for `workload::edit_structure`. Every object always includes all of its keys, using null for absent values. The schema can't express everything that these functions reject, such as a name containing a disallowed character, or a week that doesn't exist in the program.",
+  "oneOf": [{ "$ref": "#/$defs/Piece" }, { "$ref": "#/$defs/StructureEdit" }],
+  "$defs": {
+    "Piece": {
+      "description": "One piece of program text. It has the same shape that `workload::model::Program::to_json` gives the corresponding value, omitting the keys that record source text (`span`, `text`, `headerText`, `headerSpan`, and `column`).",
+      "oneOf": [
+        {
+          "description": "The header of an exercise line.",
+          "type": "object",
+          "required": ["kind", "label", "variants", "order", "weeks"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "header" },
+            "label": { "$ref": "#/$defs/Header/properties/label" },
+            "variants": { "$ref": "#/$defs/Header/properties/variants" },
+            "order": { "$ref": "#/$defs/Header/properties/order" },
+            "weeks": { "$ref": "#/$defs/Header/properties/weeks" }
+          }
+        },
+        { "$ref": "#/$defs/SectionPiece" },
+        {
+          "description": "An exercise line: its header, and its sections in written order.",
+          "type": "object",
+          "required": ["kind", "header", "sections"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "line" },
+            "header": { "$ref": "#/$defs/Header" },
+            "sections": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/SectionPiece" }
+            }
+          }
+        },
+        {
+          "description": "A week line.",
+          "type": "object",
+          "required": ["kind", "name"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "week" },
+            "name": { "type": "string" }
+          }
+        },
+        {
+          "description": "A day line.",
+          "type": "object",
+          "required": ["kind", "name"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "day" },
+            "name": { "type": "string" }
+          }
+        },
+        {
+          "description": "The description lines above an exercise line (`exercise`), or above a week or day line (`heading`), where a description is never marked and never a reuse.",
+          "type": "object",
+          "required": ["kind", "above", "current", "content"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "description" },
+            "above": { "enum": ["exercise", "heading"] },
+            "current": { "type": "boolean" },
+            "content": { "$ref": "#/$defs/ContentPiece" }
+          }
+        },
+        {
+          "description": "A note line.",
+          "type": "object",
+          "required": ["kind", "text"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "note" },
+            "text": { "type": "string" }
+          }
+        },
+        {
+          "description": "The `setVariations` of a resolved exercise, printed as set lists.",
+          "type": "object",
+          "required": ["kind", "variations"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "set-variations" },
+            "variations": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/SetVariation" }
+            }
+          }
+        }
+      ]
+    },
+    "StructureEdit": {
+      "description": "An edit to a program's weeks or days, which are numbered as in the resolved program.",
+      "oneOf": [
+        {
+          "description": "Inserts a week containing the named days, which have no lines of their own. A line repeated into the week can still land on them.",
+          "type": "object",
+          "required": ["kind", "at", "name", "days"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "insert-week" },
+            "at": { "description": "The number of the new week.", "$ref": "#/$defs/Ordinal" },
+            "name": { "type": "string" },
+            "days": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        {
+          "description": "Removes a week and everything in it.",
+          "type": "object",
+          "required": ["kind", "week"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "remove-week" },
+            "week": { "$ref": "#/$defs/Ordinal" }
+          }
+        },
+        {
+          "description": "Moves a week.",
+          "type": "object",
+          "required": ["kind", "week", "to"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "move-week" },
+            "week": { "$ref": "#/$defs/Ordinal" },
+            "to": { "description": "The number of the week after the move.", "$ref": "#/$defs/Ordinal" }
+          }
+        },
+        {
+          "description": "Inserts a day with no lines of its own. A line repeated into its week can still land on it.",
+          "type": "object",
+          "required": ["kind", "week", "at", "name"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "insert-day" },
+            "week": { "$ref": "#/$defs/EditedWeeks" },
+            "at": { "description": "The number of the new day.", "$ref": "#/$defs/Ordinal" },
+            "name": { "type": "string" }
+          }
+        },
+        {
+          "description": "Removes a day and everything in it.",
+          "type": "object",
+          "required": ["kind", "week", "day"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "remove-day" },
+            "week": { "$ref": "#/$defs/EditedWeeks" },
+            "day": { "$ref": "#/$defs/Ordinal" }
+          }
+        },
+        {
+          "description": "Moves a day within its week.",
+          "type": "object",
+          "required": ["kind", "week", "day", "to"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "move-day" },
+            "week": { "$ref": "#/$defs/EditedWeeks" },
+            "day": { "$ref": "#/$defs/Ordinal" },
+            "to": { "description": "The number of the day after the move.", "$ref": "#/$defs/Ordinal" }
+          }
+        }
+      ]
+    },
+    "EditedWeeks": {
+      "description": "The weeks in which an edit changes a day: the week with the given number, or every week that has the day or can take an inserted day at its number.",
+      "anyOf": [{ "$ref": "#/$defs/Ordinal" }, { "const": "every" }]
+    },
+    "SectionPiece": {
+      "description": "One section of an exercise line.",
+      "oneOf": [
+        {
+          "description": "A list of set groups forming a set variation. `wide` holds the modifiers of the groups that have no count and reps, which act as section-wide values.",
+          "type": "object",
+          "required": ["kind", "current", "groups", "wide"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "sets" },
+            "current": { "type": "boolean" },
+            "groups": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/SetGroup" }
+            },
+            "wide": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/ModifierGroup" }
+            }
+          }
+        },
+        {
+          "description": "Section-wide modifiers, with one group for each part between commas.",
+          "type": "object",
+          "required": ["kind", "groups"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "overrides" },
+            "groups": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "$ref": "#/$defs/ModifierGroup" }
+            }
+          }
+        },
+        {
+          "description": "A reference reusing another exercise's sets and properties.",
+          "type": "object",
+          "required": ["kind", "label", "name", "equipment", "week", "day"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "reuse" },
+            "label": { "type": ["string", "null"] },
+            "name": { "type": "string" },
+            "equipment": { "type": ["string", "null"] },
+            "week": {
+              "anyOf": [{ "$ref": "#/$defs/WholeNumber" }, { "type": "null" }]
+            },
+            "day": {
+              "anyOf": [{ "$ref": "#/$defs/WholeNumber" }, { "type": "null" }]
+            }
+          }
+        },
+        {
+          "description": "A `progress`, `warmup`, or `superset` property.",
+          "type": "object",
+          "required": ["kind", "key", "value"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "property" },
+            "key": { "type": "string" },
+            "value": { "$ref": "#/$defs/PropertyPieceValue" }
+          }
+        }
+      ]
+    },
+    "PropertyPieceValue": {
+      "description": "The value of a property section.",
+      "oneOf": [
+        {
+          "description": "A built-in progression, or none.",
+          "type": "object",
+          "required": ["kind", "progression"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "progress" },
+            "progression": { "$ref": "#/$defs/ProgressionPiece" }
+          }
+        },
+        {
+          "description": "Custom warmup sets, or null for `warmup: none`.",
+          "type": "object",
+          "required": ["kind", "sets"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "warmup" },
+            "sets": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "required": ["current", "groups", "wide"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "current": { "type": "boolean" },
+                    "groups": {
+                      "type": "array",
+                      "items": { "$ref": "#/$defs/SetGroup" }
+                    },
+                    "wide": {
+                      "type": "array",
+                      "items": { "$ref": "#/$defs/ModifierGroup" }
+                    }
+                  }
+                },
+                { "type": "null" }
+              ]
+            }
+          }
+        },
+        {
+          "description": "The name of the superset group the exercise belongs to.",
+          "type": "object",
+          "required": ["kind", "name"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "superset" },
+            "name": { "type": "string" }
+          }
+        }
+      ]
+    },
+    "ProgressionPiece": {
+      "description": "A rule defining how an exercise's load or reps progress from one workout to the next.",
+      "oneOf": [
+        {
+          "description": "Disables progression (`progress: none`).",
+          "type": "object",
+          "required": ["kind"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "none" }
+          }
+        },
+        {
+          "description": "Linear progression: increases the load after a threshold of successful attempts and decreases it after a threshold of failures. Omitted fields are null.",
+          "type": "object",
+          "required": [
+            "kind",
+            "increase",
+            "attemptsNeeded",
+            "currentAttempt",
+            "decrease",
+            "failedAttemptsNeeded",
+            "currentFailedAttempt"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "lp" },
+            "increase": { "$ref": "#/$defs/Amount" },
+            "attemptsNeeded": {
+              "anyOf": [{ "$ref": "#/$defs/Integer" }, { "type": "null" }]
+            },
+            "currentAttempt": {
+              "anyOf": [{ "$ref": "#/$defs/Integer" }, { "type": "null" }]
+            },
+            "decrease": {
+              "anyOf": [{ "$ref": "#/$defs/Amount" }, { "type": "null" }]
+            },
+            "failedAttemptsNeeded": {
+              "anyOf": [{ "$ref": "#/$defs/Integer" }, { "type": "null" }]
+            },
+            "currentFailedAttempt": {
+              "anyOf": [{ "$ref": "#/$defs/Integer" }, { "type": "null" }]
+            }
+          }
+        },
+        {
+          "description": "Double progression: increases reps up to `maxReps`, then increases the load and resets reps to `minReps`.",
+          "type": "object",
+          "required": ["kind", "increase", "minReps", "maxReps"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "dp" },
+            "increase": { "$ref": "#/$defs/Amount" },
+            "minReps": { "$ref": "#/$defs/Integer" },
+            "maxReps": { "$ref": "#/$defs/Integer" }
+          }
+        },
+        {
+          "description": "Sum progression: increases the load once total reps across all sets reach `repsThreshold`.",
+          "type": "object",
+          "required": ["kind", "repsThreshold", "increase"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "sum" },
+            "repsThreshold": { "$ref": "#/$defs/Integer" },
+            "increase": { "$ref": "#/$defs/Amount" }
+          }
+        }
+      ]
+    },
+    "ContentPiece": {
+      "description": "The content of a description. A reuse is allowed only above an exercise line, and can specify a week only together with a day.",
+      "oneOf": [
+        {
+          "description": "The description's text, without its comment markers.",
+          "type": "object",
+          "required": ["kind", "text"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "text" },
+            "text": { "type": "string" }
+          }
+        },
+        {
+          "description": "A reference reusing another exercise's description.",
+          "type": "object",
+          "required": ["kind", "label", "name", "equipment", "week", "day"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "reuse" },
+            "label": { "type": ["string", "null"] },
+            "name": { "type": "string" },
+            "equipment": { "type": ["string", "null"] },
+            "week": {
+              "anyOf": [{ "$ref": "#/$defs/WholeNumber" }, { "type": "null" }]
+            },
+            "day": {
+              "anyOf": [{ "$ref": "#/$defs/WholeNumber" }, { "type": "null" }]
+            }
+          }
+        },
+        {
+          "description": "A description with no text, which clears any description inherited from earlier weeks.",
+          "type": "object",
+          "required": ["kind"],
+          "additionalProperties": false,
+          "properties": { "kind": { "const": "empty" } }
+        }
+      ]
+    },
+    "Header": {
+      "description": "The portion of an exercise line preceding its first `/`: an optional label, one or more exercise variants (each with optional equipment), and an optional position bracket.",
+      "type": "object",
+      "required": ["label", "variants", "order", "weeks"],
+      "additionalProperties": false,
+      "properties": {
+        "label": { "type": ["string", "null"] },
+        "variants": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "equipment", "current"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string" },
+              "equipment": { "type": ["string", "null"] },
+              "current": { "type": "boolean" }
+            }
+          }
+        },
+        "order": {
+          "anyOf": [{ "$ref": "#/$defs/WholeNumber" }, { "type": "null" }]
+        },
+        "weeks": {
+          "anyOf": [
+            {
+              "type": "object",
+              "required": ["first", "last"],
+              "additionalProperties": false,
+              "properties": {
+                "first": { "$ref": "#/$defs/WholeNumber" },
+                "last": { "$ref": "#/$defs/WholeNumber" }
+              }
+            },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+    "SetGroup": {
+      "description": "A set count paired with its reps, an optional second count-and-reps pair, and any modifiers applied to those sets.",
+      "type": "object",
+      "required": ["count", "reps", "second", "modifiers"],
+      "additionalProperties": false,
+      "properties": {
+        "count": { "$ref": "#/$defs/WholeNumber" },
+        "reps": { "$ref": "#/$defs/Reps" },
+        "second": {
+          "anyOf": [
+            {
+              "type": "object",
+              "required": ["count", "marked", "reps"],
+              "additionalProperties": false,
+              "properties": {
+                "count": { "$ref": "#/$defs/WholeNumber" },
+                "marked": {
+                  "description": "Whether a `+` is written right before the `x`.",
+                  "type": "boolean"
+                },
+                "reps": { "$ref": "#/$defs/Reps" }
+              }
+            },
+            { "type": "null" }
+          ]
+        },
+        "modifiers": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Modifier" }
+        }
+      }
+    },
+    "ModifierGroup": {
+      "description": "The modifiers written together with no comma between them.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/Modifier" }
+    },
+    "Reps": {
+      "description": "Repetitions per set: a minimum count, an optional maximum for a rep range, and whether the group's sets are AMRAP (as many reps as possible).",
+      "type": "object",
+      "required": ["min", "max", "amrap"],
+      "additionalProperties": false,
+      "properties": {
+        "min": { "$ref": "#/$defs/WholeNumber" },
+        "max": {
+          "anyOf": [{ "$ref": "#/$defs/WholeNumber" }, { "type": "null" }]
+        },
+        "amrap": { "type": "boolean" }
+      }
+    },
+    "Modifier": {
+      "description": "A set modifier specifying load, effort, rest, timing, the `auto` flag, or a label.",
+      "oneOf": [
+        {
+          "description": "A load expressed as a weight or a percentage of one-rep max, along with whether the lifter is prompted for the actual load used.",
+          "type": "object",
+          "required": ["kind", "amount", "unit", "asks"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "load" },
+            "amount": { "$ref": "#/$defs/Decimal" },
+            "unit": { "$ref": "#/$defs/Unit" },
+            "asks": { "type": "boolean" }
+          }
+        },
+        {
+          "description": "A load prompt with no prescribed weight, asking the lifter to enter the load used.",
+          "type": "object",
+          "required": ["kind"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "ask-load" }
+          }
+        },
+        {
+          "description": "A target RPE (rate of perceived exertion) and whether the lifter logs the actual RPE achieved.",
+          "type": "object",
+          "required": ["kind", "value", "logs"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "rpe" },
+            "value": {
+              "description": "The RPE to aim for, or null for `@+`, which logs the RPE reached and gives none to aim for.",
+              "anyOf": [{ "$ref": "#/$defs/Decimal" }, { "type": "null" }]
+            },
+            "logs": { "type": "boolean" }
+          }
+        },
+        {
+          "description": "Rest duration after each set, in seconds.",
+          "type": "object",
+          "required": ["kind", "seconds"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "rest" },
+            "seconds": { "$ref": "#/$defs/WholeNumber" }
+          }
+        },
+        {
+          "description": "A timed-set duration in seconds, whether the timer counts up, and an optional rest duration in seconds.",
+          "type": "object",
+          "required": ["kind", "seconds", "countsUp", "rest"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "timer" },
+            "seconds": { "$ref": "#/$defs/WholeNumber" },
+            "countsUp": { "type": "boolean" },
+            "rest": {
+              "anyOf": [{ "$ref": "#/$defs/WholeNumber" }, { "type": "null" }]
+            }
+          }
+        },
+        {
+          "description": "The `auto` modifier marker.",
+          "type": "object",
+          "required": ["kind"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "auto" }
+          }
+        },
+        {
+          "description": "A display label for the sets.",
+          "type": "object",
+          "required": ["kind", "text"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "label" },
+            "text": { "type": "string" }
+          }
+        }
+      ]
+    },
+    "SetVariation": {
+      "description": "A resolved set variation with section-wide overrides applied. Exactly one variation per exercise is marked `current`: the first marked with `!`, or the first variation if none is marked.",
+      "type": "object",
+      "required": ["variation", "current", "sets"],
+      "additionalProperties": false,
+      "properties": {
+        "variation": { "$ref": "#/$defs/Ordinal" },
+        "current": { "type": "boolean" },
+        "sets": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": { "$ref": "#/$defs/ResolvedSet" }
+        }
+      }
+    },
+    "ResolvedSet": {
+      "description": "A single concrete set with all effective values resolved. Inside a working set variation, a `%` load is a percentage of the exercise's one-rep max.",
+      "type": "object",
+      "required": [
+        "set",
+        "reps",
+        "load",
+        "asksLoad",
+        "rpe",
+        "timer",
+        "rest",
+        "auto",
+        "label"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "set": { "$ref": "#/$defs/Ordinal" },
+        "reps": { "$ref": "#/$defs/SetReps" },
+        "load": {
+          "anyOf": [{ "$ref": "#/$defs/Amount" }, { "type": "null" }]
+        },
+        "asksLoad": { "type": "boolean" },
+        "rpe": {
+          "anyOf": [{ "$ref": "#/$defs/Rpe" }, { "type": "null" }]
+        },
+        "timer": {
+          "anyOf": [
+            { "$ref": "#/$defs/SetTimer" },
+            { "type": "null" }
+          ]
+        },
+        "rest": {
+          "description": "Rest duration after the set in seconds, or null to use the default rest.",
+          "anyOf": [
+            { "$ref": "#/$defs/WholeNumber" },
+            { "type": "null" }
+          ]
+        },
+        "auto": { "type": "boolean" },
+        "label": { "type": ["string", "null"] }
+      }
+    },
+    "Rpe": {
+      "description": "A target RPE (rate of perceived exertion) and whether the lifter logs the actual RPE achieved.",
+      "type": "object",
+      "required": ["value", "logs"],
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "description": "The RPE to aim for, or null for `@+`, which logs the RPE reached and gives none to aim for.",
+          "anyOf": [{ "$ref": "#/$defs/Decimal" }, { "type": "null" }]
+        },
+        "logs": { "type": "boolean" }
+      }
+    },
+    "SetTimer": {
+      "description": "Duration of a timed set in seconds and whether the timer counts up.",
+      "type": "object",
+      "required": ["seconds", "countsUp"],
+      "additionalProperties": false,
+      "properties": {
+        "seconds": { "$ref": "#/$defs/WholeNumber" },
+        "countsUp": { "type": "boolean" }
+      }
+    },
+    "SetReps": {
+      "description": "Repetitions for a single concrete set: a minimum count, an optional maximum for a rep range, and whether the set is AMRAP (as many reps as possible).",
+      "type": "object",
+      "required": ["min", "max", "amrap"],
+      "additionalProperties": false,
+      "properties": {
+        "min": { "$ref": "#/$defs/WholeNumber" },
+        "max": {
+          "anyOf": [
+            { "$ref": "#/$defs/WholeNumber" },
+            { "type": "null" }
+          ]
+        },
+        "amrap": { "type": "boolean" }
+      }
+    },
+    "Ordinal": {
+      "description": "A 1-based ordinal index: a week among explicit weeks, a day among explicit days in its week, a set variation within an exercise, or a set within its list.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "Amount": {
+      "description": "A numeric amount paired with a unit (such as a load or progression increment).",
+      "type": "object",
+      "required": ["amount", "unit"],
+      "additionalProperties": false,
+      "properties": {
+        "amount": { "$ref": "#/$defs/Decimal" },
+        "unit": { "$ref": "#/$defs/Unit" }
+      }
+    },
+    "Decimal": {
+      "description": "A decimal number preserved as written: an optional leading minus sign, ASCII integer digits, and an optional fractional part. A number may start with its decimal point.",
+      "type": "string",
+      "pattern": "^-?[0-9]*\\.?[0-9]+$"
+    },
+    "Unit": {
+      "description": "The unit for a load or amount: pounds, kilograms, or a percentage.",
+      "enum": ["lb", "kg", "%"]
+    },
+    "WholeNumber": {
+      "description": "A whole number representable as an unsigned 32-bit integer.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "Integer": {
+      "description": "A whole number representable as a signed 32-bit integer. A count or a tag written as a property argument may be negative.",
+      "type": "integer",
+      "minimum": -2147483648,
+      "maximum": 2147483647
+    }
+  }
+}

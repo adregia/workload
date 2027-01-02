@@ -1,0 +1,39 @@
+{
+  "rules": ["edit.week-range"],
+  "note": "One range extends past the last week, one ends within the program, and one shares its bracket with an order number.",
+  "diagnostics": [],
+  "exercises": ["Zercher Squat", "Dip", "Sled Push", "Face Pull"],
+  "resolution": [],
+  "edits": [
+    {
+      "edit": { "kind": "insert-week", "at": 2, "name": "New", "days": [] },
+      "text": "# One\n## Main\nZercher Squat[1-10] / 3x4\nDip[2, 1-4] / 2x12\nSled Push[1-3] / 2x3\n# New\n# Two\n## Main\n# Three\n## Main\n# Four\n## Main\n## Extra\nFace Pull / 2x20\n",
+      "errors": []
+    },
+    {
+      "edit": { "kind": "remove-week", "week": 2 },
+      "text": "# One\n## Main\nZercher Squat[1-8] / 3x4\nDip[2, 1-2] / 2x12\nSled Push / 2x3\n# Three\n## Main\n# Four\n## Main\n## Extra\nFace Pull / 2x20\n",
+      "errors": []
+    },
+    {
+      "edit": { "kind": "move-week", "week": 4, "to": 2 },
+      "text": null,
+      "errors": [
+        { "line": 4, "column": 0, "found": "Dip[2, 1-3]", "expected": "edit.weeks-in-one-range" },
+        { "line": 5, "column": 0, "found": "Sled Push[1-2]", "expected": "edit.weeks-in-one-range" }
+      ]
+    },
+    {
+      "edit": { "kind": "remove-day", "week": 4, "day": 1 },
+      "text": "# One\n## Main\nZercher Squat[1-3] / 3x4\nDip[2, 1-3] / 2x12\nSled Push[1-2] / 2x3\n# Two\n## Main\n# Three\n## Main\n# Four\n## Extra\nFace Pull / 2x20\n",
+      "errors": []
+    },
+    {
+      "edit": { "kind": "move-week", "week": 3, "to": 4 },
+      "text": null,
+      "errors": [
+        { "line": 4, "column": 0, "found": "Dip[2, 1-3]", "expected": "edit.weeks-in-one-range" }
+      ]
+    }
+  ]
+}

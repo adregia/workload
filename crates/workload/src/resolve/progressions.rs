@@ -101,13 +101,14 @@ use std::mem::discriminant;
 use super::properties::{Properties, Written, WrittenProgress};
 use super::repeats::{Grid, Identity, Instance, InstanceIndex, LineIndex, PerInstance, PerLine};
 use super::reuse::{Lookup, Reused, Targets, reuses};
+use super::sources::Origin;
 use super::{ResolveExpected, line_error, section_error};
 use crate::diagnostic::Diagnostic;
 use crate::scan::Trimmed;
 use crate::{CustomCall, CustomScript, Progress, Reuse, StateVariable};
 
 pub(super) struct Progressions<'p> {
-    pub(super) of_instances: PerInstance<Option<Cow<'p, Progress>>>,
+    pub(super) of_instances: PerInstance<Option<(Cow<'p, Progress>, Origin)>>,
     pub(super) copied: PerInstance<Option<Copied>>,
     /// Whether the `dp` that each instance runs is one over a rep range.
     pub(super) is_over_range: PerInstance<bool>,
@@ -204,7 +205,8 @@ pub(super) fn updates<'p>(
             })
         })
     });
-    shared.of_instances(grid, &kind, &resolved)
+    let of_instances = shared.of_instances(grid, &kind, &resolved).into_iter();
+    of_instances.map(|update| Some(update?.0)).collect()
 }
 
 /// What differs between `progress:` and `update:` in the rules they share.
@@ -246,6 +248,7 @@ fn script_of(grid: &Grid<'_>, targets: &Targets<'_>, call: &CustomCall) -> Scrip
 /// What an exercise writes first, which all of its instances share.
 struct First<'p, T> {
     written: Written<'p, T>,
+    line_index: LineIndex,
     week_index: usize,
     /// Whether the line that writes it reuses the sets of another line.
     reuses_sets: bool,
@@ -368,6 +371,7 @@ impl<'p, T: Copy + PartialEq> Shared<'p, T> {
                     let entry = grid.lines[instance.line_index].entry;
                     vacant.insert(First {
                         written: own,
+                        line_index: instance.line_index,
                         week_index,
                         reuses_sets: reuses(entry).next().is_some(),
                     });
@@ -557,7 +561,7 @@ impl<'p, T: Copy + PartialEq> Shared<'p, T> {
         grid: &Grid<'p>,
         kind: &Kind<'_, 'p, T>,
         resolved: &HashMap<Identity, Option<Cow<'p, R>>>,
-    ) -> PerInstance<Option<Cow<'p, R>>>
+    ) -> PerInstance<Option<(Cow<'p, R>, Origin)>>
     where
         R: ToOwned + ?Sized + 'p,
         T: AsWritten<'p, R>,
@@ -575,9 +579,17 @@ impl<'p, T: Copy + PartialEq> Shared<'p, T> {
             if exercise == identity && own.is_none() && is_repeated_back(grid, instance) {
                 return None;
             }
+            let origin = if exercise != identity {
+                Origin::written_on(first.line_index).through_reuse()
+            } else if own.is_some_and(|own| own.value == first.written.value) {
+                Origin::written_on(instance.line_index)
+            } else {
+                Origin::written_on(first.line_index)
+            };
             // A value that failed to resolve is kept as written.
             let as_written = || Cow::Borrowed(first.written.value.unresolved());
-            Some(resolved[&exercise].clone().unwrap_or_else(as_written))
+            let value = resolved[&exercise].clone().unwrap_or_else(as_written);
+            Some((value, origin))
         });
         of_instances.collect()
     }

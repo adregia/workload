@@ -1,0 +1,202 @@
+{
+  "rules": ["sources.line", "sources.reuse"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Front Squat", "equipment": "barbell" },
+    { "name": "Lunge", "equipment": "barbell" }
+  ],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "days": [
+          {
+            "exercises": [
+              {
+                "exercise": { "names": ["front squat"] },
+                "sources": {
+                  "sets": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 4, "column": 0 },
+                      "end": { "line": 4, "column": 41 }
+                    }
+                  },
+                  "warmup": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 4, "column": 0 },
+                      "end": { "line": 4, "column": 41 }
+                    }
+                  },
+                  "progression": {
+                    "kind": "exercise",
+                    "span": {
+                      "start": { "line": 12, "column": 0 },
+                      "end": { "line": 12, "column": 44 }
+                    }
+                  },
+                  "description": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 4, "column": 0 },
+                      "end": { "line": 4, "column": 41 }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "days": [
+          {
+            "exercises": [
+              {
+                "exercise": { "names": ["front squat"] },
+                "sources": {
+                  "sets": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 7, "column": 0 },
+                      "end": { "line": 7, "column": 22 }
+                    }
+                  },
+                  "warmup": {
+                    "kind": "exercise",
+                    "span": {
+                      "start": { "line": 4, "column": 0 },
+                      "end": { "line": 4, "column": 41 }
+                    }
+                  },
+                  "progression": {
+                    "kind": "exercise",
+                    "span": {
+                      "start": { "line": 12, "column": 0 },
+                      "end": { "line": 12, "column": 44 }
+                    }
+                  },
+                  "description": {
+                    "kind": "exercise",
+                    "span": {
+                      "start": { "line": 4, "column": 0 },
+                      "end": { "line": 4, "column": 41 }
+                    }
+                  }
+                }
+              },
+              {
+                "exercise": { "names": ["lunge"] },
+                "sources": {
+                  "sets": {
+                    "kind": "reuse",
+                    "span": {
+                      "start": { "line": 7, "column": 0 },
+                      "end": { "line": 7, "column": 22 }
+                    }
+                  },
+                  "warmup": {
+                    "kind": "reuse",
+                    "span": {
+                      "start": { "line": 4, "column": 0 },
+                      "end": { "line": 4, "column": 41 }
+                    }
+                  },
+                  "progression": {
+                    "kind": "reuse",
+                    "span": {
+                      "start": { "line": 12, "column": 0 },
+                      "end": { "line": 12, "column": 44 }
+                    }
+                  },
+                  "description": {
+                    "kind": "reuse",
+                    "span": {
+                      "start": { "line": 4, "column": 0 },
+                      "end": { "line": 4, "column": 41 }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "days": [
+          {
+            "exercises": [
+              {
+                "exercise": { "names": ["front squat"] },
+                "sources": {
+                  "sets": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 12, "column": 0 },
+                      "end": { "line": 12, "column": 44 }
+                    }
+                  },
+                  "warmup": {
+                    "kind": "exercise",
+                    "span": {
+                      "start": { "line": 4, "column": 0 },
+                      "end": { "line": 4, "column": 41 }
+                    }
+                  },
+                  "progression": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 12, "column": 0 },
+                      "end": { "line": 12, "column": 44 }
+                    }
+                  },
+                  "description": {
+                    "kind": "exercise",
+                    "span": {
+                      "start": { "line": 4, "column": 0 },
+                      "end": { "line": 4, "column": 41 }
+                    }
+                  }
+                }
+              },
+              {
+                "exercise": { "names": ["lunge"] },
+                "sources": {
+                  "sets": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 13, "column": 0 },
+                      "end": { "line": 13, "column": 11 }
+                    }
+                  },
+                  "warmup": {
+                    "kind": "reuse",
+                    "span": {
+                      "start": { "line": 4, "column": 0 },
+                      "end": { "line": 4, "column": 41 }
+                    }
+                  },
+                  "progression": {
+                    "kind": "reuse",
+                    "span": {
+                      "start": { "line": 12, "column": 0 },
+                      "end": { "line": 12, "column": 44 }
+                    }
+                  },
+                  "description": {
+                    "kind": "reuse",
+                    "span": {
+                      "start": { "line": 4, "column": 0 },
+                      "end": { "line": 4, "column": 41 }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

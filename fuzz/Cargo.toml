@@ -46,3 +46,10 @@ path = "fuzz_targets/write_back.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "edit"
+path = "fuzz_targets/edit.rs"
+test = false
+doc = false
+bench = false

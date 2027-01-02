@@ -1,0 +1,133 @@
+{
+  "rules": ["sources.exercise", "sources.line"],
+  "diagnostics": [],
+  "exercises": [{ "name": "Deadlift", "equipment": "barbell" }],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "days": [
+          {
+            "exercises": [
+              {
+                "exercise": { "names": ["deadlift"] },
+                "sources": {
+                  "sets": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 4, "column": 0 },
+                      "end": { "line": 4, "column": 39 }
+                    }
+                  },
+                  "warmup": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 4, "column": 0 },
+                      "end": { "line": 4, "column": 39 }
+                    }
+                  },
+                  "progression": {
+                    "kind": "exercise",
+                    "span": {
+                      "start": { "line": 10, "column": 0 },
+                      "end": { "line": 10, "column": 42 }
+                    }
+                  },
+                  "description": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 4, "column": 0 },
+                      "end": { "line": 4, "column": 39 }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "days": [
+          {
+            "exercises": [
+              {
+                "exercise": { "names": ["deadlift"] },
+                "sources": {
+                  "sets": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 7, "column": 0 },
+                      "end": { "line": 7, "column": 20 }
+                    }
+                  },
+                  "warmup": {
+                    "kind": "exercise",
+                    "span": {
+                      "start": { "line": 4, "column": 0 },
+                      "end": { "line": 4, "column": 39 }
+                    }
+                  },
+                  "progression": {
+                    "kind": "exercise",
+                    "span": {
+                      "start": { "line": 10, "column": 0 },
+                      "end": { "line": 10, "column": 42 }
+                    }
+                  },
+                  "description": {
+                    "kind": "exercise",
+                    "span": {
+                      "start": { "line": 4, "column": 0 },
+                      "end": { "line": 4, "column": 39 }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "days": [
+          {
+            "exercises": [
+              {
+                "exercise": { "names": ["deadlift"] },
+                "sources": {
+                  "sets": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 10, "column": 0 },
+                      "end": { "line": 10, "column": 42 }
+                    }
+                  },
+                  "warmup": {
+                    "kind": "exercise",
+                    "span": {
+                      "start": { "line": 4, "column": 0 },
+                      "end": { "line": 4, "column": 39 }
+                    }
+                  },
+                  "progression": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 10, "column": 0 },
+                      "end": { "line": 10, "column": 42 }
+                    }
+                  },
+                  "description": {
+                    "kind": "exercise",
+                    "span": {
+                      "start": { "line": 4, "column": 0 },
+                      "end": { "line": 4, "column": 39 }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -203,7 +203,7 @@ fn a_malformed_expectation_is_reported() {
         (
             "unknown-key",
             r#"{"rules": ["lines.blank"], "diagnostics": [], "three": {}}"#,
-            "unknown key `three`; a case has `rules` and `diagnostics`, and may have `mode`, `tree`, `structure`, `model`, `exercises`, `equipment`, `resolution`, `resolved`, `written`, and `note`",
+            "unknown key `three`; a case has `rules` and `diagnostics`, and may have `mode`, `tree`, `structure`, `model`, `exercises`, `equipment`, `resolution`, `resolved`, `written`, `print`, `edits`, and `note`",
         ),
         (
             "invalid-mode",
@@ -249,6 +249,41 @@ fn a_malformed_expectation_is_reported() {
             "exercise-object-with-a-numeric-equipment",
             r#"{"rules": ["lines.blank"], "diagnostics": [], "exercises": [{"name": "Plank", "equipment": 2}], "resolution": []}"#,
             "exercises: expected an array whose items are each an exercise name or an object with `name` and `equipment`, found [{\"name\":\"Plank\",\"equipment\":2}]",
+        ),
+        (
+            "print-not-an-array",
+            r#"{"rules": ["lines.blank"], "diagnostics": [], "print": {}}"#,
+            "print: expected an array, found {}",
+        ),
+        (
+            "print-without-a-piece",
+            r#"{"rules": ["lines.blank"], "diagnostics": [], "print": [{"text": "\n", "note": 1}]}"#,
+            "print[0]: expected an object with a `piece` and either a string `text` or an `error`, found {\"text\":\"\\n\",\"note\":1}",
+        ),
+        (
+            "print-with-a-third-key",
+            r#"{"rules": ["lines.blank"], "diagnostics": [], "print": [{"piece": {}, "text": "", "error": {}}]}"#,
+            "print[0]: expected an object with a `piece` and either a string `text` or an `error`, found {\"piece\":{},\"text\":\"\",\"error\":{}}",
+        ),
+        (
+            "edits-not-an-array",
+            r#"{"rules": ["lines.blank"], "diagnostics": [], "exercises": [], "resolution": [], "edits": {}}"#,
+            "edits: expected an array, found {}",
+        ),
+        (
+            "edits-without-errors",
+            r#"{"rules": ["lines.blank"], "diagnostics": [], "exercises": [], "resolution": [], "edits": [{"edit": {}, "text": null, "note": 1}]}"#,
+            "edits[0]: expected an object with an `edit`, a `text`, and `errors`, found {\"edit\":{},\"text\":null,\"note\":1}",
+        ),
+        (
+            "edits-that-cannot-be-read",
+            r#"{"rules": ["lines.blank"], "diagnostics": [], "exercises": [], "resolution": [], "edits": [{"edit": {"kind": "swap"}, "text": null, "errors": []}]}"#,
+            "edits[0].edit: kind: unknown kind \"swap\"; expected `insert-week`, `remove-week`, `move-week`, `insert-day`, `remove-day`, or `move-day`",
+        ),
+        (
+            "edits-without-exercises",
+            r#"{"rules": ["lines.blank"], "diagnostics": [], "edits": []}"#,
+            "`edits` needs `exercises`, the exercise list that the resolver gets",
         ),
         (
             "note-not-a-string",
@@ -349,6 +384,54 @@ fn a_model_expectation_is_matched_against_the_program_built_from_the_tree() {
         "conformance/lines/case.json: model.weeks[0].days[0].heading: values differ\n  expected: {}\n  actual:   null",
     ];
     assert_eq!(case_failures("model-differs", input, differs), expected);
+}
+
+#[test]
+fn a_print_expectation_is_matched_against_the_printed_piece_and_found_in_the_input() {
+    let week = r#"{"kind": "week", "name": "Base"}"#;
+    let expectation = |print: &str| {
+        format!(r#"{{"rules": ["lines.blank"], "diagnostics": [], "print": [{print}]}}"#)
+    };
+    let passes = expectation(&format!(
+        r##"{{"piece": {week}, "text": "# Base"}}, {{"piece": {{"kind": "week"}}, "error": {{"path": ""}}}}"##
+    ));
+    assert_eq!(case_failures("print-passes", "# Base\n", &passes), [""; 0]);
+    let differs = expectation(&format!(
+        r##"{{"piece": {week}, "text": "# Peak"}}, {{"piece": {week}, "error": {{"path": ""}}}}, {{"piece": {{"kind": "week"}}, "error": {{"path": "name"}}}}"##
+    ));
+    let expected = [
+        "conformance/lines/case.json: print[0].text: the input doesn't contain \"# Peak\"",
+        "conformance/lines/case.json: print[0].text: values differ\n  expected: \"# Peak\"\n  actual:   \"# Base\"",
+        "conformance/lines/case.json: print[1].text: values differ\n  expected: null\n  actual:   \"# Base\"",
+        "conformance/lines/case.json: print[1].error: values differ\n  expected: {\"path\":\"\"}\n  actual:   null",
+        "conformance/lines/case.json: print[2].error.path: values differ\n  expected: \"name\"\n  actual:   \"\"",
+    ];
+    assert_eq!(
+        case_failures("print-differs", "# Base\n", &differs),
+        expected
+    );
+}
+
+#[test]
+fn an_edits_expectation_is_matched_against_the_edited_text_and_the_errors() {
+    let edits = |edits: &str| {
+        format!(
+            r#"{{"rules": ["lines.blank"], "diagnostics": [], "exercises": [], "resolution": [], "edits": [{edits}]}}"#
+        )
+    };
+    let passes = edits(
+        r##"{"edit": {"kind": "remove-week", "week": 1}, "text": "# Peak\n", "errors": []}, {"edit": {"kind": "remove-week", "week": 3}, "text": null, "errors": [{"line": 3, "column": 0, "expected": "edit.week-in-program"}]}"##,
+    );
+    let input = "# Base\n# Peak\n";
+    assert_eq!(case_failures("edits-pass", input, &passes), [""; 0]);
+    let differs = edits(
+        r##"{"edit": {"kind": "remove-week", "week": 1}, "text": "# Base\n", "errors": []}, {"edit": {"kind": "remove-week", "week": 3}, "text": null, "errors": []}"##,
+    );
+    let expected = [
+        "conformance/lines/case.json: edits[0].text: values differ\n  expected: \"# Base\\n\"\n  actual:   \"# Peak\\n\"",
+        "conformance/lines/case.json: edits[1].errors: expected length 0, actual length 1\n  expected: []\n  actual:   [{\"line\":3,\"column\":0,\"found\":\"3\",\"expected\":\"edit.week-in-program\",\"week\":null}]",
+    ];
+    assert_eq!(case_failures("edits-differ", input, &differs), expected);
 }
 
 #[test]

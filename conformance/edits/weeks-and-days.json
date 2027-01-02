@@ -1,0 +1,44 @@
+{
+  "rules": ["edit.numbers", "edit.inserted-week", "edit.blocks"],
+  "note": "Two blank lines come before week 2, and the final comment doesn't attach to any line.",
+  "diagnostics": [],
+  "exercises": ["Zercher Squat", "Dip", "Sled Push"],
+  "resolution": [],
+  "edits": [
+    {
+      "edit": { "kind": "insert-week", "at": 2, "name": "Test", "days": ["Heavy", "Light"] },
+      "text": "\n// Three easy weeks.\n# Build\n\n/// Bring straps.\n## Heavy\nZercher Squat / 3x4\n\n## Light\nDip / 2x12\n\n\n# Test\n\n## Heavy\n\n## Light\n\n\n# Taper\n## Heavy\nSled Push / 2x3\n// To be continued.\n",
+      "errors": []
+    },
+    {
+      "edit": { "kind": "remove-week", "week": 1 },
+      "text": "\n# Taper\n## Heavy\nSled Push / 2x3\n// To be continued.\n",
+      "errors": []
+    },
+    {
+      "edit": { "kind": "remove-week", "week": 2 },
+      "text": "\n// Three easy weeks.\n# Build\n\n/// Bring straps.\n## Heavy\nZercher Squat / 3x4\n\n## Light\nDip / 2x12\n// To be continued.\n",
+      "errors": []
+    },
+    {
+      "edit": { "kind": "move-week", "week": 1, "to": 2 },
+      "text": "\n# Taper\n## Heavy\nSled Push / 2x3\n\n\n// Three easy weeks.\n# Build\n\n/// Bring straps.\n## Heavy\nZercher Squat / 3x4\n\n## Light\nDip / 2x12\n// To be continued.\n",
+      "errors": []
+    },
+    {
+      "edit": { "kind": "insert-day", "week": 2, "at": 2, "name": "Swim" },
+      "text": "\n// Three easy weeks.\n# Build\n\n/// Bring straps.\n## Heavy\nZercher Squat / 3x4\n\n## Light\nDip / 2x12\n\n\n# Taper\n## Heavy\nSled Push / 2x3\n\n## Swim\n// To be continued.\n",
+      "errors": []
+    },
+    {
+      "edit": { "kind": "remove-day", "week": 1, "day": 1 },
+      "text": "\n// Three easy weeks.\n# Build\n\n## Light\nDip / 2x12\n\n\n# Taper\n## Heavy\nSled Push / 2x3\n// To be continued.\n",
+      "errors": []
+    },
+    {
+      "edit": { "kind": "move-day", "week": 1, "day": 2, "to": 1 },
+      "text": "\n// Three easy weeks.\n# Build\n\n## Light\nDip / 2x12\n\n/// Bring straps.\n## Heavy\nZercher Squat / 3x4\n\n\n# Taper\n## Heavy\nSled Push / 2x3\n// To be continued.\n",
+      "errors": []
+    }
+  ]
+}

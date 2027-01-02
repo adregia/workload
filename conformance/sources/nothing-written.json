@@ -1,0 +1,70 @@
+{
+  "rules": ["sources.none"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Overhead Press", "equipment": "barbell" },
+    { "name": "Pull Up", "equipment": "bodyweight" }
+  ],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "days": [
+          {
+            "exercises": [
+              {
+                "exercise": { "names": ["overhead press"] },
+                "sources": {
+                  "sets": null,
+                  "warmup": null,
+                  "progression": null,
+                  "description": null
+                }
+              },
+              {
+                "exercise": { "names": ["pull up"] },
+                "sources": {
+                  "sets": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 4, "column": 0 },
+                      "end": { "line": 4, "column": 33 }
+                    }
+                  },
+                  "warmup": null,
+                  "progression": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 4, "column": 0 },
+                      "end": { "line": 4, "column": 33 }
+                    }
+                  },
+                  "description": null
+                }
+              }
+            ]
+          },
+          {
+            "exercises": [
+              {
+                "exercise": { "names": ["pull up"] },
+                "sources": {
+                  "sets": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 6, "column": 0 },
+                      "end": { "line": 6, "column": 30 }
+                    }
+                  },
+                  "warmup": null,
+                  "progression": null,
+                  "description": null
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

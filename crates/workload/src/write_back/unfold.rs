@@ -25,14 +25,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::patch::{self, LineEdit};
-use super::target::{Variation, meaning};
+use super::patch::{self, without_weeks};
 use super::{Edit, Text, progress_of};
+use crate::meaning::{Own, Shared};
 use crate::model::Program;
-use crate::resolve::{ExerciseKey, Supplied, resolve};
+use crate::resolve::resolve;
 use crate::{
-    CustomCall, ExerciseLine, Header, LineEnding, LineKind, Position, Progress, PropertyValue,
-    Resolved, ResolvedExercise, Section, SectionKind, Variant, Warmup,
+    ExerciseLine, LineEnding, LineKind, Progress, PropertyValue, Resolved, ResolvedExercise,
+    Section, SectionKind,
 };
 
 /// A week and a day, as indexes into the resolved program.
@@ -219,20 +219,6 @@ fn properties(line: &ExerciseLine) -> impl Iterator<Item = (&Section, &PropertyV
     })
 }
 
-fn without_weeks(text: &str, line: &ExerciseLine) -> LineEdit {
-    let header = &text[..line.header_span().end];
-    let open = header.find('[').unwrap_or(header.len());
-    let end = header.rfind(']').map_or(open, |close| close + 1);
-    let position = line.header().and_then(Header::position);
-    match position.and_then(Position::order) {
-        Some(order) => patch::edit(open..end, format!("[{order}]")),
-        None => {
-            let name = header[..open].trim_end_matches(crate::scan::is_space);
-            patch::edit(name.len()..end, String::new())
-        }
-    }
-}
-
 /// Whether every day of the unfolded text shows what it did. A copy repeated
 /// into a week before its own line's takes nothing from the other lines of its
 /// exercise, but a line written there does, so those properties may differ.
@@ -272,49 +258,4 @@ fn shown<'a, 'p>(resolved: &'a Resolved<'p>) -> Vec<(Place, &'a ResolvedExercise
         exercises.map(move |exercise| (place, exercise))
     });
     exercises.collect()
-}
-
-/// What a day shows of an exercise from its own line and the line it reuses.
-#[derive(PartialEq)]
-struct Own<'a> {
-    identity: &'a ExerciseKey,
-    variants: &'a [Variant],
-    sets: Vec<Variation>,
-    superset: Option<&'a str>,
-}
-
-impl<'a> Own<'a> {
-    fn of(exercise: &'a ResolvedExercise<'_>) -> Self {
-        Self {
-            identity: exercise.identity(),
-            variants: exercise.entry().header().map_or(&[], Header::variants),
-            sets: meaning(exercise.set_lists()),
-            superset: exercise.superset(),
-        }
-    }
-}
-
-/// What a day shows of an exercise that its other lines can supply.
-#[derive(PartialEq)]
-struct Shared<'a> {
-    progress: Option<&'a Progress>,
-    is_over_range: bool,
-    copied: Option<(&'a ExerciseKey, Supplied)>,
-    update: Option<&'a CustomCall>,
-    warmup: &'a Warmup<'a>,
-    description: Option<&'a str>,
-}
-
-impl<'a> Shared<'a> {
-    fn of(exercise: &'a ResolvedExercise<'_>) -> Self {
-        let copied = exercise.copied_progress();
-        Self {
-            progress: exercise.progress(),
-            is_over_range: exercise.progresses_over_range(),
-            copied: copied.map(|copied| (&copied.from, copied.here)),
-            update: exercise.update(),
-            warmup: exercise.warmup(),
-            description: exercise.description(),
-        }
-    }
 }

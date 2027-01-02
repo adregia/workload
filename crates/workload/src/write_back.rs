@@ -116,8 +116,8 @@
 //! - Programs containing parse, structure, or resolution errors aren't
 //!   written back.
 
-mod patch;
-mod target;
+pub(crate) mod patch;
+pub(crate) mod target;
 #[cfg(test)]
 mod tests;
 mod unfold;
@@ -126,11 +126,12 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 
 use patch::LineEdit;
-use target::{Variation, changed, meaning};
+use target::{changed, meaning};
 
 use crate::evaluate::{Counters, EvaluateError, EvaluateExpected, Outcome, error, evaluate};
 use crate::exercise::{self, LineEnd};
 use crate::model::{Entry, Program, Span};
+use crate::print::sets::Variation;
 use crate::resolve::{ExerciseKey, LineSets, resolve};
 use crate::settings::AthleteSettings;
 use crate::workout::CompletedWorkout;
@@ -207,8 +208,7 @@ pub fn write_back(
 ) -> WriteBack {
     let source = tree.to_string();
     let program = Program::from_tree(tree);
-    let structure = program.structure_errors();
-    if !resolved.errors.is_empty() || !structure.is_empty() || has_errors(&source, tree.mode()) {
+    if !is_without_errors(&source, tree.mode(), &program, resolved) {
         let error = error(String::new(), EvaluateExpected::ProgramWithoutErrors);
         return WriteBack::unchanged(source, error);
     }
@@ -314,23 +314,30 @@ fn carried(
     start..shifted(range.end, &|end| end <= range.end)
 }
 
-fn has_errors(text: &str, mode: crate::ParseMode) -> bool {
-    !crate::parse_with_mode(text, mode).errors.is_empty()
+pub(crate) fn is_without_errors(
+    source: &str,
+    mode: crate::ParseMode,
+    program: &Program,
+    resolved: &Resolved<'_>,
+) -> bool {
+    resolved.errors.is_empty()
+        && program.structure_errors().is_empty()
+        && crate::parse_with_mode(source, mode).errors.is_empty()
 }
 
 /// The tree's lines by their place in the source text. A line of the tree can
 /// span several physical lines (a continued line, or one with a script
 /// block), and spans count physical lines.
-struct Text<'t> {
-    tree: &'t Tree,
+pub(crate) struct Text<'t> {
+    pub(crate) tree: &'t Tree,
     /// The byte offset at which each line of the tree starts.
     starts: Vec<usize>,
     /// The line of the tree that starts on each physical line number.
-    index_by_physical_line: HashMap<u32, usize>,
+    pub(crate) index_by_physical_line: HashMap<u32, usize>,
 }
 
 impl<'t> Text<'t> {
-    fn new(tree: &'t Tree) -> Self {
+    pub(crate) fn new(tree: &'t Tree) -> Self {
         let mut starts = Vec::with_capacity(tree.lines().len());
         let mut index_by_physical_line = HashMap::new();
         let (mut at, mut number) = (0, 1_u32);
@@ -349,19 +356,19 @@ impl<'t> Text<'t> {
         }
     }
 
-    fn line_of(&self, entry: &Entry) -> usize {
+    pub(crate) fn line_of(&self, entry: &Entry) -> usize {
         self.line_at(entry.span())
     }
 
-    fn line_at(&self, span: Span) -> usize {
+    pub(crate) fn line_at(&self, span: Span) -> usize {
         self.index_by_physical_line[&span.start().line()]
     }
 
-    fn text(&self, line: usize) -> &'t str {
+    pub(crate) fn text(&self, line: usize) -> &'t str {
         self.tree.lines()[line].text()
     }
 
-    fn exercise(&self, line: usize) -> &'t ExerciseLine {
+    pub(crate) fn exercise(&self, line: usize) -> &'t ExerciseLine {
         let line = &self.tree.lines()[line];
         line.exercise().expect("an entry is an exercise line")
     }

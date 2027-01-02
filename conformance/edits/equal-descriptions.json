@@ -1,0 +1,26 @@
+{
+  "rules": ["edit.same-lines"],
+  "note": "All three `Zercher Squat` lines have the same description, so the reused description stays equal even when the reuse finds a different line.",
+  "diagnostics": [],
+  "exercises": ["Zercher Squat", "Sled Push"],
+  "resolution": [],
+  "edits": [
+    {
+      "edit": { "kind": "remove-week", "week": 1 },
+      "text": null,
+      "errors": [
+        { "line": 14, "column": 3, "found": "...Zercher Squat[1:1]", "expected": "edit.reuse-target-kept" }
+      ]
+    },
+    {
+      "edit": { "kind": "move-day", "week": 1, "day": 1, "to": 2 },
+      "text": "# One\n## Extra\n// Sit back.\nZercher Squat / 3x4\n## Main\n// Sit back.\nZercher Squat / 3x4\n# Two\n## Main\n// Sit back.\nZercher Squat / 3x4\n# Three\n## Main\n// ...Zercher Squat[1:2]\nSled Push / 2x3\n",
+      "errors": []
+    },
+    {
+      "edit": { "kind": "move-week", "week": 2, "to": 1 },
+      "text": "# Two\n## Main\n// Sit back.\nZercher Squat / 3x4\n# One\n## Main\n// Sit back.\nZercher Squat / 3x4\n## Extra\n// Sit back.\nZercher Squat / 3x4\n# Three\n## Main\n// ...Zercher Squat[2:1]\nSled Push / 2x3\n",
+      "errors": []
+    }
+  ]
+}

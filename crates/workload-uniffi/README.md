@@ -1,6 +1,6 @@
 # workload-uniffi
 
-The parser and resolver of [Workload](https://github.com/adregia/workload), a language for training
+The parser, resolver, printer, and structure editor of [Workload](https://github.com/adregia/workload), a language for training
 programs that's compatible with Liftoscript, for React Native and the Web. An app calls the same
 functions on every platform. iOS and Android run native code, and browsers and Node.js run
 WebAssembly. TypeScript types are included.
@@ -23,7 +23,7 @@ An Expo app also needs the steps in [In an Expo app](#in-an-expo-app).
 ## Usage
 
 ```js
-import init, { parse, resolve } from "workload-uniffi";
+import init, { editStructure, parse, print, resolve } from "workload-uniffi";
 
 await init(); // Await it once, before the first call.
 
@@ -38,6 +38,11 @@ console.log(program.weeks[0].days[0].entries[0].headerText); // "Step Up "
 const exercises = { exercises: ["Sled Drag", { name: "Step Up", equipment: "dumbbell" }] };
 const { resolved } = resolve(text, exercises);
 console.log(resolved.weeks[0].days[0].exercises[0].setVariations[0].sets.length); // 3
+
+console.log(print({ kind: "week", name: "Peak" }).text); // "# Peak"
+
+const peak = { kind: "insert-week", at: 2, name: "Peak", days: ["Legs"] };
+console.log(editStructure(text, exercises, peak).text); // The program with a second week
 ```
 
 The functions, options, errors, and types are the same as in
@@ -114,7 +119,7 @@ Git ignores everything that these commands generate:
 | `android`, `ios`, `cpp`, `WorkloadUniffi.podspec`      | The Turbo Module that connects React Native to the Rust library |
 | `android/src/main/jniLibs`                             | The Rust library for Android                                    |
 | `WorkloadUniffiFramework.xcframework`                  | The Rust library for iOS                                        |
-| `dist/program.d.ts`, `dist/resolved.d.ts`              | The types generated from `schemas/`                             |
+| `dist/{program,resolved,builder}.d.ts`                 | The types generated from `schemas/`                             |
 | `api.js`, `index.js`, `api.d.ts`, `index.d.ts`         | `api.ts` and `index.ts` compiled, and their types               |
 | `LICENSE-APACHE`, `LICENSE-MIT`                        | Copies of the repository's license files                        |
 | `../workload-uniffi-web/src/workload_uniffi_module.rs` | The Rust code that the bindings for the Web call                |

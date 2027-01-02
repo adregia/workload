@@ -1,0 +1,29 @@
+{
+  "rules": ["edit.same-lines"],
+  "note": "Both days of week 1 contain the same two lines, so every value stays equal even when one line takes the place of the other.",
+  "diagnostics": [],
+  "exercises": ["Zercher Squat", "Sled Push", "Dip"],
+  "resolution": [],
+  "edits": [
+    {
+      "edit": { "kind": "remove-day", "week": "every", "day": 1 },
+      "text": null,
+      "errors": [
+        { "line": 8, "column": 6, "found": "...Zercher Squat[1]", "expected": "edit.reuse-target-kept", "week": 1 }
+      ]
+    },
+    {
+      "edit": { "kind": "move-day", "week": 2, "day": 1, "to": 2 },
+      "text": null,
+      "errors": [
+        { "line": 4, "column": 0, "found": "Sled Push[1-2]", "expected": "edit.repeat-kept", "week": 2 },
+        { "line": 7, "column": 0, "found": "Sled Push[1-2]", "expected": "edit.repeat-kept", "week": 2 }
+      ]
+    },
+    {
+      "edit": { "kind": "move-day", "week": "every", "day": 1, "to": 2 },
+      "text": "# One\n## Extra\nZercher Squat / 3x4\nSled Push[1-2] / 2x3\nDip / ...Zercher Squat[2]\n## Main\nZercher Squat / 3x4\nSled Push[1-2] / 2x3\n# Two\n## Extra\n## Main\n",
+      "errors": []
+    }
+  ]
+}

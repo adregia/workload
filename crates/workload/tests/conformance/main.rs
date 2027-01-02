@@ -8,6 +8,7 @@
 mod actual;
 #[path = "../common/mod.rs"]
 mod common;
+mod edits;
 mod selftest;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,7 +20,8 @@ use common::match_expectation;
 use workload::json::{self, Object, Value};
 use workload::model::Program;
 use workload::{
-    AthleteSettings, CompletedWorkout, Exercise, ExerciseList, ExerciseOrigin, ParseMode, WriteBack,
+    AthleteSettings, CompletedWorkout, Exercise, ExerciseList, ExerciseOrigin, ParseMode, Resolved,
+    StructureEdit, Tree, WriteBack,
 };
 
 #[test]
@@ -335,6 +337,8 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
     let mut equipment = None;
     let mut resolution = Vec::new();
     let mut expected_written = None;
+    let mut expected_print = None;
+    let mut expected_edits = None;
     for (key, value) in object.fields() {
         match key.as_str() {
             "rules" => check_rules(value, rules, cited, &mut messages),
@@ -355,10 +359,12 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
                 Value::String(text) => expected_written = Some(text.clone()),
                 _ => messages.push(format!("written: expected a string, found {value}")),
             },
+            "print" => expected_print = Some(value),
+            "edits" => expected_edits = Some(value),
             "note" if matches!(value, Value::String(_)) => {}
             "note" => messages.push(format!("note: expected a string, found {value}")),
             _ => messages.push(format!(
-                "unknown key `{key}`; a case has `rules` and `diagnostics`, and may have `mode`, `tree`, `structure`, `model`, `exercises`, `equipment`, `resolution`, `resolved`, `written`, and `note`"
+                "unknown key `{key}`; a case has `rules` and `diagnostics`, and may have `mode`, `tree`, `structure`, `model`, `exercises`, `equipment`, `resolution`, `resolved`, `written`, `print`, `edits`, and `note`"
             )),
         }
     }
@@ -410,7 +416,8 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
     if exercises.is_none() {
         let needing = resolution.iter().map(|(key, _)| key.as_str());
         let needing = needing.chain(equipment.as_ref().map(|_| "equipment"));
-        for key in needing.chain(expected_written.as_ref().map(|_| "written")) {
+        let needing = needing.chain(expected_written.as_ref().map(|_| "written"));
+        for key in needing.chain(expected_edits.map(|_| "edits")) {
             messages.push(format!(
                 "`{key}` needs `exercises`, the exercise list that the resolver gets"
             ));
@@ -429,6 +436,9 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
         "",
         &mut messages,
     );
+    if let Some(expected_print) = expected_print {
+        check_printed(&input, expected_print, &mut messages);
+    }
     let program = Program::from_tree(&parse.tree);
     if let Some(expected_structure) = expected_structure {
         let structure = actual::diagnostics(&program.structure_errors());
@@ -461,6 +471,9 @@ fn run_case(case: &Path, rules: &BTreeSet<String>, cited: &mut BTreeSet<String>)
             let written = workload::write_back(&parse.tree, &resolved, &workout, settings.as_ref());
             check_written(&input, &written, &expected_written, &mut messages);
         }
+        if let Some(expected_edits) = expected_edits {
+            check_edits(&parse.tree, &resolved, expected_edits, &mut messages);
+        }
     }
     messages
 }
@@ -490,6 +503,87 @@ fn check_written(input: &str, written: &WriteBack, expected: &str, messages: &mu
     if let Err(message) = check_untouched(input, text, &edits) {
         messages.push(message);
     }
+}
+
+fn check_printed(input: &str, expected: &Value, messages: &mut Vec<String>) {
+    let Value::Array(items) = expected else {
+        messages.push(format!("print: expected an array, found {expected}"));
+        return;
+    };
+    for (index, item) in items.iter().enumerate() {
+        let at = format!("print[{index}]");
+        let keys = match item {
+            Value::Object(item) => item.fields().len(),
+            _ => 0,
+        };
+        let wanted = match (keys, item.get("text"), item.get("error")) {
+            (2, Some(Value::String(text)), None) => {
+                if !input.contains(text.as_str()) {
+                    messages.push(format!("{at}.text: the input doesn't contain {text:?}"));
+                }
+                Some([("text", text.as_str().into()), ("error", Value::Null)])
+            }
+            (2, None, Some(error)) => Some([("text", Value::Null), ("error", error.clone())]),
+            _ => None,
+        };
+        let Some((piece, wanted)) = item.get("piece").zip(wanted) else {
+            messages.push(format!(
+                "{at}: expected an object with a `piece` and either a string `text` or an `error`, found {item}"
+            ));
+            continue;
+        };
+        let actual = match workload::print(piece) {
+            Ok(text) => [("text", text.into()), ("error", Value::Null)],
+            Err(error) => {
+                let error = [
+                    ("path", error.path.into()),
+                    ("message", error.message.into()),
+                ];
+                [("text", Value::Null), ("error", object(error))]
+            }
+        };
+        match_expectation(&object(wanted), &object(actual), &at, messages);
+    }
+}
+
+fn check_edits(tree: &Tree, resolved: &Resolved<'_>, expected: &Value, messages: &mut Vec<String>) {
+    let Value::Array(items) = expected else {
+        messages.push(format!("edits: expected an array, found {expected}"));
+        return;
+    };
+    for (index, item) in items.iter().enumerate() {
+        let at = format!("edits[{index}]");
+        let is_whole = matches!(item, Value::Object(item) if item.fields().len() == 3);
+        let outcome = item.get("text").zip(item.get("errors"));
+        let parts = item.get("edit").zip(outcome).filter(|_| is_whole);
+        let Some((edit, (text, errors))) = parts else {
+            messages.push(format!(
+                "{at}: expected an object with an `edit`, a `text`, and `errors`, found {item}"
+            ));
+            continue;
+        };
+        let edited = match StructureEdit::from_json(edit) {
+            Ok(edit) => workload::edit_structure(tree, resolved, &edit),
+            Err(error) => {
+                messages.push(format!("{at}.edit: {error}"));
+                continue;
+            }
+        };
+        let wanted = [("text", text.clone()), ("errors", errors.clone())];
+        let actual = [
+            ("text", edited.as_deref().map_or(Value::Null, Value::from)),
+            (
+                "errors",
+                actual::diagnostics(edited.as_ref().err().map_or(&[], Vec::as_slice)),
+            ),
+        ];
+        match_expectation(&object(wanted), &object(actual), &at, messages);
+    }
+}
+
+fn object<const N: usize>(fields: [(&str, Value); N]) -> Value {
+    let fields = fields.map(|(key, value)| (key.to_owned(), value));
+    Value::Object(Object::new(fields.into()).expect("the keys differ"))
 }
 
 /// Verifies that edits (each pairing a replaced range in `input` with its

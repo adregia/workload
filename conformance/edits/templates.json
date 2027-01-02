@@ -1,0 +1,26 @@
+{
+  "rules": ["edit.templates"],
+  "note": "Dip and Sled Push are templates, so resolved days omit them, and each reuses the sets of the line in week 2.",
+  "diagnostics": [],
+  "exercises": ["Zercher Squat", "Dip", "Sled Push"],
+  "resolution": [],
+  "edits": [
+    {
+      "edit": { "kind": "insert-week", "at": 1, "name": "New", "days": ["Main"] },
+      "text": "# New\n## Main\n# One\n## Main\nZercher Squat / 3x4\n# Two\n## Main\nZercher Squat / 5x5\nDip / used: none / ...Zercher Squat[3:_]\n# Three\n## Main\nZercher Squat / 3x4\nSled Push / used: none / ...Zercher Squat[3:1]\n",
+      "errors": []
+    },
+    {
+      "edit": { "kind": "remove-week", "week": 1 },
+      "text": "# Two\n## Main\nZercher Squat / 5x5\nDip / used: none / ...Zercher Squat[1:_]\n# Three\n## Main\nZercher Squat / 3x4\nSled Push / used: none / ...Zercher Squat[1:1]\n",
+      "errors": []
+    },
+    {
+      "edit": { "kind": "remove-week", "week": 2 },
+      "text": null,
+      "errors": [
+        { "line": 11, "column": 25, "found": "...Zercher Squat[2:1]", "expected": "edit.reuse-target-kept", "week": 3 }
+      ]
+    }
+  ]
+}

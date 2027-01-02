@@ -9,25 +9,25 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
-use super::target::{Set, Variation};
+use crate::print::sets::{Set, Variation, reps, runs, set_lists};
 use crate::scan::{is_space, is_space_or_continuation};
 use crate::sets::Picked;
 use crate::{
-    Decimal, ExerciseLine, LinearProgression, Load, LoadUnit, Modifier, SectionKind, SetGroup,
-    SetList,
+    Decimal, ExerciseLine, Header, LinearProgression, Load, LoadUnit, Modifier, Position,
+    SectionKind, SetGroup, SetList,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct LineEdit {
-    pub(super) range: Range<usize>,
-    pub(super) text: String,
+pub(crate) struct LineEdit {
+    pub(crate) range: Range<usize>,
+    pub(crate) text: String,
 }
 
-pub(super) fn edit(range: Range<usize>, text: String) -> LineEdit {
+pub(crate) fn edit(range: Range<usize>, text: String) -> LineEdit {
     LineEdit { range, text }
 }
 
-pub(super) fn apply(text: &str, edits: &[LineEdit]) -> String {
+pub(crate) fn apply(text: &str, edits: &[LineEdit]) -> String {
     let edits = edits.iter();
     let edits = edits.map(|edit| (edit.range.clone(), edit.text.as_str()));
     splice(text, edits.collect()).0
@@ -55,6 +55,20 @@ pub(super) fn splice(text: &str, mut edits: Vec<(Range<usize>, &str)>) -> (Strin
     }
     out.push_str(&text[at..]);
     (out, made)
+}
+
+pub(crate) fn without_weeks(text: &str, line: &ExerciseLine) -> LineEdit {
+    let header = &text[..line.header_span().end];
+    let open = header.find('[').unwrap_or(header.len());
+    let end = header.rfind(']').map_or(open, |close| close + 1);
+    let position = line.header().and_then(Header::position);
+    match position.and_then(Position::order) {
+        Some(order) => edit(open..end, format!("[{order}]")),
+        None => {
+            let name = header[..open].trim_end_matches(is_space);
+            edit(name.len()..end, String::new())
+        }
+    }
 }
 
 pub(super) type Meaning<'a> = dyn Fn(&str) -> Option<Vec<Variation>> + 'a;
@@ -131,15 +145,7 @@ pub(super) fn reused_lists(
             return edits;
         }
     }
-    let lists = target.iter().enumerate().map(|(index, variation)| {
-        let mark = if variation.current && index > 0 {
-            "!"
-        } else {
-            ""
-        };
-        format!("{mark}{}", runs(&variation.sets).join(", "))
-    });
-    let lists = format!(" / {}", lists.collect::<Vec<_>>().join(" / "));
+    let lists = format!(" / {}", set_lists(target));
     let mut edits = wide.edits(text, line, target).edits;
     edits.push(edit(after_reuse..after_reuse, lists));
     edits
@@ -369,57 +375,4 @@ fn group_edits(group: &SetGroup, sets: &[SetChange<'_>]) -> Vec<LineEdit> {
         }
     }
     edits
-}
-
-/// Placeholder for an empty set variation so it preserves its position (a
-/// blank section is skipped by the parser rather than read as a set list).
-const NO_SETS: &str = "0x1";
-
-fn runs<'a>(sets: impl IntoIterator<Item = &'a Set>) -> Vec<String> {
-    let mut runs: Vec<(usize, &Set)> = Vec::new();
-    for set in sets {
-        match runs.last_mut() {
-            Some((count, last)) if *last == set => *count += 1,
-            _ => runs.push((1, set)),
-        }
-    }
-    if runs.is_empty() {
-        return vec![NO_SETS.to_owned()];
-    }
-    let runs = runs.into_iter();
-    runs.map(|(count, set)| group(count, set)).collect()
-}
-
-fn reps(set: &Set) -> String {
-    let max = set.max.map_or(String::new(), |max| format!("-{max}"));
-    let amrap = if set.amrap { "+" } else { "" };
-    format!("{}{max}{amrap}", set.min)
-}
-
-fn group(count: usize, set: &Set) -> String {
-    let mut parts = vec![format!("{count}x{}", reps(set))];
-    match &set.load {
-        Some((amount, unit)) => parts.push(Load::new(amount.clone(), *unit, set.asks).to_string()),
-        None if set.asks => parts.push("?+".to_owned()),
-        None => {}
-    }
-    if let Some(rpe) = &set.rpe {
-        parts.push(rpe.to_string());
-    }
-    match (set.timer, set.rest) {
-        (Some(timer), rest) => {
-            let up = if timer.counts_up { "+" } else { "" };
-            let rest = rest.map_or("?".to_owned(), |rest| format!("{rest}s"));
-            parts.push(format!("{}s{up}|{rest}", timer.seconds));
-        }
-        (None, Some(rest)) => parts.push(format!("{rest}s")),
-        (None, None) => {}
-    }
-    if set.auto {
-        parts.push("auto".to_owned());
-    }
-    if let Some(label) = &set.label {
-        parts.push(format!("({label})"));
-    }
-    parts.join(" ")
 }

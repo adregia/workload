@@ -395,7 +395,7 @@ fn written_program(text: &str, exercises: &ExerciseList) -> Result<Value, String
     }
     for_each_exercise(&mut resolved, |exercise| {
         let fields = exercise.fields().iter();
-        let fields = fields.filter(|(key, _)| key != "span");
+        let fields = fields.filter(|(key, _)| !["span", "sources"].contains(&key.as_str()));
         let mut fields: Vec<_> = fields.cloned().collect();
         for (key, value) in &mut fields {
             match key.as_str() {

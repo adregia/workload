@@ -1,0 +1,24 @@
+{
+  "rules": ["edit.largest-week-number"],
+  "note": "The largest number that a week range can store is 4294967295, and any larger number is stored as that.",
+  "diagnostics": [],
+  "exercises": ["Zercher Squat", "Dip", "Sled Push"],
+  "resolution": [],
+  "edits": [
+    {
+      "edit": { "kind": "insert-week", "at": 2, "name": "New", "days": [] },
+      "text": "# One\n## Main\nZercher Squat[1-4294967295] / 3x4\nDip[1-99999999999] / 2x12\n# New\n# Two\n## Main\nSled Push[3-4294967295] / 2x3\n",
+      "errors": []
+    },
+    {
+      "edit": { "kind": "remove-week", "week": 1 },
+      "text": "# Two\n## Main\nZercher Squat[1-4294967295] / 3x4\nSled Push[1-4294967295] / 2x3\nDip[1-99999999999] / 2x12\n",
+      "errors": []
+    },
+    {
+      "edit": { "kind": "remove-week", "week": 2 },
+      "text": "# One\n## Main\nZercher Squat[1-4294967295] / 3x4\nDip[1-99999999999] / 2x12\n",
+      "errors": []
+    }
+  ]
+}

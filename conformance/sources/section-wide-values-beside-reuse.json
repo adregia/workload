@@ -1,0 +1,52 @@
+{
+  "rules": ["sources.reuse"],
+  "note": "`Goblet Squat` writes only a section-wide weight, so the source of its sets is the line with the set list that it reuses.",
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Front Squat", "equipment": "barbell" },
+    { "name": "Goblet Squat", "equipment": "kettlebell" }
+  ],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "days": [
+          {
+            "exercises": [
+              {
+                "exercise": { "names": ["front squat"] },
+                "sources": {
+                  "sets": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 3, "column": 0 },
+                      "end": { "line": 3, "column": 25 }
+                    }
+                  },
+                  "warmup": null,
+                  "progression": null,
+                  "description": null
+                }
+              },
+              {
+                "exercise": { "names": ["goblet squat"] },
+                "sources": {
+                  "sets": {
+                    "kind": "reuse",
+                    "span": {
+                      "start": { "line": 3, "column": 0 },
+                      "end": { "line": 3, "column": 25 }
+                    }
+                  },
+                  "warmup": null,
+                  "progression": null,
+                  "description": null
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

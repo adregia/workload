@@ -1,0 +1,27 @@
+{
+  "rules": ["edit.meaning"],
+  "note": "Week 2 inherits Zercher Squat's warmup and Dip's progression from week 1.",
+  "diagnostics": [],
+  "exercises": ["Zercher Squat", "Dip"],
+  "resolution": [],
+  "edits": [
+    {
+      "edit": { "kind": "remove-week", "week": 1 },
+      "text": null,
+      "errors": [
+        { "line": 7, "column": 0, "found": "Zercher Squat", "expected": "edit.same-meaning", "week": 2 },
+        { "line": 8, "column": 0, "found": "Dip", "expected": "edit.same-meaning", "week": 2 }
+      ]
+    },
+    {
+      "edit": { "kind": "remove-week", "week": 2 },
+      "text": "# One\n## Main\nZercher Squat / 3x4 / warmup: 1x5\nDip / 2x12 20kg / progress: lp(2.5kg)\n",
+      "errors": []
+    },
+    {
+      "edit": { "kind": "move-week", "week": 1, "to": 2 },
+      "text": "# Two\n## Main\nZercher Squat / 3x4\nDip / 2x10 20kg\n# One\n## Main\nZercher Squat / 3x4 / warmup: 1x5\nDip / 2x12 20kg / progress: lp(2.5kg)\n",
+      "errors": []
+    }
+  ]
+}

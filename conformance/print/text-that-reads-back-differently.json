@@ -1,0 +1,157 @@
+{
+  "rules": ["print.read-back"],
+  "note": "Each piece has a valid shape, but its text would contain a syntax error or parse back to different values. The path is that of the first value that differs, of the entire header or section when it has a syntax error, or of the first `null` argument of `lp` that comes before one that isn't `null`.",
+  "diagnostics": [],
+  "print": [
+    {
+      "piece": {
+        "kind": "header",
+        "label": null,
+        "variants": [{ "name": "Row #2", "equipment": null, "current": false }],
+        "order": null,
+        "weeks": null
+      },
+      "error": { "path": "" }
+    },
+    {
+      "piece": {
+        "kind": "header",
+        "label": null,
+        "variants": [
+          { "name": "Row ", "equipment": null, "current": false },
+          { "name": "Curl", "equipment": null, "current": false }
+        ],
+        "order": null,
+        "weeks": null
+      },
+      "error": { "path": "variants[0].name" }
+    },
+    {
+      "piece": {
+        "kind": "header",
+        "label": "",
+        "variants": [{ "name": "Row", "equipment": null, "current": false }],
+        "order": null,
+        "weeks": null
+      },
+      "error": { "path": "label" }
+    },
+    {
+      "piece": {
+        "kind": "line",
+        "header": {
+          "label": null,
+          "variants": [{ "name": "Row", "equipment": null, "current": false }],
+          "order": null,
+          "weeks": null
+        },
+        "sections": [
+          {
+            "kind": "overrides",
+            "groups": [[{ "kind": "rest", "seconds": 60 }]]
+          },
+          {
+            "kind": "property",
+            "key": "superset",
+            "value": { "kind": "superset", "name": "A (1)" }
+          }
+        ]
+      },
+      "error": { "path": "sections[1]" }
+    },
+    {
+      "piece": {
+        "kind": "property",
+        "key": "superset",
+        "value": { "kind": "superset", "name": "A / 9s" }
+      },
+      "error": { "path": "value.name" }
+    },
+    {
+      "piece": {
+        "kind": "property",
+        "key": "progress",
+        "value": {
+          "kind": "progress",
+          "progression": {
+            "kind": "lp",
+            "increase": { "amount": "5", "unit": "lb" },
+            "attemptsNeeded": null,
+            "currentAttempt": 1,
+            "decrease": null,
+            "failedAttemptsNeeded": null,
+            "currentFailedAttempt": null
+          }
+        }
+      },
+      "error": { "path": "value.progression.attemptsNeeded" }
+    },
+    {
+      "piece": {
+        "kind": "property",
+        "key": "progress",
+        "value": {
+          "kind": "progress",
+          "progression": {
+            "kind": "lp",
+            "increase": { "amount": "5", "unit": "lb" },
+            "attemptsNeeded": 2,
+            "currentAttempt": 1,
+            "decrease": null,
+            "failedAttemptsNeeded": 3,
+            "currentFailedAttempt": null
+          }
+        }
+      },
+      "error": { "path": "value.progression.decrease" }
+    },
+    {
+      "piece": {
+        "kind": "sets",
+        "current": false,
+        "groups": [],
+        "wide": [[{ "kind": "auto" }]]
+      },
+      "error": { "path": "kind" }
+    },
+    {
+      "piece": { "kind": "week", "name": "Block\n## Upper" },
+      "error": { "path": "name" }
+    },
+    {
+      "piece": { "kind": "note", "text": "Left\nRight" },
+      "error": { "path": "text" }
+    },
+    {
+      "piece": {
+        "kind": "description",
+        "above": "exercise",
+        "current": false,
+        "content": { "kind": "text", "text": " Slow down." }
+      },
+      "error": { "path": "content.text" }
+    },
+    {
+      "piece": {
+        "kind": "description",
+        "above": "exercise",
+        "current": false,
+        "content": { "kind": "text", "text": "...Row" }
+      },
+      "error": { "path": "content.kind" }
+    },
+    {
+      "piece": {
+        "kind": "description",
+        "above": "heading",
+        "current": true,
+        "content": { "kind": "text", "text": "Rest." }
+      },
+      "error": { "path": "current" }
+    },
+    {
+      "piece": { "kind": "set-variations", "variations": [] },
+      "error": { "path": "variations" }
+    }
+  ]
+}

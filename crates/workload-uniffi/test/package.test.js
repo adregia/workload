@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { before, test } from "node:test";
 
-import init, { parse, resolve } from "workload-uniffi";
+import init, { editStructure, parse, print, resolve } from "workload-uniffi";
 
 import initWasm, * as wasm from "../../workload-wasm/index.js";
 
@@ -136,6 +136,55 @@ test("an exercise list that can't be used is a TypeError, as in workload-wasm", 
   }
 });
 
+test("print returns the text of a piece, or an error with its path", () => {
+  assert.deepEqual(print({ kind: "day", name: "Legs" }), { text: "## Legs", error: null });
+  assert.deepEqual(print(undefined), {
+    text: null,
+    error: { path: "", message: "expected an object, found null" },
+  });
+});
+
+test("every conformance piece prints as in workload-wasm", async () => {
+  const folder = local("../../../conformance/print/");
+  const cases = (await readdir(folder)).filter((path) => path.endsWith(".json"));
+  assert.notEqual(cases.length, 0);
+  for (const path of cases) {
+    for (const { piece } of JSON.parse(await readFile(folder + path, "utf8")).print) {
+      assert.deepEqual(print(piece), wasm.print(piece), path);
+    }
+  }
+});
+
+test("editStructure returns the edited text or the errors, or throws, as in workload-wasm", () => {
+  const text = "# Peak\n## Legs\nStep Up[1-2] / 3x12\n# Deload\n## Legs\n";
+  const edit = { kind: "move-week", week: 2, to: 1 };
+  const edited = "# Deload\n## Legs\nStep Up[1-2] / 3x12\n# Peak\n## Legs\n";
+  assert.deepEqual(editStructure(text, exercises, edit), { text: edited, errors: [] });
+  for (const [list, wrong, message] of [
+    [{}, edit, "missing key `exercises`"],
+    [exercises, undefined, "expected an object, found null"],
+    [exercises, { ...edit, to: 0 }, "to: expected a number from 1, found 0"],
+  ]) {
+    assert.throws(() => editStructure(text, list, wrong), { name: "TypeError", message });
+    assert.throws(() => wasm.editStructure(text, list, wrong), { name: "TypeError", message });
+  }
+});
+
+test("every conformance edit gives the same result as in workload-wasm", async () => {
+  const folder = local("../../../conformance/edits/");
+  const cases = (await readdir(folder)).filter((path) => path.endsWith(".json"));
+  assert.notEqual(cases.length, 0);
+  for (const path of cases) {
+    const text = await readFile(folder + path.replace(".json", ".wkl"), "utf8");
+    const { exercises: names, edits } = JSON.parse(await readFile(folder + path, "utf8"));
+    for (const { edit, text: expected } of edits) {
+      const edited = editStructure(text, { exercises: names }, edit);
+      assert.equal(edited.text, expected, path);
+      assert.deepEqual(edited, wasm.editStructure(text, { exercises: names }, edit), path);
+    }
+  }
+});
+
 test("every conformance input gives the same results as in workload-wasm", async () => {
   const folder = local("../../../conformance/");
   const inputs = await readdir(folder, { recursive: true });
@@ -159,10 +208,49 @@ test("the binary holds no local paths", () => {
   }
 });
 
-test("parse and resolve say to await init when it hasn't run", () => {
+test("program text that isn't a string is a TypeError, as in workload-wasm", () => {
+  const edit = { kind: "remove-week", week: 1 };
+  for (const [text, found] of [
+    [undefined, "null"],
+    [123, "a number"],
+    [["# Deload"], "an array"],
+    [{ text: "# Deload" }, "an object"],
+  ]) {
+    const error = { name: "TypeError", message: `text: expected a string, found ${found}` };
+    for (const package_ of [{ parse, resolve, editStructure }, wasm]) {
+      assert.throws(() => package_.parse(text), error);
+      assert.throws(() => package_.resolve(text, exercises), error);
+      assert.throws(() => package_.editStructure(text, exercises, edit), error);
+    }
+  }
+});
+
+test("a list that can't be serialized is reported after the call to init", () => {
   const script = `
-    import { parse, resolve } from "workload-uniffi";
-    for (const call of [() => parse(""), () => resolve("", { exercises: [] })]) {
+    import { resolve } from "workload-uniffi";
+    const list = {};
+    list.exercises = [list];
+    try {
+      resolve("", list);
+    } catch (error) {
+      console.log(error.message);
+    }
+  `;
+  const args = ["--input-type=module", "--eval", script];
+  const out = execFileSync(process.execPath, args, { cwd: local(".."), encoding: "utf8" });
+  assert.equal(out, "await init() before the first call to parse, resolve, print, or editStructure\n");
+});
+
+test("each function says to await init when it hasn't run", () => {
+  const script = `
+    import { editStructure, parse, print, resolve } from "workload-uniffi";
+    const exercises = { exercises: [] };
+    for (const call of [
+      () => parse(""),
+      () => resolve("", exercises),
+      () => print({ kind: "week", name: "Deload" }),
+      () => editStructure("", exercises, { kind: "remove-week", week: 1 }),
+    ]) {
       try {
         call();
       } catch (error) {
@@ -172,8 +260,8 @@ test("parse and resolve say to await init when it hasn't run", () => {
   `;
   const args = ["--input-type=module", "--eval", script];
   const out = execFileSync(process.execPath, args, { cwd: local(".."), encoding: "utf8" });
-  const message = "await init() before the first call to parse or resolve\n";
-  assert.equal(out, message.repeat(2));
+  const message = "await init() before the first call to parse, resolve, print, or editStructure\n";
+  assert.equal(out, message.repeat(4));
 });
 
 test("the package depends on the runtime of the ubrn version that generated its bindings", async () => {
@@ -203,6 +291,7 @@ test("the package holds only the files that its users need", () => {
     "WorkloadUniffi.podspec",
     "api.d.ts",
     "api.js",
+    "dist/builder.d.ts",
     "dist/program.d.ts",
     "dist/resolved.d.ts",
     "dist/web/wasm-bindgen/index.js",

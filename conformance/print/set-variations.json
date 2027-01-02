@@ -1,0 +1,170 @@
+{
+  "rules": ["print.set-variations"],
+  "note": "The first piece holds Row's resolved sets, and the second holds Plank's. Curl and Dip write the printed texts as their set lists, and resolve to the same sets.",
+  "diagnostics": [],
+  "exercises": ["Row", "Curl", "Plank", "Dip"],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "days": [
+          {
+            "exercises": [
+              {
+                "setVariations": [
+                  {
+                    "current": false,
+                    "sets": [
+                      {
+                        "reps": { "min": 5, "max": null, "amrap": false },
+                        "load": { "amount": "40", "unit": "kg" },
+                        "rest": 90
+                      },
+                      {
+                        "reps": { "min": 5, "max": null, "amrap": false },
+                        "load": { "amount": "40", "unit": "kg" },
+                        "rest": 90
+                      },
+                      {
+                        "reps": { "min": 8, "max": null, "amrap": false },
+                        "load": null,
+                        "rest": 90
+                      }
+                    ]
+                  },
+                  {
+                    "current": true,
+                    "sets": [
+                      {
+                        "reps": { "min": 3, "max": null, "amrap": false },
+                        "load": null,
+                        "rest": 90
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "setVariations": [
+                  {
+                    "current": false,
+                    "sets": [
+                      {
+                        "reps": { "min": 5, "max": null, "amrap": false },
+                        "load": { "amount": "40", "unit": "kg" },
+                        "rest": 90
+                      },
+                      {
+                        "reps": { "min": 5, "max": null, "amrap": false },
+                        "load": { "amount": "40", "unit": "kg" },
+                        "rest": 90
+                      },
+                      {
+                        "reps": { "min": 8, "max": null, "amrap": false },
+                        "load": null,
+                        "rest": 90
+                      }
+                    ]
+                  },
+                  {
+                    "current": true,
+                    "sets": [
+                      {
+                        "reps": { "min": 3, "max": null, "amrap": false },
+                        "load": null,
+                        "rest": 90
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "setVariations": [
+                  { "variation": 1, "current": true, "sets": [] }
+                ]
+              },
+              {
+                "setVariations": [
+                  { "variation": 1, "current": true, "sets": [] }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "print": [
+    {
+      "piece": {
+        "kind": "set-variations",
+        "variations": [
+          {
+            "variation": 1,
+            "current": false,
+            "sets": [
+              {
+                "set": 1,
+                "reps": { "min": 5, "max": null, "amrap": false },
+                "load": { "amount": "40", "unit": "kg" },
+                "asksLoad": false,
+                "rpe": null,
+                "timer": null,
+                "rest": 90,
+                "auto": false,
+                "label": null
+              },
+              {
+                "set": 2,
+                "reps": { "min": 5, "max": null, "amrap": false },
+                "load": { "amount": "40", "unit": "kg" },
+                "asksLoad": false,
+                "rpe": null,
+                "timer": null,
+                "rest": 90,
+                "auto": false,
+                "label": null
+              },
+              {
+                "set": 3,
+                "reps": { "min": 8, "max": null, "amrap": false },
+                "load": null,
+                "asksLoad": false,
+                "rpe": null,
+                "timer": null,
+                "rest": 90,
+                "auto": false,
+                "label": null
+              }
+            ]
+          },
+          {
+            "variation": 2,
+            "current": true,
+            "sets": [
+              {
+                "set": 1,
+                "reps": { "min": 3, "max": null, "amrap": false },
+                "load": null,
+                "asksLoad": false,
+                "rpe": null,
+                "timer": null,
+                "rest": 90,
+                "auto": false,
+                "label": null
+              }
+            ]
+          }
+        ]
+      },
+      "text": "2x5 40kg 90s, 1x8 90s / !1x3 90s"
+    },
+    {
+      "piece": {
+        "kind": "set-variations",
+        "variations": [{ "variation": 1, "current": true, "sets": [] }]
+      },
+      "text": "0x1"
+    }
+  ]
+}

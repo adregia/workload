@@ -156,7 +156,10 @@ fn location(location: Location) -> Value {
 fn entry(entry: &Entry) -> Value {
     object(vec![
         ("span", span(entry.span())),
-        ("header", entry.header().map(header).into()),
+        (
+            "header",
+            entry.header().map(header_fields).map(object).into(),
+        ),
         ("headerText", entry.header_text().into()),
         ("headerSpan", span(entry.header_span())),
         ("sections", array(entry.sections(), section)),
@@ -165,7 +168,7 @@ fn entry(entry: &Entry) -> Value {
     ])
 }
 
-fn header(header: &Header) -> Value {
+pub(crate) fn header_fields(header: &Header) -> Fields {
     let position = header.position();
     let weeks = position.and_then(Position::weeks).map(|weeks| {
         object(vec![
@@ -173,12 +176,12 @@ fn header(header: &Header) -> Value {
             ("last", weeks.last().into()),
         ])
     });
-    object(vec![
+    vec![
         ("label", header.label().into()),
         ("variants", array(header.variants(), variant)),
         ("order", position.and_then(Position::order).into()),
         ("weeks", weeks.into()),
-    ])
+    ]
 }
 
 fn variant(variant: &Variant) -> Value {
@@ -190,7 +193,17 @@ fn variant(variant: &Variant) -> Value {
 }
 
 fn section(section: &Section) -> Value {
-    let (kind, fields) = match section.kind() {
+    let mut all = vec![
+        ("span", span(section.span())),
+        ("text", section.text().into()),
+    ];
+    let (kind, fields) = section_kind(section.kind());
+    all.extend(fields);
+    tagged(kind, all)
+}
+
+pub(crate) fn section_kind(kind: &SectionKind) -> (&'static str, Fields) {
+    match kind {
         SectionKind::Sets(sets) => ("sets", set_list_fields(sets)),
         SectionKind::Overrides(overrides) => (
             "overrides",
@@ -209,13 +222,7 @@ fn section(section: &Section) -> Value {
         ),
         SectionKind::Empty => ("empty", vec![]),
         SectionKind::Invalid => ("invalid", vec![]),
-    };
-    let mut all = vec![
-        ("span", span(section.span())),
-        ("text", section.text().into()),
-    ];
-    all.extend(fields);
-    tagged(kind, all)
+    }
 }
 
 fn set_list_fields(sets: &SetList) -> Fields {
@@ -285,7 +292,7 @@ fn modifier(modifier: &Modifier) -> Value {
     }
 }
 
-fn reuse_fields(reuse: &Reuse) -> Fields {
+pub(crate) fn reuse_fields(reuse: &Reuse) -> Fields {
     vec![
         ("label", reuse.label().into()),
         ("name", reuse.name().into()),
@@ -391,7 +398,7 @@ fn description(description: &Description) -> Value {
     ])
 }
 
-fn content(content: &DescriptionContent) -> Value {
+pub(crate) fn content(content: &DescriptionContent) -> Value {
     match content {
         DescriptionContent::Text(text) => tagged("text", vec![("text", text.as_str().into())]),
         DescriptionContent::Reuse(reuse) => {
