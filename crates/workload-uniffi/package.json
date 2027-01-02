@@ -1,6 +1,6 @@
 {
   "name": "workload-uniffi",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Parser, resolver, printer, structure editor, formatter, and write-back engine for the Workload training program language, for React Native and the Web",
   "homepage": "https://github.com/adregia/workload",

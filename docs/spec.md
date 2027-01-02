@@ -1,6 +1,6 @@
 # Workload Language Specification
 
-- **Version:** `0.1.0` <!-- x-release-please-version -->
+- **Version:** `0.2.0` <!-- x-release-please-version -->
 - **Status:** Draft (syntax, program model, resolution, addressing, built-in progressions, and write-back; custom script expression semantics are deferred to a future version)
 - **Pinned upstream Liftosaur commit:** `e473a6cd08db2979e7a4150acd46ab9f30af9723`
 - **Language guide:** [guide.md](guide.md)
