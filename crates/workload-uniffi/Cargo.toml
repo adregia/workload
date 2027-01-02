@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "UniFFI bindings of the Workload parser, resolver, printer, and structure editor for React Native and the Web"
+description = "UniFFI bindings of the Workload parser, resolver, printer, structure editor, formatter, and write-back engine for React Native and the Web"
 publish = false
 
 [lib]

@@ -1,9 +1,13 @@
 import init, {
   editStructure,
+  format,
   parse,
   print,
   resolve,
+  writeBack,
+  type AthleteSettings,
   type BuilderTypes,
+  type CompletedWorkout,
   type Diagnostic,
   type ExerciseList,
   type Piece,
@@ -12,7 +16,11 @@ import init, {
   type ProgramTypes,
   type Resolved,
   type ResolvedTypes,
+  type SettingsTypes,
   type StructureEdit,
+  type TextEdit,
+  type WorkoutError,
+  type WorkoutTypes,
 } from "workload-uniffi";
 
 const exercises: ExerciseList = {
@@ -63,6 +71,58 @@ function edited(text: string, edit: StructureEdit): string {
   return result.text;
 }
 
+function formatted(text: string): string {
+  const result = format(text, { mode: "extended" });
+  if (result.text === null) {
+    return result.errors.map(position).join("\n");
+  }
+  // @ts-expect-error A program that can be formatted has no errors.
+  result.errors[0].line;
+  return result.text;
+}
+
+const sledDrag: SettingsTypes.ExerciseSettings = {
+  name: "sled drag",
+  equipment: null,
+  oneRepMax: { amount: "120", unit: "kg" },
+  rounding: "2.5",
+};
+const settings: AthleteSettings = { unit: "kg", exercises: [sledDrag] };
+
+function asPlanned({ exercise, setVariations }: ResolvedTypes.ResolvedExercise) {
+  const sets = setVariations[0].sets.map(
+    (set, index): WorkoutTypes.CompletedSet => ({
+      variation: 1,
+      set: index + 1,
+      reps: set.reps?.min ?? 0,
+      weight: null,
+      rpe: null,
+    }),
+  );
+  return { exercise, sets };
+}
+
+function completed(text: string, day: ResolvedTypes.ResolvedDay): string[] {
+  const workout: CompletedWorkout = { week: 1, day: 1, exercises: day.exercises.map(asPlanned) };
+  const written = writeBack(text, exercises, workout, settings, { mode: "extended" });
+  const edits: TextEdit[] = written.edits;
+  const errors: WorkoutError[] = written.errors;
+  writeBack(text, exercises, workout);
+  writeBack(text, exercises, workout, null);
+  // @ts-expect-error The options come after the settings.
+  writeBack(text, exercises, workout, { mode: "extended" });
+  // @ts-expect-error A workout names its week and day.
+  writeBack(text, exercises, { exercises: [] });
+  // @ts-expect-error A weight is in `lb` or `kg`, never a percentage.
+  const weight: WorkoutTypes.Weight = { amount: "80", unit: "%" };
+  return [
+    written.text.toUpperCase(),
+    weight.amount,
+    ...edits.map(({ before, after }) => `${before.start}-${before.end}: ${after.start}-${after.end}`),
+    ...errors.map(({ path, expected }) => `${path}: ${expected}`),
+  ];
+}
+
 export async function use(text: string): Promise<string[]> {
   await init();
   await init(new URL("https://example.com/workload_uniffi_bg.wasm"));
@@ -97,6 +157,8 @@ export async function use(text: string): Promise<string[]> {
   return [
     edited(text, { kind: "insert-week", at: 1, name: "Deload", days: ["Legs"] }),
     edited(text, { kind: "move-day", week: "every", day: 1, to: 2 }),
+    formatted(text),
+    ...(resolved ? completed(text, resolved.weeks[0].days[0]) : []),
     ...parsed.errors.map(position),
     ...sections.map(describe),
     ...copied,

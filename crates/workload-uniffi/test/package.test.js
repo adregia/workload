@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { before, test } from "node:test";
 
-import init, { editStructure, parse, print, resolve } from "workload-uniffi";
+import init, { editStructure, format, parse, print, resolve, writeBack } from "workload-uniffi";
 
 const local = (path) => fileURLToPath(new URL(path, import.meta.url));
 
@@ -219,6 +219,156 @@ test("an exercise list or an edit that can't be read is a TypeError", () => {
   }
 });
 
+test("format returns the formatted text, or the syntax and structure errors", () => {
+  const text = "---\nphase: taper\n---\n\n\n#Deload 🏔\n##Legs\n  Step Up/3x12  /60s";
+  const formatted = "---\nphase: taper\n---\n\n# Deload 🏔\n## Legs\nStep Up / 3x12 / 60s\n";
+  const extended = { mode: "extended" };
+  assert.deepEqual(format(text, extended), { text: formatted, errors: [] });
+  assert.deepEqual(format(formatted, extended), { text: formatted, errors: [] });
+  assert.deepEqual(format(text), { text: null, errors: parse(text).errors });
+  assert.deepEqual(format("# Deload\nStep Up/3x\n"), {
+    text: null,
+    errors: [
+      {
+        line: 2,
+        column: 0,
+        found: "Step Up/3x",
+        expected: "a day line above the exercise line, in the same week",
+        week: null,
+      },
+      { line: 2, column: 10, found: "", expected: "a whole number", week: null },
+    ],
+  });
+});
+
+const stepUp = { label: null, names: ["step up"], equipment: ["dumbbell"] };
+
+function stepUpsDone(...reps) {
+  const sets = reps.map((done, index) => {
+    return { variation: 1, set: index + 1, reps: done, weight: null, rpe: null };
+  });
+  return { week: 1, day: 1, exercises: [{ exercise: stepUp, sets }] };
+}
+
+function assertEditsRebuild(original, { text, edits }, message = "the edits rebuild the text") {
+  let rebuilt = "";
+  let kept = 0;
+  for (const { before, after } of edits) {
+    assert.ok(kept <= before.start && before.start <= before.end, message);
+    assert.ok(before.end <= original.length, message);
+    rebuilt += original.slice(kept, before.start);
+    assert.equal(after.start, rebuilt.length, message);
+    assert.ok(after.start <= after.end && after.end <= text.length, message);
+    rebuilt += text.slice(after.start, after.end);
+    kept = before.end;
+  }
+  assert.equal(rebuilt + original.slice(kept), text, message);
+}
+
+test("writeBack returns the rewritten text and its edits, with ranges in UTF-16 code units", () => {
+  const text = `// Knees out 🦵
+# Deload
+## Legs
+Step Up / 2x12 20kg / progress: lp(2.5kg)
+Sled Drag / 4x20 60kg
+# Peak 🏔
+## Legs
+Step Up / 2x8 30kg
+`;
+  const written = writeBack(text, exercises, stepUpsDone(12, 12));
+  assert.deepEqual(written, {
+    text: `// Knees out 🦵
+# Deload
+## Legs
+Step Up / 2x12 22.5kg / progress: lp(2.5kg)
+Sled Drag / 4x20 60kg
+# Peak 🏔
+## Legs
+Step Up / 2x8 32.5kg
+`,
+    edits: [
+      { before: { start: 48, end: 52 }, after: { start: 48, end: 54 } },
+      { before: { start: 129, end: 133 }, after: { start: 131, end: 137 } },
+    ],
+    errors: [],
+  });
+  const slices = written.edits.map(({ before, after }) => [
+    text.slice(before.start, before.end),
+    written.text.slice(after.start, after.end),
+  ]);
+  assert.deepEqual(slices, [
+    ["20kg", "22.5kg"],
+    ["30kg", "32.5kg"],
+  ]);
+  assertEditsRebuild(text, written);
+});
+
+test("writeBack needs the athlete's settings for a change that depends on them", () => {
+  const text = "# Deload\n## Legs\nStep Up / 1x12 80% / progress: lp(5kg)\n";
+  const expected = "a weight, not a percentage, on a set whose weight changes";
+  const skipped = { text, edits: [], errors: [{ path: "exercises[0]", expected }] };
+  for (const settings of [undefined, null]) {
+    assert.deepEqual(writeBack(text, exercises, stepUpsDone(12), settings), skipped);
+  }
+  const oneRepMax = { amount: "50", unit: "kg" };
+  const settings = {
+    unit: "kg",
+    exercises: [{ name: "step up", equipment: "dumbbell", oneRepMax, rounding: "2.5" }],
+  };
+  const written = writeBack(text, exercises, stepUpsDone(12), settings);
+  assert.deepEqual(written.errors, []);
+  assert.equal(written.text, "# Deload\n## Legs\nStep Up / 1x12 45kg / progress: lp(5kg)\n");
+});
+
+test("writeBack skips an exercise with an error and still writes the others back", () => {
+  const text = "# Deload 🏔\n## Legs\nSled Drag / 1x20\nStep Up / 1x12 20kg / progress: lp(5kg)\n";
+  const sledDrag = { label: null, names: ["sled drag"], equipment: [null] };
+  const noSuchSet = { variation: 1, set: 7, reps: 20, weight: null, rpe: null };
+  const workout = stepUpsDone(12);
+  workout.exercises.unshift({ exercise: sledDrag, sets: [noSuchSet] });
+  const written = writeBack(text, exercises, workout);
+  assert.equal(written.text, text.replace("20kg", "25kg"));
+  assert.deepEqual(written.errors.map(({ path }) => path), ["exercises[0].sets[0].set"]);
+  assert.equal(written.edits.length, 1);
+  assertEditsRebuild(text, written);
+});
+
+test("writeBack leaves a program as written when the workout or the program has errors", () => {
+  const text = "---\nphase: taper\n---\n# Deload\n## Legs\nStep Up / 1x12 20kg / progress: lp(5kg)\n";
+  const extended = { mode: "extended" };
+  const missing = { ...stepUpsDone(12), week: 2 };
+  assert.deepEqual(writeBack(text, exercises, missing, null, extended), {
+    text,
+    edits: [],
+    errors: [{ path: "week", expected: "a week that the program has" }],
+  });
+  assert.deepEqual(writeBack(text, exercises, stepUpsDone(12)), {
+    text,
+    edits: [],
+    errors: [{ path: "", expected: "a program with no errors" }],
+  });
+  const written = writeBack(text, exercises, stepUpsDone(12), null, extended);
+  assert.equal(written.text, text.replace("20kg", "25kg"));
+});
+
+test("an exercise list, a workout, or settings that can't be read is a TypeError", () => {
+  const workout = stepUpsDone(12);
+  const halfRep = stepUpsDone(12, 7.5);
+  const notWhole = "exercises[0].sets[1].reps: expected a whole number from 0 to 4294967295, found 7.5";
+  for (const [list, done, settings, message] of [
+    [{}, workout, null, "missing key `exercises`"],
+    [exercises, undefined, null, "expected an object, found null"],
+    [exercises, halfRep, null, notWhole],
+    [exercises, workout, {}, "missing key `unit`"],
+    [exercises, workout, [], "expected an object, found an array"],
+    [exercises, workout, NaN, "expected an object, found null"],
+    [exercises, workout, () => {}, "expected an object, found null"],
+    [exercises, workout, { toJSON: () => null }, "expected an object, found null"],
+  ]) {
+    assert.throws(() => writeBack("", list, done, settings), { name: "TypeError", message });
+  }
+});
+
 // An expectation lists only the keys that its case is about, so only those are compared.
 function listedIn(expected, actual) {
   if (Array.isArray(expected) && Array.isArray(actual) && expected.length === actual.length) {
@@ -256,11 +406,15 @@ function isStructureError(error) {
 
 test("every conformance case holds through the package", async () => {
   const folder = local("../../../conformance/");
-  const programs = (await readdir(folder, { recursive: true })).filter((path) => path.endsWith(".wkl"));
+  const files = await readdir(folder, { recursive: true });
+  const programs = files.filter((path) => path.endsWith(".wkl"));
+  const readJson = async (path) => JSON.parse(await readFile(folder + path, "utf8"));
+  const beside = new Set(files);
+  let workouts = 0;
   assert.notEqual(programs.length, 0);
   for (const path of programs) {
     const text = await readFile(folder + path, "utf8");
-    const expectation = JSON.parse(await readFile(folder + path.replace(/wkl$/, "json"), "utf8"));
+    const expectation = await readJson(path.replace(/wkl$/, "json"));
     const options = { mode: expectation.mode ?? "strict" };
 
     const parsed = parse(text, options);
@@ -272,6 +426,14 @@ test("every conformance case holds through the package", async () => {
     }
     if ("model" in expectation) {
       assertHolds(expectation.model, parsed.program, path);
+    }
+
+    const formatted = format(text, options);
+    if (parsed.errors.length === 0) {
+      assert.equal(typeof formatted.text, "string", path);
+      assert.deepEqual(format(formatted.text, options), { text: formatted.text, errors: [] }, path);
+    } else {
+      assert.deepEqual(formatted, { text: null, errors: parsed.errors }, path);
     }
 
     for (const { piece, text: printed, error } of expectation.print ?? []) {
@@ -295,7 +457,18 @@ test("every conformance case holds through the package", async () => {
       const expected = { text: edited, errors: positions(errors) };
       assertHolds(expected, editStructure(text, list, edit, options), path);
     }
+
+    const workout = path.replace(/wkl$/, "workout.json");
+    if (beside.has(workout)) {
+      const settings = path.replace(/wkl$/, "settings.json");
+      const athlete = beside.has(settings) ? await readJson(settings) : undefined;
+      const written = writeBack(text, list, await readJson(workout), athlete, options);
+      assert.deepEqual([written.text, written.errors], [expectation.written, []], path);
+      assertEditsRebuild(text, written, path);
+      workouts += 1;
+    }
   }
+  assert.equal(workouts, files.filter((path) => path.endsWith(".workout.json")).length);
 });
 
 test("the binary holds no local paths", () => {
@@ -319,9 +492,14 @@ test("program text that isn't a string is a TypeError", () => {
     assert.throws(() => parse(text), error);
     assert.throws(() => resolve(text, exercises), error);
     assert.throws(() => editStructure(text, exercises, edit), error);
+    assert.throws(() => format(text), error);
+    assert.throws(() => writeBack(text, exercises, stepUpsDone(12)), error);
   }
   assert.deepEqual(parse("").errors, []);
 });
+
+const NOT_READY =
+  "await init() before the first call to parse, resolve, print, editStructure, format, or writeBack\n";
 
 test("a list that can't be serialized is reported after the call to init", () => {
   const script = `
@@ -336,18 +514,20 @@ test("a list that can't be serialized is reported after the call to init", () =>
   `;
   const args = ["--input-type=module", "--eval", script];
   const out = execFileSync(process.execPath, args, { cwd: local(".."), encoding: "utf8" });
-  assert.equal(out, "await init() before the first call to parse, resolve, print, or editStructure\n");
+  assert.equal(out, NOT_READY);
 });
 
 test("each function says to await init when it hasn't run", () => {
   const script = `
-    import { editStructure, parse, print, resolve } from "workload-uniffi";
+    import { editStructure, format, parse, print, resolve, writeBack } from "workload-uniffi";
     const exercises = { exercises: [] };
     for (const call of [
       () => parse(""),
       () => resolve("", exercises),
       () => print({ kind: "week", name: "Deload" }),
       () => editStructure("", exercises, { kind: "remove-week", week: 1 }),
+      () => format(""),
+      () => writeBack("", exercises, { week: 1, day: 1, exercises: [] }),
     ]) {
       try {
         call();
@@ -358,8 +538,7 @@ test("each function says to await init when it hasn't run", () => {
   `;
   const args = ["--input-type=module", "--eval", script];
   const out = execFileSync(process.execPath, args, { cwd: local(".."), encoding: "utf8" });
-  const message = "await init() before the first call to parse, resolve, print, or editStructure\n";
-  assert.equal(out, message.repeat(4));
+  assert.equal(out, NOT_READY.repeat(6));
 });
 
 test("the package depends on the runtime of the ubrn version that generated its bindings", async () => {
@@ -392,9 +571,11 @@ test("the package holds only the files that its users need", () => {
     "dist/builder.d.ts",
     "dist/program.d.ts",
     "dist/resolved.d.ts",
+    "dist/settings.d.ts",
     "dist/web/wasm-bindgen/index.js",
     "dist/web/wasm-bindgen/index_bg.wasm",
     "dist/web/workload_uniffi.js",
+    "dist/workout.d.ts",
     "index.d.ts",
     "index.js",
     "index.native.ts",

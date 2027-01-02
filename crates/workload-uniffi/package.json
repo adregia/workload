@@ -2,7 +2,7 @@
   "name": "workload-uniffi",
   "version": "0.1.0",
   "private": true,
-  "description": "Parser, resolver, printer, and structure editor for the Workload training program language, for React Native and the Web",
+  "description": "Parser, resolver, printer, structure editor, formatter, and write-back engine for the Workload training program language, for React Native and the Web",
   "homepage": "https://github.com/adregia/workload",
   "author": "The Workload authors",
   "license": "MIT OR Apache-2.0",
@@ -49,7 +49,7 @@
     }
   },
   "scripts": {
-    "types": "json2ts --unreachableDefinitions -i ../../schemas/program.schema.json -o dist/program.d.ts && json2ts --unreachableDefinitions -i ../../schemas/resolved.schema.json -o dist/resolved.d.ts && json2ts --unreachableDefinitions -i ../../schemas/builder.schema.json -o dist/builder.d.ts",
+    "types": "json2ts --unreachableDefinitions -i ../../schemas/program.schema.json -o dist/program.d.ts && json2ts --unreachableDefinitions -i ../../schemas/resolved.schema.json -o dist/resolved.d.ts && json2ts --unreachableDefinitions -i ../../schemas/builder.schema.json -o dist/builder.d.ts && json2ts --unreachableDefinitions -i ../../schemas/completed-workout.schema.json -o dist/workout.d.ts && json2ts --unreachableDefinitions -i ../../schemas/athlete-settings.schema.json -o dist/settings.d.ts",
     "build": "npm run types && tsc",
     "test": "node --test test/package.test.js && tsc -p test"
   },
