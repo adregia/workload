@@ -1,6 +1,6 @@
 # workload-uniffi example
 
-A throwaway Expo app for the `workload-uniffi` spike. It isn't a starting point for a real app. It calls
+A throwaway Expo app that proves `workload-uniffi` on each platform. It isn't a starting point for a real app. It calls
 `parse` and `resolve` with the same code on every platform, then shows and prints what they return.
 
 `prove.mjs` installs the package from the tarball that `npm pack` makes, builds the app, and runs it. It

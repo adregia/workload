@@ -13,10 +13,10 @@ import init, {
   type Resolved,
   type ResolvedTypes,
   type StructureEdit,
-} from "workload-wasm";
+} from "workload-uniffi";
 
 const exercises: ExerciseList = {
-  exercises: ["Ring Dip", { name: "Row", equipment: null }],
+  exercises: ["Sled Drag", { name: "Step Up", equipment: null }],
 };
 
 function describe(section: ProgramTypes.Section): string {
@@ -46,6 +46,13 @@ function label(piece: Piece): string {
   return printed.text;
 }
 
+function position(error: Diagnostic): string {
+  const numbers: number[] = [error.line, error.column];
+  const texts: string[] = [error.found, error.expected];
+  const week: number | null = error.week;
+  return [...numbers, ...texts, week].join(" ");
+}
+
 function edited(text: string, edit: StructureEdit): string {
   const result = editStructure(text, exercises, edit);
   if (result.text === null) {
@@ -58,7 +65,7 @@ function edited(text: string, edit: StructureEdit): string {
 
 export async function use(text: string): Promise<string[]> {
   await init();
-  await init(new URL("https://example.com/workload_wasm_bg.wasm"));
+  await init(new URL("https://example.com/workload_uniffi_bg.wasm"));
 
   const parsed: { program: Program; errors: Diagnostic[] } = parse(text, { mode: "extended" });
   const days = parsed.program.weeks.flatMap((week) => week.days);
@@ -67,10 +74,11 @@ export async function use(text: string): Promise<string[]> {
   const { resolved } = resolve(text, exercises);
   // @ts-expect-error `resolved` is null when the program has syntax or structure errors.
   resolved.weeks;
+  parse(text, { mode: "strict" });
   // @ts-expect-error There's no such mode.
   parse(text, { mode: "loose" });
   // @ts-expect-error An exercise list needs `exercises`.
-  resolve(text, { equipment: ["sled"] });
+  resolve(text, { equipment: ["vest"] });
 
   const rest: BuilderTypes.SectionPiece = {
     kind: "overrides",
@@ -87,8 +95,9 @@ export async function use(text: string): Promise<string[]> {
   edited(text, { kind: "remove-week", week: "every" });
 
   return [
-    edited(text, { kind: "insert-week", at: 1, name: "Base", days: ["Pull"] }),
+    edited(text, { kind: "insert-week", at: 1, name: "Deload", days: ["Legs"] }),
     edited(text, { kind: "move-day", week: "every", day: 1, to: 2 }),
+    ...parsed.errors.map(position),
     ...sections.map(describe),
     ...copied,
     label(rest),

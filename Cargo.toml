@@ -5,7 +5,6 @@ members = [
     "crates/workload-cli",
     "crates/workload-uniffi",
     "crates/workload-uniffi-web",
-    "crates/workload-wasm",
 ]
 # The fuzz crate needs a nightly compiler, so it is built separately.
 exclude = ["fuzz"]

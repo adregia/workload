@@ -14,7 +14,7 @@ setup: && wasm-bindgen
     cargo install --locked cargo-llvm-cov cargo-deny cargo-insta cargo-fuzz
 
 # Run every CI check except the minimum-Rust-version build and fuzzing.
-check: fmt-check lint test coverage wasm-test uniffi-test upstream-names core-deps versions deny
+check: fmt-check lint test coverage uniffi-test upstream-names core-deps versions deny
 
 # Format the code.
 fmt:
@@ -55,28 +55,6 @@ wasm-bindgen:
     crate=$(cargo pkgid --locked wasm-bindgen)
     cargo install --locked --root target/wasm-bindgen --version "=${crate##*@}" wasm-bindgen-cli
 
-_wasm-build crate out *flags: wasm-bindgen
-    #!/bin/sh
-    set -eu
-    {{hide_local_paths}}
-    cargo build --locked -p {{crate}} --profile wasm --target wasm32-unknown-unknown --target-dir target
-    rm -rf {{out}}
-    target/wasm-bindgen/bin/wasm-bindgen --target web --remove-name-section --out-dir {{out}} {{flags}} \
-        target/wasm32-unknown-unknown/wasm/{{replace(crate, "-", "_")}}.wasm
-
-# Build the npm package in crates/workload-wasm. Needs Node.js.
-wasm: (_wasm-build "workload-wasm" "crates/workload-wasm/dist" "--no-typescript")
-    #!/bin/sh
-    set -eu
-    cp LICENSE-APACHE LICENSE-MIT crates/workload-wasm/
-    cd crates/workload-wasm
-    npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
-    npm run types
-
-# Build the npm package, then run its tests and check its types.
-wasm-test: wasm
-    cd crates/workload-wasm && npm test
-
 # Install the npm dependencies of crates/workload-uniffi, and build the ubrn binding generator that they include into `target/ubrn`. Needs Node.js.
 ubrn:
     #!/bin/sh
@@ -99,7 +77,15 @@ _uniffi-bindings: ubrn
     "$ubrn" generate jsi turbo-module --config ubrn.config.yaml workload_uniffi
 
 # Build the npm package in crates/workload-uniffi for the Web and Node.js, and generate its code for iOS and Android. Needs Node.js.
-uniffi: _uniffi-bindings (_wasm-build "workload-uniffi-web" "crates/workload-uniffi/dist/web/wasm-bindgen" "--out-name index")
+uniffi: _uniffi-bindings wasm-bindgen
+    #!/bin/sh
+    set -eu
+    {{hide_local_paths}}
+    cargo build --locked -p workload-uniffi-web --profile wasm --target wasm32-unknown-unknown --target-dir target
+    out=crates/workload-uniffi/dist/web/wasm-bindgen
+    rm -rf $out
+    target/wasm-bindgen/bin/wasm-bindgen --target web --remove-name-section --out-dir $out --out-name index \
+        target/wasm32-unknown-unknown/wasm/workload_uniffi_web.wasm
     cp LICENSE-APACHE LICENSE-MIT crates/workload-uniffi/
     cd crates/workload-uniffi && npm run build
 
@@ -171,8 +157,8 @@ uniffi-example platform:
     "{{just_executable()}}" {{ if platform == "web" { "uniffi" } else { "uniffi-" + platform } }}
     node crates/workload-uniffi/example/prove.mjs {{quote(platform)}}
 
-# Build both npm packages, then run the tests of crates/workload-uniffi and check that it has the same types as crates/workload-wasm.
-uniffi-test: wasm uniffi
+# Build the npm package in crates/workload-uniffi, then run its tests and check its types.
+uniffi-test: uniffi
     cd crates/workload-uniffi && npm test
 
 # Run the unit and CLI tests, not the conformance cases, and fail if coverage is below 100%.
@@ -192,7 +178,7 @@ core-deps:
     fi
     echo "crates/workload has no dependencies."
 
-# Fail if the crates, the npm packages, the specification, the grammar, and the lockfiles don't all have the same version. Needs Node.js.
+# Fail if the crates, the npm package, the specification, the grammar, and the lockfiles don't all have the same version. Needs Node.js.
 versions:
     #!/bin/sh
     set -eu
@@ -215,11 +201,10 @@ versions:
     # release-please updates only the lines with its marker in these two files, so a missing marker fails too.
     check docs/spec.md "$(sed -n 's/^- \*\*Version:\*\* `\(.*\)` <!-- x-release-please-version -->$/\1/p' docs/spec.md)"
     check docs/grammar.ebnf "$(sed -n 's/^ \* Specification version : \(.*\) (x-release-please-version)$/\1/p' docs/grammar.ebnf)"
-    for npm in crates/workload-uniffi crates/workload-wasm; do
-        check $npm/package.json "$(node -p "require('./$npm/package.json').version")"
-        check $npm/package-lock.json "$(node -p "require('./$npm/package-lock.json').version")"
-        check "$npm/package-lock.json (packages[''])" "$(node -p "require('./$npm/package-lock.json').packages[''].version")"
-    done
+    npm=crates/workload-uniffi
+    check $npm/package.json "$(node -p "require('./$npm/package.json').version")"
+    check $npm/package-lock.json "$(node -p "require('./$npm/package-lock.json').version")"
+    check "$npm/package-lock.json (packages[''])" "$(node -p "require('./$npm/package-lock.json').packages[''].version")"
     if [ "$status" -eq 0 ]; then echo "Every version is $expected."; fi
     exit "$status"
 

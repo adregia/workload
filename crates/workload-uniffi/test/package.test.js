@@ -7,8 +7,6 @@ import { before, test } from "node:test";
 
 import init, { editStructure, parse, print, resolve } from "workload-uniffi";
 
-import initWasm, * as wasm from "../../workload-wasm/index.js";
-
 const local = (path) => fileURLToPath(new URL(path, import.meta.url));
 
 const exercises = {
@@ -21,7 +19,6 @@ let binary;
 before(async () => {
   binary = await readFile(new URL(import.meta.resolve("workload-uniffi/workload_uniffi_bg.wasm")));
   await init(binary);
-  await initWasm(await readFile(local("../../workload-wasm/dist/workload_wasm_bg.wasm")));
 });
 
 test("parse returns the program as written", () => {
@@ -124,78 +121,179 @@ test("resolver errors come with the resolved program", () => {
   assert.equal(resolved.weeks.length, 2);
 });
 
-test("an exercise list that can't be used is a TypeError, as in workload-wasm", () => {
-  for (const [value, message] of [
-    [undefined, "expected an object, found null"],
-    [{}, "missing key `exercises`"],
-    [{ exercises: [], gear: [] }, "gear: unknown key; expected only `exercises`, `equipment`"],
-    [{ exercises: [true] }, "exercises[0]: expected an exercise name or an object, found a boolean"],
-  ]) {
-    assert.throws(() => resolve("", value), { name: "TypeError", message });
-    assert.throws(() => wasm.resolve("", value), { name: "TypeError", message });
+test("a program with syntax or structure errors isn't resolved", () => {
+  for (const text of ["# Deload\n## Legs\nPlank / 3x\n", "# Deload\nPlank / 3x12\n"]) {
+    const { errors } = parse(text);
+    assert.equal(errors.length, 1);
+    assert.deepEqual(resolve(text, exercises), { resolved: null, errors });
   }
 });
 
-test("print returns the text of a piece, or an error with its path", () => {
-  assert.deepEqual(print({ kind: "day", name: "Legs" }), { text: "## Legs", error: null });
+test("an exercise list that can't be used is a TypeError", () => {
+  for (const [value, message] of [
+    [undefined, "expected an object, found null"],
+    [["Step Up"], "expected an object, found an array"],
+    [{}, "missing key `exercises`"],
+    [{ exercises: [], gear: [] }, "gear: unknown key; expected only `exercises`, `equipment`"],
+    [{ exercises: [true] }, "exercises[0]: expected an exercise name or an object, found a boolean"],
+    [{ exercises: [{ name: "Step Up" }] }, "exercises[0]: missing key `equipment`"],
+  ]) {
+    assert.throws(() => resolve("", value), { name: "TypeError", message });
+  }
+  assert.deepEqual(resolve("", { exercises: [] }).errors, []);
+});
+
+test("print returns the text of a piece", () => {
+  const { program } = parse("# Deload\n## Legs\nStep Up / 3x12 20kg\n");
+  const [entry] = program.weeks[0].days[0].entries;
+  const [{ span, text, ...sets }] = entry.sections;
+  sets.groups[0].reps.max = 15;
+  assert.deepEqual(print(sets), { text: "3x12-15 20kg", error: null });
+  const line = { kind: "line", header: entry.header, sections: [sets] };
+  assert.deepEqual(print(line), { text: "Step Up / 3x12-15 20kg", error: null });
+});
+
+test("print copies the sets of a resolved exercise", () => {
+  const text = "# Deload\n## Legs\nStep Up / 2x12 20kg, 1x15 / !1x8 @9 / 60s\n";
+  const [{ setVariations }] = resolve(text, exercises).resolved.weeks[0].days[0].exercises;
+  const piece = { kind: "set-variations", variations: setVariations };
+  assert.deepEqual(print(piece), { text: "2x12 20kg 60s, 1x15 60s / !1x8 @9 60s", error: null });
+});
+
+test("a piece that can't be printed is an error with its path, and never throws", () => {
+  const { text, error } = print({ kind: "week", name: "Deload\n## Legs" });
+  assert.equal(text, null);
+  assert.equal(error.path, "name");
   assert.deepEqual(print(undefined), {
     text: null,
     error: { path: "", message: "expected an object, found null" },
   });
 });
 
-test("every conformance piece prints as in workload-wasm", async () => {
-  const folder = local("../../../conformance/print/");
-  const cases = (await readdir(folder)).filter((path) => path.endsWith(".json"));
-  assert.notEqual(cases.length, 0);
-  for (const path of cases) {
-    for (const { piece } of JSON.parse(await readFile(folder + path, "utf8")).print) {
-      assert.deepEqual(print(piece), wasm.print(piece), path);
-    }
-  }
+test("editStructure returns the edited text, or the errors as positions in the original", () => {
+  const text = "---\n---\n# Peak\n## Legs\nStep Up[1-2] / 3x12\n# Deload\n## Legs\n";
+  const extended = { mode: "extended" };
+  assert.deepEqual(editStructure(text, exercises, { kind: "move-week", week: 2, to: 1 }, extended), {
+    text: "---\n---\n# Deload\n## Legs\nStep Up[1-2] / 3x12\n# Peak\n## Legs\n",
+    errors: [],
+  });
+  const missing = { kind: "remove-day", week: 2, day: 3 };
+  const expected = "a day that exists in the week";
+  assert.deepEqual(editStructure(text, exercises, missing, extended), {
+    text: null,
+    errors: [{ line: 6, column: 0, found: "3", expected, week: 2 }],
+  });
+  const [error] = editStructure(text, exercises, missing).errors;
+  assert.equal(error.expected, "a program with no errors");
 });
 
-test("editStructure returns the edited text or the errors, or throws, as in workload-wasm", () => {
-  const text = "# Peak\n## Legs\nStep Up[1-2] / 3x12\n# Deload\n## Legs\n";
-  const edit = { kind: "move-week", week: 2, to: 1 };
-  const edited = "# Deload\n## Legs\nStep Up[1-2] / 3x12\n# Peak\n## Legs\n";
-  assert.deepEqual(editStructure(text, exercises, edit), { text: edited, errors: [] });
-  for (const [list, wrong, message] of [
-    [{}, edit, "missing key `exercises`"],
-    [exercises, undefined, "expected an object, found null"],
-    [exercises, { ...edit, to: 0 }, "to: expected a number from 1, found 0"],
+// `usize` has 32 bits in WebAssembly, so arithmetic on a week number could wrap around there.
+test("editStructure keeps the largest week number", () => {
+  const insert = { kind: "insert-week", at: 1, name: "Taper", days: ["Legs"] };
+  const remove = { kind: "remove-week", week: 1 };
+  const text = "# Deload\n## Legs\n# Peak\n## Legs\n";
+  for (const [weeks, inserted] of [
+    ["2-4294967295", "3-4294967295"],
+    ["2-99999999999", "3-99999999999"],
+    ["2-4294967294", "3-4294967295"],
+    ["4294967295-4294967295", "4294967295-4294967295"],
   ]) {
-    assert.throws(() => editStructure(text, list, wrong), { name: "TypeError", message });
-    assert.throws(() => wasm.editStructure(text, list, wrong), { name: "TypeError", message });
+    const edited = editStructure(`${text}Step Up [${weeks}] / 3x12\n`, exercises, insert);
+    const expected = `# Taper\n## Legs\n${text}Step Up [${inserted}] / 3x12\n`;
+    assert.deepEqual(edited, { text: expected, errors: [] });
+  }
+  const repeated = "# Deload\n## Legs\nStep Up [1-4294967295] / 3x12\n# Peak\n## Legs\n";
+  assert.deepEqual(editStructure(repeated, exercises, remove), {
+    text: "# Peak\n## Legs\nStep Up [1-4294967295] / 3x12\n",
+    errors: [],
+  });
+});
+
+test("an exercise list or an edit that can't be read is a TypeError", () => {
+  for (const [list, edit, message] of [
+    [{}, { kind: "remove-week", week: 1 }, "missing key `exercises`"],
+    [exercises, undefined, "expected an object, found null"],
+    [exercises, { kind: "move-week", week: 2, to: 0 }, "to: expected a number from 1, found 0"],
+  ]) {
+    assert.throws(() => editStructure("", list, edit), { name: "TypeError", message });
   }
 });
 
-test("every conformance edit gives the same result as in workload-wasm", async () => {
-  const folder = local("../../../conformance/edits/");
-  const cases = (await readdir(folder)).filter((path) => path.endsWith(".json"));
-  assert.notEqual(cases.length, 0);
-  for (const path of cases) {
-    const text = await readFile(folder + path.replace(".json", ".wkl"), "utf8");
-    const { exercises: names, edits } = JSON.parse(await readFile(folder + path, "utf8"));
-    for (const { edit, text: expected } of edits) {
-      const edited = editStructure(text, { exercises: names }, edit);
-      assert.equal(edited.text, expected, path);
-      assert.deepEqual(edited, wasm.editStructure(text, { exercises: names }, edit), path);
-    }
+// An expectation lists only the keys that its case is about, so only those are compared.
+function listedIn(expected, actual) {
+  if (Array.isArray(expected) && Array.isArray(actual) && expected.length === actual.length) {
+    return actual.map((item, index) => listedIn(expected[index], item));
   }
-});
+  if (isObject(expected) && isObject(actual)) {
+    const keys = Object.keys(expected);
+    return Object.fromEntries(keys.map((key) => [key, listedIn(expected[key], actual[key])]));
+  }
+  return actual;
+}
 
-test("every conformance input gives the same results as in workload-wasm", async () => {
+function isObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+// A case names what it expected by an id, and the package says it in words.
+function positions(errors) {
+  return errors.map(({ expected, ...position }) => position);
+}
+
+function assertHolds(expected, actual, message) {
+  assert.deepEqual(listedIn(expected, actual), expected, message);
+}
+
+// The package reports these with the syntax errors, and a case lists them apart, under `structure`.
+const STRUCTURE_ERRORS = [
+  "a day line above the exercise line, in the same week",
+  "a week line above the day line",
+];
+
+function isStructureError(error) {
+  return STRUCTURE_ERRORS.includes(error.expected);
+}
+
+test("every conformance case holds through the package", async () => {
   const folder = local("../../../conformance/");
-  const inputs = await readdir(folder, { recursive: true });
-  const programs = inputs.filter((path) => path.endsWith(".wkl"));
+  const programs = (await readdir(folder, { recursive: true })).filter((path) => path.endsWith(".wkl"));
   assert.notEqual(programs.length, 0);
   for (const path of programs) {
     const text = await readFile(folder + path, "utf8");
-    for (const mode of ["strict", "extended"]) {
-      assert.deepEqual(parse(text, { mode }), wasm.parse(text, { mode }), path);
-      const resolved = resolve(text, exercises, { mode });
-      assert.deepEqual(resolved, wasm.resolve(text, exercises, { mode }), path);
+    const expectation = JSON.parse(await readFile(folder + path.replace(/wkl$/, "json"), "utf8"));
+    const options = { mode: expectation.mode ?? "strict" };
+
+    const parsed = parse(text, options);
+    const syntax = parsed.errors.filter((error) => !isStructureError(error));
+    assertHolds(positions(expectation.diagnostics), syntax, path);
+    if ("structure" in expectation) {
+      const structure = parsed.errors.filter(isStructureError);
+      assertHolds(positions(expectation.structure), structure, path);
+    }
+    if ("model" in expectation) {
+      assertHolds(expectation.model, parsed.program, path);
+    }
+
+    for (const { piece, text: printed, error } of expectation.print ?? []) {
+      const expected = error ? { text: null, error } : { text: printed, error: null };
+      assertHolds(expected, print(piece), path);
+    }
+
+    if (!("exercises" in expectation)) {
+      continue;
+    }
+    const list = { exercises: expectation.exercises, equipment: expectation.equipment };
+    const resolved = resolve(text, list, options);
+    if (parsed.errors.length === 0) {
+      assertHolds(positions(expectation.resolution), resolved.errors, path);
+      assert.notEqual(resolved.resolved, null, path);
+      assertHolds(expectation.resolved ?? {}, resolved.resolved, path);
+    } else {
+      assert.deepEqual(resolved, { resolved: null, errors: parsed.errors }, path);
+    }
+    for (const { edit, text: edited, errors } of expectation.edits ?? []) {
+      const expected = { text: edited, errors: positions(errors) };
+      assertHolds(expected, editStructure(text, list, edit, options), path);
     }
   }
 });
@@ -208,21 +306,21 @@ test("the binary holds no local paths", () => {
   }
 });
 
-test("program text that isn't a string is a TypeError, as in workload-wasm", () => {
+test("program text that isn't a string is a TypeError", () => {
   const edit = { kind: "remove-week", week: 1 };
   for (const [text, found] of [
     [undefined, "null"],
+    [null, "null"],
     [123, "a number"],
     [["# Deload"], "an array"],
     [{ text: "# Deload" }, "an object"],
   ]) {
     const error = { name: "TypeError", message: `text: expected a string, found ${found}` };
-    for (const package_ of [{ parse, resolve, editStructure }, wasm]) {
-      assert.throws(() => package_.parse(text), error);
-      assert.throws(() => package_.resolve(text, exercises), error);
-      assert.throws(() => package_.editStructure(text, exercises, edit), error);
-    }
+    assert.throws(() => parse(text), error);
+    assert.throws(() => resolve(text, exercises), error);
+    assert.throws(() => editStructure(text, exercises, edit), error);
   }
+  assert.deepEqual(parse("").errors, []);
 });
 
 test("a list that can't be serialized is reported after the call to init", () => {
