@@ -5,8 +5,8 @@ use std::fmt::Write as _;
 
 use crate::model::{Heading, Program};
 use crate::{
-    Diagnostic, Exercise, ExerciseList, ExerciseOrigin, Header, ResolvedExercise, SectionKind,
-    Warmup, parse, resolve,
+    Diagnostic, Exercise, ExerciseList, ExerciseOrigin, ResolvedExercise, SectionKind, Warmup,
+    parse, resolve,
 };
 
 /// Checks that every source renders as the lines beside it.
@@ -62,7 +62,8 @@ pub(crate) fn parsed(source: &str) -> Vec<String> {
     let exercises = parse.tree.lines().iter().filter_map(|line| line.exercise());
     let mut lines: Vec<_> = exercises
         .map(|exercise| {
-            let header = exercise.header().map_or("invalid".to_owned(), header);
+            let header = exercise.header();
+            let header = header.map_or("invalid".to_owned(), ToString::to_string);
             let sections = exercise
                 .sections()
                 .iter()
@@ -184,28 +185,6 @@ pub(crate) fn resolved(source: &str) -> Vec<String> {
 fn described(at: &str, heading: &Heading) -> Option<String> {
     let description = heading.descriptions().first()?;
     Some(format!("{at} // {:?}", description.content()))
-}
-
-fn header(header: &Header) -> String {
-    let mut label = header.label().map(|label| format!("{label}: "));
-    let variants = header.variants().iter().map(|variant| {
-        let mark = if variant.is_current() { "!" } else { "" };
-        let label = label.take().unwrap_or_default();
-        let equipment = variant
-            .equipment()
-            .map_or(String::new(), |e| format!(", {e}"));
-        format!("{mark}{label}{}{equipment}", variant.name())
-    });
-    let mut text = variants.collect::<Vec<_>>().join(" | ");
-    if let Some(position) = header.position() {
-        let order = position.order().map(|order| order.to_string());
-        let weeks = position
-            .weeks()
-            .map(|w| format!("{}-{}", w.first(), w.last()));
-        let parts: Vec<_> = [order, weeks].into_iter().flatten().collect();
-        write!(text, " [{}]", parts.join(", ")).expect("a String accepts writes");
-    }
-    text
 }
 
 fn exercise(exercise: &ResolvedExercise<'_>) -> String {

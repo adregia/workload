@@ -73,7 +73,10 @@ tool, a browser package, and a React Native package.
 >   resolved exercise also carries its progression, update script, `Warmup`,
 >   and description (whether written directly, copied via reuse, or inherited
 >   from other weeks), along with its own superset group, while
->   `ResolvedDay::supersets` groups a day's exercises into supersets. Template
+>   `ResolvedDay::supersets` groups a day's exercises into supersets.
+>   `ResolvedExercise::sources` identifies the line that writes the exercise's
+>   sets, warmup, progression, and description, and whether each value comes
+>   from its own line, another line of the same exercise, or a reuse. Template
 >   lines (`used: none`) are omitted from resolved days, though they remain
 >   available as reuse targets. Week-scoped diagnostics identify the week in
 >   which they occur, and any reuse targeting a nonexistent week or day is
@@ -110,6 +113,17 @@ tool, a browser package, and a React Native package.
 >   they leave the exercise unchanged, as does a workout performed on a
 >   reusing line whose target supplies a different kind of progression from the
 >   one its exercise copies.
+> - `workload::print` prints one piece of program text from the values in an
+>   editor's form: a header, a section, an entire exercise line, a week or day
+>   heading, a description, a note, or the set variations of a resolved
+>   exercise. It parses the text before returning it, and reports an error for a
+>   piece whose text would parse back to different values. The pieces are
+>   defined in `schemas/builder.schema.json`.
+> - `workload::edit_structure` inserts, removes, and moves the weeks and days of
+>   a program, updating repeated lines, week ranges, and reuses to match. It
+>   resolves the edited text and compares it with the original before returning
+>   it. If the meaning of anything that the edit keeps would change, it reports
+>   the reasons instead.
 > - `workload::json` provides `Value`, the model's JSON representation,
 >   along with `json::parse` for parsing JSON text.
 > - [docs/guide.md](docs/guide.md) provides an example-led, user-facing guide to
@@ -255,11 +269,11 @@ would change, one per line.
 
 ## Browser package
 
-`crates/workload-wasm` builds the npm package `workload-wasm`: the parser and the
-resolver compiled to WebAssembly, with TypeScript types generated from
-`schemas/`. It isn't on npm yet, and `"private": true` in its `package.json`
-prevents publishing it by accident. To build it, first set up the tools as
-[Building](#building) describes, and then run:
+`crates/workload-wasm` builds the npm package `workload-wasm`: the parser, the
+resolver, the printer, and the structure editor compiled to WebAssembly, with
+TypeScript types generated from `schemas/`. It isn't on npm yet, and
+`"private": true` in its `package.json` prevents publishing it by accident. To
+build it, first set up the tools as [Building](#building) describes, and then run:
 
 ```sh
 just wasm
@@ -553,6 +567,14 @@ Each `.json` file contains a single object with the following keys:
 - `written` (required with a `.workout.json` workout, and disallowed without
   one or without `exercises`): the exact rewritten text produced by
   `workload::write_back`.
+- `print` (optional): a list of pieces of program text (see
+  [Builder schema](#builder-schema)) to print with `workload::print`. Each item
+  is `{ "piece", "text" }`, where `text` must also appear in the input, or
+  `{ "piece", "error": { "path" } }` for a piece that can't be printed.
+- `edits` (optional, and disallowed without `exercises`): a list of edits (see
+  [Builder schema](#builder-schema)) to apply with `workload::edit_structure`,
+  each to the original input. Each item is `{ "edit", "text", "errors" }`, where
+  `text` is the entire edited program, or `null` when there are `errors`.
 - `note` (optional): human-readable context ignored by the runner, typically
   used to clarify which aspects of an expectation are Workload's own design
   choices.
@@ -562,8 +584,8 @@ Unrecognized keys are rejected.
 #### Matching
 
 The runner serializes the parse tree, structure errors, model, resolution
-errors, and resolved program into JSON matching the shapes below, then
-compares the expectation against them:
+errors, resolved program, printed pieces, and edits into JSON matching the
+shapes below, then compares the expectation against them:
 
 - Objects use subset matching: every key specified in the expectation must
   exist in the actual output with a matching value, while omitted keys are
@@ -795,8 +817,10 @@ Week          { week, name, description, days: [Day] }
 Day           { day, name, description, exercises: [Exercise] }
 Exercise      { exercise: Identity, span: Span, variants: [{ name, equipment, current }],
                 description, superset, warmup: Warmup, setVariations: [SetVariation],
-                progression, update: { variables, script } | null }
+                progression, update: { variables, script } | null, sources: Sources }
 Identity      { label, names, equipment }
+Sources       { sets, warmup, progression, description }, each a Source | null
+Source        { kind: "own" | "exercise" | "reuse", span: Span }
 SetVariation  { variation, current, sets: [Set] }
 Warmup        { kind: "default" | "none" | "sets" }, and "sets" adds sets: [Set]
 Set           { set, reps: { min, max, amrap }, load: { amount, unit } | null, asksLoad,
@@ -831,11 +855,54 @@ well as the `every-construct.wkl` and `every-resolved-kind.wkl` fixtures in
 variant that never appears in any output, or if it mistakenly accepts an
 output with a missing key, an extraneous key, or a mistyped value. It also
 verifies that every address derived from resolved output is valid and unique,
-and that shared definitions stay identical between the two schemas.
+and that shared definitions stay identical between these two schemas and
+`builder.schema.json`.
 
 Whenever the model or resolved program shape changes, update the corresponding
 schema in the same commit, and add a line to the relevant fixture for any new
 `kind` variant so the schema suite exercises it.
+
+### Builder schema
+
+`schemas/builder.schema.json` is the JSON Schema for a `Piece` (the input to
+`workload::print`) and a `StructureEdit` (the input to
+`workload::edit_structure`). A piece has the same shape that `Program::to_json`
+gives the corresponding value, omitting the keys that record source text (`span`,
+`text`, `headerText`, `headerSpan`, and the `column` of a description's reuse):
+
+```text
+Piece  { kind } and, by kind:
+         "header"          label, variants, order, weeks
+         "sets"            current, groups, wide
+         "overrides"       groups
+         "reuse"           label, name, equipment, week, day
+         "property"        key, value
+         "line"            header (without a kind), sections: [a piece of the four kinds above]
+         "week", "day"     name
+         "description"     above: "exercise" | "heading", current, content
+         "note"            text
+         "set-variations"  variations: a resolved exercise's setVariations
+```
+
+An edit identifies weeks and days by their numbers in the resolved program. `at`
+and `to` are the numbers after the edit, and `week` can be `"every"` in an edit to
+a day:
+
+```text
+StructureEdit  { kind } and, by kind:
+                 "insert-week"  at, name, days: [name]
+                 "remove-week"  week
+                 "move-week"    week, to
+                 "insert-day"   week, at, name
+                 "remove-day"   week, day
+                 "move-day"     week, day, to
+```
+
+The schema can't express everything that these functions reject, such as a name
+containing a disallowed character, or a week that doesn't exist in the program.
+`just schema` verifies that every `kind` appears in a conformance piece or edit,
+and that the schema and the functions reject the same missing keys, extraneous
+keys, and mistyped values.
 
 ### Completed workout schema
 
@@ -950,8 +1017,8 @@ comparer runs `workload::write_back` on the same workout, resolves both
 rewritten texts with Workload's resolver, and compares the two resolved
 programs using upstream's output as the expectation. Because upstream reprints
 every exercise line, parity is checked semantically rather than byte-for-byte:
-each line's span and raw variant spelling are ignored (while exercise-variation
-`!` markers are still compared), and `lp` progressions are compared by
+each line's span, sources, and raw variant spelling are ignored (while
+exercise-variation `!` markers are still compared), and `lp` progressions are compared by
 effective behavior (omitted arguments take their defaults, `attemptsNeeded`
 below 1 acts as 1, and a non-positive decrease or non-positive
 `failedAttemptsNeeded` disables decreases so failed attempt counters are

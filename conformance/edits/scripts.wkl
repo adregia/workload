@@ -1,0 +1,5 @@
+# One
+## Main
+Dip[1-2] / 2x12 20kg / update: custom() {~ if (week == 2) { reps = 8 } ~} / progress: custom() {~ if (week == 2) { weights += 5kg } ~}
+# Two
+## Main

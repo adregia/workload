@@ -1,0 +1,75 @@
+{
+  "rules": ["sources.own", "sources.reuse"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Overhead Press", "equipment": "barbell" },
+    { "name": "Bent Over Row", "equipment": "barbell" }
+  ],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "days": [
+          {
+            "exercises": [
+              {
+                "exercise": { "names": ["overhead press"] },
+                "sources": {
+                  "sets": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 3, "column": 0 },
+                      "end": { "line": 3, "column": 66 }
+                    }
+                  },
+                  "warmup": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 3, "column": 0 },
+                      "end": { "line": 3, "column": 66 }
+                    }
+                  },
+                  "progression": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 3, "column": 0 },
+                      "end": { "line": 3, "column": 66 }
+                    }
+                  },
+                  "description": null
+                }
+              },
+              {
+                "exercise": { "names": ["bent over row"] },
+                "sources": {
+                  "sets": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 4, "column": 0 },
+                      "end": { "line": 4, "column": 40 }
+                    }
+                  },
+                  "warmup": {
+                    "kind": "reuse",
+                    "span": {
+                      "start": { "line": 3, "column": 0 },
+                      "end": { "line": 3, "column": 66 }
+                    }
+                  },
+                  "progression": {
+                    "kind": "reuse",
+                    "span": {
+                      "start": { "line": 3, "column": 0 },
+                      "end": { "line": 3, "column": 66 }
+                    }
+                  },
+                  "description": null
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

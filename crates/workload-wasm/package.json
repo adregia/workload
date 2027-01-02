@@ -2,7 +2,7 @@
   "name": "workload-wasm",
   "version": "0.1.0",
   "private": true,
-  "description": "Parser and resolver for the Workload training program language, compiled to WebAssembly",
+  "description": "Parser, resolver, printer, and structure editor for the Workload training program language, compiled to WebAssembly",
   "license": "MIT OR Apache-2.0",
   "repository": {
     "type": "git",
@@ -25,7 +25,7 @@
     "LICENSE-MIT"
   ],
   "scripts": {
-    "types": "json2ts --unreachableDefinitions -i ../../schemas/program.schema.json -o dist/program.d.ts && json2ts --unreachableDefinitions -i ../../schemas/resolved.schema.json -o dist/resolved.d.ts",
+    "types": "json2ts --unreachableDefinitions -i ../../schemas/program.schema.json -o dist/program.d.ts && json2ts --unreachableDefinitions -i ../../schemas/resolved.schema.json -o dist/resolved.d.ts && json2ts --unreachableDefinitions -i ../../schemas/builder.schema.json -o dist/builder.d.ts",
     "test": "node --test test/package.test.js && tsc --strict --noEmit --module nodenext test/usage.ts"
   },
   "devDependencies": {

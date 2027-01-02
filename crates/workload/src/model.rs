@@ -34,9 +34,10 @@
 //! - **(observed)** An implicit week (whose heading is
 //!   `None`) produces one error at its first explicit day line, if present,
 //!   at the first character after the line's indentation. Later day lines of
-//!   the same implicit week produce no error. Its `found` text is `##`, a
-//!   space, and that day's name, matching how [`Program::from_json`]
-//!   reconstructs a day line. (Our own choice for `found`.)
+//!   the same implicit week produce no error. Its `found` text is `##`,
+//!   followed by a space and that day's name unless the name is empty,
+//!   matching how [`Program::from_json`] reconstructs a day line. (Our own
+//!   choice for `found`.)
 //! - Structural errors are emitted in source order. Because
 //!   [`Program::structure_errors`] inspects only the program model, it produces
 //!   identical diagnostics for programs built via [`Program::from_tree`] and
@@ -631,6 +632,9 @@ fn notes(line: &Line, line_spans: &[Span]) -> Vec<Note> {
 }
 
 pub(crate) fn heading_line(marker: &str, name: &str) -> String {
+    if name.is_empty() {
+        return marker.to_owned();
+    }
     format!("{marker} {name}")
 }
 

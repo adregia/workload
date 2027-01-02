@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "WebAssembly build of the Workload parser and resolver"
+description = "WebAssembly build of the Workload parser, resolver, printer, and structure editor"
 publish = false
 
 [lib]

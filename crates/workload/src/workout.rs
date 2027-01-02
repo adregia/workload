@@ -38,7 +38,7 @@ use std::fmt;
 use crate::Decimal;
 use crate::json::Value;
 use crate::model::JsonError;
-use crate::model::json::decode::{self, Path, items, optional, string, whole};
+use crate::model::json::decode::{self, Path, items, optional, ordinal, string, whole};
 use crate::model::json::{array, decimal, object};
 use crate::resolve::ExerciseKey;
 
@@ -307,13 +307,6 @@ fn set(value: &Value, path: &Path<'_>) -> Result<CompletedSet, JsonError> {
         weight: optional(load, &path.key("weight"), weight)?,
         rpe: optional(effort, &path.key("rpe"), rpe)?,
     })
-}
-
-fn ordinal(value: &Value, path: &Path<'_>) -> Result<u32, JsonError> {
-    match whole(value, path)? {
-        0 => Err(path.error("expected a number from 1, found 0")),
-        number => Ok(number),
-    }
 }
 
 pub(crate) fn weight(value: &Value, path: &Path<'_>) -> Result<Weight, JsonError> {

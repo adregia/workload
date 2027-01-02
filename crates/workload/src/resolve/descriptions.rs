@@ -67,8 +67,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::repeats::{Grid, GridDay, Identity, PerInstance, PerLine, PlacedLine};
+use super::repeats::{Grid, GridDay, Identity, LineIndex, PerInstance, PerLine, PlacedLine};
 use super::reuse::{Described, Targets};
+use super::sources::Origin;
 use super::{ResolveExpected, current, line_error};
 use crate::annotation::reuse_in_heading;
 use crate::diagnostic::Diagnostic;
@@ -77,18 +78,38 @@ use crate::scan::Trimmed;
 use crate::{DescriptionContent, DescriptionReuse, Reuse};
 
 #[derive(Clone, Copy)]
-enum Source<'p> {
+struct Written<'p> {
+    content: Content<'p>,
+    line_index: LineIndex,
+}
+
+#[derive(Clone, Copy)]
+enum Content<'p> {
     Text(&'p str),
     Reuse(&'p DescriptionReuse),
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ResolvedDescription<'p> {
+    pub(super) text: Option<(&'p str, Origin)>,
+    pub(super) reused_from: Option<LineIndex>,
 }
 
 pub(super) fn descriptions<'p>(
     grid: &Grid<'p>,
     targets: &Targets<'_>,
     errors: &mut Vec<Diagnostic>,
-) -> PerInstance<Option<&'p str>> {
-    let of_lines: PerLine<_> = grid.lines.iter().map(|placed| own(placed.entry)).collect();
-    let sources = sources(grid, &of_lines);
+) -> PerInstance<ResolvedDescription<'p>> {
+    let of_lines: PerLine<_> = (grid.lines.indexed())
+        .map(|(line_index, placed)| {
+            let content = own(placed.entry)?;
+            Some(Written {
+                content,
+                line_index,
+            })
+        })
+        .collect();
+    let written = own_or_inherited(grid, &of_lines);
     let above: PerLine<_> = (grid.lines.iter())
         .map(|line| reuse_above_heading(grid, line))
         .collect();
@@ -97,37 +118,58 @@ pub(super) fn descriptions<'p>(
         let line = &grid.lines[instance.line_index];
         let above = above[instance.line_index].as_ref();
         let above = above.filter(|_| instance.week_index == line.week_index);
+        let origin = written[index].map(|written| Origin::written_on(written.line_index));
         // The instance's description is either a reuse or text, never both.
-        let (reuse, text) = match sources[index] {
-            Some(Source::Reuse(reuse)) => (Some(reuse), None),
-            Some(Source::Text(text)) => (None, Some(text)),
+        let (reuse, text) = match written[index].map(|written| written.content) {
+            Some(Content::Reuse(reuse)) => (Some(reuse), None),
+            Some(Content::Text(text)) => (None, Some(text)),
             None => (None, None),
         };
+        let without_reuse = |shown: Option<&'p str>| ResolvedDescription {
+            text: shown.zip(origin),
+            reused_from: None,
+        };
         let Some(target) = reuse.map(DescriptionReuse::target).or(above) else {
-            return text;
+            return without_reuse(text);
         };
         let Some(found) = targets.described(grid, instance, target) else {
             // A reuse that names nothing is shown as the text it's written as.
-            return reuse.map(DescriptionReuse::text).or(text);
+            return without_reuse(reuse.map(DescriptionReuse::text).or(text));
         };
-        let (is_self, source) = match found {
-            Described::Instance(described) => (described == index, sources[described]),
-            Described::UnplacedLine(line_index) => (false, of_lines[line_index]),
+        let (is_self, target_line, of_target) = match found {
+            Described::Instance(described) => {
+                let target_line = grid.instances[described].line_index;
+                (described == index, target_line, written[described])
+            }
+            Described::UnplacedLine(line_index) => (false, line_index, of_lines[line_index]),
         };
-        let expected = match source {
+        let reused = |copied| ResolvedDescription {
+            text: copied,
+            reused_from: Some(target_line),
+        };
+        let expected = match of_target {
             _ if is_self => ResolveExpected::TargetOtherThanSelf,
-            Some(Source::Reuse(_)) => ResolveExpected::DescriptionWithoutReuse,
-            Some(Source::Text(described)) if reuse.is_some() => return Some(described),
-            None if reuse.is_some() => return None,
+            Some(Written {
+                content: Content::Reuse(_),
+                ..
+            }) => ResolveExpected::DescriptionWithoutReuse,
+            Some(Written {
+                content: Content::Text(described),
+                line_index,
+            }) if reuse.is_some() => {
+                let through_reuse = Origin::written_on(line_index).through_reuse();
+                return reused(Some((described, through_reuse)));
+            }
+            None if reuse.is_some() => return reused(None),
             // A reuse above the line's heading only checks the line.
-            _ => return text,
+            _ => return without_reuse(text),
         };
         if reported.insert(instance.line_index) {
             let header = line.entry.header_text().between_spaces();
             let week_index = Some(instance.week_index);
             errors.push(line_error(line.entry, header, expected, week_index));
         }
-        None
+        without_reuse(None)
     });
     descriptions.collect()
 }
@@ -135,14 +177,14 @@ pub(super) fn descriptions<'p>(
 /// The description that each instance has before any reuse is followed: its
 /// line's own, or else the one that its exercise has on the same day number
 /// in the nearest earlier week.
-fn sources<'p>(
+fn own_or_inherited<'p>(
     grid: &Grid<'p>,
-    of_lines: &PerLine<Option<Source<'p>>>,
-) -> PerInstance<Option<Source<'p>>> {
+    of_lines: &PerLine<Option<Written<'p>>>,
+) -> PerInstance<Option<Written<'p>>> {
     // For each day number, the description that each exercise has there in
     // the nearest earlier week.
-    let mut nearest: Vec<HashMap<Identity, Option<Source<'p>>>> = Vec::new();
-    let mut sources: PerInstance<_> = grid.instances.iter().map(|_| None).collect();
+    let mut nearest: Vec<HashMap<Identity, Option<Written<'p>>>> = Vec::new();
+    let mut written: PerInstance<_> = grid.instances.iter().map(|_| None).collect();
     let mut in_own_week: PerLine<_> = grid.lines.iter().map(|_| None).collect();
     for week in &grid.weeks {
         // A week with fewer days ends what the days it lacks hand down.
@@ -155,11 +197,11 @@ fn sources<'p>(
             }
             let of_day = &mut nearest[instance.day_index];
             let inherited = || of_day.get(&line.identity).copied()?;
-            let source = of_lines[instance.line_index].or_else(inherited);
-            of_day.insert(line.identity, source);
-            sources[index] = source;
+            let of_instance = of_lines[instance.line_index].or_else(inherited);
+            of_day.insert(line.identity, of_instance);
+            written[index] = of_instance;
             if instance.week_index == line.week_index {
-                in_own_week[instance.line_index] = source;
+                in_own_week[instance.line_index] = of_instance;
             }
         }
     }
@@ -167,10 +209,10 @@ fn sources<'p>(
     // in its own week.
     for (index, instance) in grid.instances.indexed() {
         if instance.week_index < grid.lines[instance.line_index].week_index {
-            sources[index] = in_own_week[instance.line_index];
+            written[index] = in_own_week[instance.line_index];
         }
     }
-    sources
+    written
 }
 
 /// The reuse that the description of the heading above a line parses as, when
@@ -185,14 +227,14 @@ fn reuse_above_heading(grid: &Grid<'_>, line: &PlacedLine<'_>) -> Option<Reuse> 
     reuse_in_heading(text_of(of_day.or_else(of_week)?))
 }
 
-fn own(entry: &Entry) -> Option<Source<'_>> {
+fn own(entry: &Entry) -> Option<Content<'_>> {
     let all = entry.descriptions();
     let counted: Vec<_> = (all.iter())
         .filter(|description| *description.content() != DescriptionContent::Empty)
         .collect();
     if let [only] = counted[..] {
         if let DescriptionContent::Reuse(reuse) = only.content() {
-            return Some(Source::Reuse(reuse));
+            return Some(Content::Reuse(reuse));
         }
     }
     let shown = match current(&counted, |description| description.is_current()) {
@@ -202,7 +244,7 @@ fn own(entry: &Entry) -> Option<Source<'_>> {
             _ => return None,
         },
     };
-    Some(Source::Text(text_of(shown)))
+    Some(Content::Text(text_of(shown)))
 }
 
 pub(super) fn text_of(description: &Description) -> &str {
@@ -215,7 +257,7 @@ pub(super) fn text_of(description: &Description) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use crate::testing::{check, resolved};
+    use crate::testing::{check, exercises, resolved};
 
     #[test]
     fn empty_descriptions_count_only_when_alone() {
@@ -381,6 +423,45 @@ mod tests {
                         "2 // Text(\"...Squat\")",
                         "2.1 Squat[1-2] | 1x1",
                     ],
+                ),
+            ],
+        );
+    }
+
+    fn found(source: &str) -> Vec<String> {
+        let weeks = exercises(source, |exercise| {
+            let found = exercise.description_reused_from();
+            let found = found.map_or("none".to_owned(), |entry| {
+                format!("line {}", entry.span().start().line())
+            });
+            format!("{}: {found}", exercise.entry().header_text().trim())
+        });
+        weeks.into_iter().flatten().flatten().collect()
+    }
+
+    #[test]
+    fn a_reuse_records_the_line_that_it_finds() {
+        check(
+            found,
+            &[
+                (
+                    "# One\n## A\n// Brace.\nSquat / 1x1\nLunge / 1x1\n# Two\n## A\nSquat / 1x1\n// ...Squat\nPlank / 1x1\n// ...Squat[1:1]\nDeadlift / 1x1\n// ...Lunge[1:1]\nPush Up / 1x1\n",
+                    &[
+                        "Squat: none",
+                        "Lunge: none",
+                        "Squat: none",
+                        "Plank: line 8",
+                        "Deadlift: line 4",
+                        "Push Up: line 5",
+                    ],
+                ),
+                (
+                    "# One\n## A\n## B\n// Brace.\nSquat[1-9] / 1x1\n# Two\n## A\n// ...Squat[2:1]\nLunge / 1x1\n// ...Squat[9:1]\nPlank / 1x1\n",
+                    &["Squat[1-9]: none", "Lunge: line 5", "Plank: line 5"],
+                ),
+                (
+                    "# One\n## A\n// ...Keg Toss\nSquat / 1x1\n// ...Squat\n\n// Brace.\nLunge / 1x1\n// ...Squat\nPlank / 1x1\n",
+                    &["Squat: none", "Lunge: none", "Plank: none"],
                 ),
             ],
         );

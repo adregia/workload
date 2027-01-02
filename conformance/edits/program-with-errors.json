@@ -1,0 +1,18 @@
+{
+  "rules": ["edit.no-errors"],
+  "note": "The exercise list doesn't include Dip, so not even week 2 can be edited.",
+  "diagnostics": [],
+  "exercises": ["Sled Push"],
+  "resolution": [
+    { "line": 3, "column": 0, "expected": "resolve.known-exercise" }
+  ],
+  "edits": [
+    {
+      "edit": { "kind": "remove-week", "week": 2 },
+      "text": null,
+      "errors": [
+        { "line": 1, "column": 0, "found": "", "expected": "edit.program-without-errors" }
+      ]
+    }
+  ]
+}

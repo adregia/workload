@@ -1,0 +1,88 @@
+{
+  "rules": ["sources.own", "sources.reuse"],
+  "diagnostics": [],
+  "exercises": [
+    { "name": "Deadlift", "equipment": "barbell" },
+    { "name": "Lunge", "equipment": "barbell" }
+  ],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "days": [
+          {
+            "exercises": [
+              {
+                "exercise": { "names": ["deadlift"] },
+                "sources": {
+                  "sets": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 3, "column": 0 },
+                      "end": { "line": 3, "column": 42 }
+                    }
+                  },
+                  "warmup": null,
+                  "progression": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 3, "column": 0 },
+                      "end": { "line": 3, "column": 42 }
+                    }
+                  },
+                  "description": null
+                }
+              }
+            ]
+          },
+          {
+            "exercises": [
+              {
+                "exercise": { "names": ["deadlift"] },
+                "sources": {
+                  "sets": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 5, "column": 0 },
+                      "end": { "line": 5, "column": 41 }
+                    }
+                  },
+                  "warmup": null,
+                  "progression": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 5, "column": 0 },
+                      "end": { "line": 5, "column": 41 }
+                    }
+                  },
+                  "description": null
+                }
+              },
+              {
+                "exercise": { "names": ["lunge"] },
+                "sources": {
+                  "sets": {
+                    "kind": "reuse",
+                    "span": {
+                      "start": { "line": 5, "column": 0 },
+                      "end": { "line": 5, "column": 41 }
+                    }
+                  },
+                  "warmup": null,
+                  "progression": {
+                    "kind": "reuse",
+                    "span": {
+                      "start": { "line": 3, "column": 0 },
+                      "end": { "line": 3, "column": 42 }
+                    }
+                  },
+                  "description": null
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,69 @@
+{
+  "rules": ["print.kinds"],
+  "diagnostics": [],
+  "print": [
+    { "piece": { "kind": "program" }, "error": { "path": "kind" } },
+    { "piece": { "name": "Block" }, "error": { "path": "" } },
+    {
+      "piece": { "kind": "week", "name": "Block", "notes": [] },
+      "error": { "path": "notes" }
+    },
+    { "piece": { "kind": "week", "name": 1 }, "error": { "path": "name" } },
+    {
+      "piece": {
+        "kind": "property",
+        "key": "progress",
+        "value": {
+          "kind": "progress",
+          "progression": {
+            "kind": "custom",
+            "variables": [],
+            "script": { "kind": "block", "text": " " }
+          }
+        }
+      },
+      "error": { "path": "value.progression.kind" }
+    },
+    {
+      "piece": {
+        "kind": "property",
+        "key": "update",
+        "value": {
+          "kind": "update",
+          "variables": [],
+          "script": { "kind": "block", "text": " " }
+        }
+      },
+      "error": { "path": "value.kind" }
+    },
+    {
+      "piece": {
+        "kind": "property",
+        "key": "id",
+        "value": { "kind": "tags", "numbers": [1] }
+      },
+      "error": { "path": "value.kind" }
+    },
+    {
+      "piece": {
+        "kind": "property",
+        "key": "used",
+        "value": { "kind": "unused" }
+      },
+      "error": { "path": "value.kind" }
+    },
+    {
+      "piece": {
+        "kind": "line",
+        "header": {
+          "label": null,
+          "variants": [{ "name": "Row", "equipment": null, "current": false }],
+          "order": null,
+          "weeks": null
+        },
+        "sections": [{ "kind": "empty" }]
+      },
+      "error": { "path": "sections[0].kind" }
+    }
+  ]
+}

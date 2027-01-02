@@ -8,22 +8,9 @@ use crate::evaluate::{
     Bound, Change, EvaluateExpected, Reps, RepsChange, WeightRule, Weights, settled,
 };
 use crate::lift::{Lift, Quantity};
+use crate::print::sets::{Set, Timer, Variation};
 use crate::resolve::variations;
-use crate::{Decimal, LoadUnit, ResolvedSet, Rpe, SetList};
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Set {
-    pub(super) min: u32,
-    pub(super) max: Option<u32>,
-    pub(super) amrap: bool,
-    pub(super) load: Option<(Decimal, LoadUnit)>,
-    pub(super) asks: bool,
-    pub(super) rpe: Option<Rpe>,
-    pub(super) timer: Option<Timer>,
-    pub(super) rest: Option<u32>,
-    pub(super) auto: bool,
-    pub(super) label: Option<String>,
-}
+use crate::{Decimal, LoadUnit, ResolvedSet, SetList};
 
 impl Set {
     fn of(set: &ResolvedSet<'_>) -> Self {
@@ -56,19 +43,7 @@ impl Set {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Timer {
-    pub(super) seconds: u32,
-    pub(super) counts_up: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Variation {
-    pub(super) current: bool,
-    pub(super) sets: Vec<Set>,
-}
-
-pub(super) fn meaning(lists: &[SetList]) -> Vec<Variation> {
+pub(crate) fn meaning(lists: &[SetList]) -> Vec<Variation> {
     let variations = variations(lists).into_iter();
     variations
         .map(|variation| Variation {

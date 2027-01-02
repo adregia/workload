@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { before, test } from "node:test";
 
-import init, { parse, resolve } from "workload-wasm";
+import init, { editStructure, parse, print, resolve } from "workload-wasm";
 
 const local = (path) => fileURLToPath(new URL(path, import.meta.url));
 
@@ -134,6 +134,122 @@ test("an exercise list that can't be used is a TypeError", () => {
   assert.deepEqual(resolve("", { exercises: [] }).errors, []);
 });
 
+test("print returns the text of a piece", () => {
+  const { program } = parse("# Base\n## Pull\nRow / 4x6 60kg\n");
+  const [entry] = program.weeks[0].days[0].entries;
+  const [{ span, text, ...sets }] = entry.sections;
+  sets.groups[0].reps.max = 8;
+  assert.deepEqual(print(sets), { text: "4x6-8 60kg", error: null });
+  const line = { kind: "line", header: entry.header, sections: [sets] };
+  assert.deepEqual(print(line), { text: "Row / 4x6-8 60kg", error: null });
+});
+
+test("print copies the sets of a resolved exercise", () => {
+  const text = "# Base\n## Pull\nRow / 2x6 60kg, 1x9 / !1x4 @9 / 90s\n";
+  const [{ setVariations }] = resolve(text, exercises).resolved.weeks[0].days[0].exercises;
+  const piece = { kind: "set-variations", variations: setVariations };
+  assert.deepEqual(print(piece), { text: "2x6 60kg 90s, 1x9 90s / !1x4 @9 90s", error: null });
+});
+
+test("a piece that can't be printed is an error with its path, and never throws", () => {
+  const { text, error } = print({ kind: "week", name: "Base\n## Pull" });
+  assert.equal(text, null);
+  assert.equal(error.path, "name");
+  assert.deepEqual(print(undefined), {
+    text: null,
+    error: { path: "", message: "expected an object, found null" },
+  });
+});
+
+test("editStructure returns the edited text, and the original has the errors", () => {
+  const text = "---\n---\n# Base\n## Pull\nRow[1-2] / 4x6\n# Build\n## Pull\n";
+  const extended = { mode: "extended" };
+  assert.deepEqual(editStructure(text, exercises, { kind: "remove-week", week: 1 }, extended), {
+    text: "---\n---\n# Build\n## Pull\nRow / 4x6\n",
+    errors: [],
+  });
+  const missing = { kind: "remove-day", week: 2, day: 3 };
+  const expected = "a day that exists in the week";
+  assert.deepEqual(editStructure(text, exercises, missing, extended), {
+    text: null,
+    errors: [{ line: 6, column: 0, found: "3", expected, week: 2 }],
+  });
+  const [error] = editStructure(text, exercises, missing).errors;
+  assert.equal(error.expected, "a program with no errors");
+});
+
+// `usize` has 32 bits in WebAssembly, so arithmetic on a week number could wrap around there.
+test("editStructure keeps the largest week number", () => {
+  const insert = { kind: "insert-week", at: 1, name: "Rest", days: ["Pull"] };
+  const remove = { kind: "remove-week", week: 1 };
+  const text = "# Base\n## Pull\n# Build\n## Pull\n";
+  for (const [weeks, inserted] of [
+    ["2-4294967295", "3-4294967295"],
+    ["2-99999999999", "3-99999999999"],
+    ["2-4294967294", "3-4294967295"],
+    ["4294967295-4294967295", "4294967295-4294967295"],
+  ]) {
+    const edited = editStructure(`${text}Row [${weeks}] / 4x6\n`, exercises, insert);
+    const expected = `# Rest\n## Pull\n${text}Row [${inserted}] / 4x6\n`;
+    assert.deepEqual(edited, { text: expected, errors: [] });
+  }
+  const repeated = "# Base\n## Pull\nRow [1-4294967295] / 4x6\n# Build\n## Pull\n";
+  assert.deepEqual(editStructure(repeated, exercises, remove), {
+    text: "# Build\n## Pull\nRow [1-4294967295] / 4x6\n",
+    errors: [],
+  });
+});
+
+test("an exercise list or an edit that can't be read is a TypeError", () => {
+  for (const [list, edit, message] of [
+    [{}, { kind: "remove-week", week: 1 }, "missing key `exercises`"],
+    [exercises, undefined, "expected an object, found null"],
+    [exercises, { kind: "remove-week", week: 0 }, "week: expected a number from 1, found 0"],
+  ]) {
+    assert.throws(() => editStructure("", list, edit), { name: "TypeError", message });
+  }
+});
+
+test("program text that isn't a string is a TypeError", () => {
+  const edit = { kind: "remove-week", week: 1 };
+  for (const [text, found] of [
+    [undefined, "null"],
+    [null, "null"],
+    [123, "a number"],
+    [["# Build"], "an array"],
+    [{ text: "# Build" }, "an object"],
+  ]) {
+    const error = { name: "TypeError", message: `text: expected a string, found ${found}` };
+    assert.throws(() => parse(text), error);
+    assert.throws(() => resolve(text, exercises), error);
+    assert.throws(() => editStructure(text, exercises, edit), error);
+  }
+  assert.deepEqual(parse("").errors, []);
+});
+
+test("each function says to await init when it hasn't run", () => {
+  const script = `
+    import { editStructure, parse, print, resolve } from "workload-wasm";
+    const exercises = { exercises: [] };
+    for (const call of [
+      () => parse(""),
+      () => resolve("", exercises),
+      () => print({ kind: "week", name: "Deload" }),
+      () => editStructure("", exercises, { kind: "remove-week", week: 1 }),
+    ]) {
+      try {
+        call();
+      } catch (error) {
+        console.log(error.message);
+      }
+    }
+  `;
+  const args = ["--input-type=module", "--eval", script];
+  const out = execFileSync(process.execPath, args, { cwd: local(".."), encoding: "utf8" });
+  const message = "await init() before the first call to parse, resolve, print, or editStructure\n";
+  assert.equal(out, message.repeat(4));
+});
+
 test("the binary holds no local paths", () => {
   for (const path of [homedir(), process.env.CARGO_HOME, local("../../..")]) {
     if (path) {
@@ -157,6 +273,7 @@ test("the package holds only the files that its users need", () => {
     "LICENSE-APACHE",
     "LICENSE-MIT",
     "README.md",
+    "dist/builder.d.ts",
     "dist/program.d.ts",
     "dist/resolved.d.ts",
     "dist/workload_wasm.js",

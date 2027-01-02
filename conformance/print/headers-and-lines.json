@@ -1,0 +1,61 @@
+{
+  "rules": ["print.layout"],
+  "diagnostics": [],
+  "print": [
+    {
+      "piece": {
+        "kind": "header",
+        "label": "slow",
+        "variants": [
+          {
+            "name": "Zercher Squat",
+            "equipment": "trap bar",
+            "current": false
+          },
+          { "name": "Hack Squat", "equipment": null, "current": true }
+        ],
+        "order": 2,
+        "weeks": { "first": 1, "last": 4 }
+      },
+      "text": "slow: Zercher Squat, trap bar | !Hack Squat [2, 1-4]"
+    },
+    {
+      "piece": {
+        "kind": "header",
+        "label": null,
+        "variants": [
+          { "name": "Row", "equipment": "seat:low", "current": false }
+        ],
+        "order": null,
+        "weeks": null
+      },
+      "text": ": Row, seat:low"
+    },
+    {
+      "piece": {
+        "kind": "line",
+        "header": {
+          "label": null,
+          "variants": [{ "name": "Dip", "equipment": null, "current": false }],
+          "order": 3,
+          "weeks": null
+        },
+        "sections": [
+          {
+            "kind": "reuse",
+            "label": "slow",
+            "name": "Zercher Squat",
+            "equipment": "trap bar",
+            "week": 1,
+            "day": 1
+          },
+          {
+            "kind": "overrides",
+            "groups": [[{ "kind": "rest", "seconds": 75 }]]
+          }
+        ]
+      },
+      "text": "Dip [3] / ...slow: Zercher Squat, trap bar[1:1] / 75s"
+    }
+  ]
+}

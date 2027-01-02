@@ -1,12 +1,18 @@
 import init, {
+  editStructure,
   parse,
+  print,
   resolve,
+  type BuilderTypes,
   type Diagnostic,
   type ExerciseList,
+  type Piece,
+  type PieceError,
   type Program,
   type ProgramTypes,
   type Resolved,
   type ResolvedTypes,
+  type StructureEdit,
 } from "workload-wasm";
 
 const exercises: ExerciseList = {
@@ -31,6 +37,25 @@ function sets(resolved: Resolved): ResolvedTypes.ResolvedSet[] {
   return done.flatMap((exercise) => exercise.setVariations).flatMap((variation) => variation.sets);
 }
 
+function label(piece: Piece): string {
+  const printed = print(piece);
+  if (printed.error) {
+    const { path, message }: PieceError = printed.error;
+    return `${path}: ${message}`;
+  }
+  return printed.text;
+}
+
+function edited(text: string, edit: StructureEdit): string {
+  const result = editStructure(text, exercises, edit);
+  if (result.text === null) {
+    return result.errors.map(({ expected }) => expected).join(", ");
+  }
+  // @ts-expect-error An edit that succeeds has no errors.
+  result.errors[0].line;
+  return result.text;
+}
+
 export async function use(text: string): Promise<string[]> {
   await init();
   await init(new URL("https://example.com/workload_wasm_bg.wasm"));
@@ -47,5 +72,26 @@ export async function use(text: string): Promise<string[]> {
   // @ts-expect-error An exercise list needs `exercises`.
   resolve(text, { equipment: ["sled"] });
 
-  return [...sections.map(describe), String(resolved ? sets(resolved).length : 0)];
+  const rest: BuilderTypes.SectionPiece = {
+    kind: "overrides",
+    groups: [[{ kind: "rest", seconds: 60 }]],
+  };
+  const copied = (resolved ? resolved.weeks : [])
+    .flatMap((week) => week.days)
+    .flatMap((day) => day.exercises)
+    .map(({ setVariations }) => label({ kind: "set-variations", variations: setVariations }));
+  // @ts-expect-error A week line needs a name.
+  print({ kind: "week" });
+
+  // @ts-expect-error Only an edit of a day can change every week.
+  edited(text, { kind: "remove-week", week: "every" });
+
+  return [
+    edited(text, { kind: "insert-week", at: 1, name: "Base", days: ["Pull"] }),
+    edited(text, { kind: "move-day", week: "every", day: 1, to: 2 }),
+    ...sections.map(describe),
+    ...copied,
+    label(rest),
+    String(resolved ? sets(resolved).length : 0),
+  ];
 }

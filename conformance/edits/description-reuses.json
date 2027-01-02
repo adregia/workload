@@ -1,0 +1,31 @@
+{
+  "rules": ["edit.description-reuse"],
+  "note": "In the bracket of a description reuse, the first number is a week, and the second counts the days of that week that have the exercise.",
+  "diagnostics": [],
+  "exercises": ["Zercher Squat", "Dip", "Sled Push"],
+  "resolution": [],
+  "edits": [
+    {
+      "edit": { "kind": "insert-week", "at": 1, "name": "New", "days": [] },
+      "text": "# New\n# One\n## Main\n// Sit back.\nZercher Squat / 3x4\nDip / 2x12\n# Two\n## Main\n// ...Zercher Squat[2:1]\nSled Push / 2x3\nDip / 2x10\n",
+      "errors": []
+    },
+    {
+      "edit": { "kind": "insert-day", "week": 1, "at": 1, "name": "Walk" },
+      "text": "# One\n## Walk\n## Main\n// Sit back.\nZercher Squat / 3x4\nDip / 2x12\n# Two\n## Main\n// ...Zercher Squat[1:1]\nSled Push / 2x3\nDip / 2x10\n",
+      "errors": []
+    },
+    {
+      "edit": { "kind": "move-week", "week": 1, "to": 2 },
+      "text": "# Two\n## Main\n// ...Zercher Squat[2:1]\nSled Push / 2x3\nDip / 2x10\n# One\n## Main\n// Sit back.\nZercher Squat / 3x4\nDip / 2x12\n",
+      "errors": []
+    },
+    {
+      "edit": { "kind": "remove-week", "week": 1 },
+      "text": null,
+      "errors": [
+        { "line": 8, "column": 3, "found": "...Zercher Squat[1:1]", "expected": "edit.reuse-target-kept" }
+      ]
+    }
+  ]
+}

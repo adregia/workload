@@ -1,6 +1,6 @@
 //! Validates serialized program models, resolved programs, completed workouts,
-//! and athlete settings against their JSON Schemas under `schemas/` (the
-//! schemas consumed by tooling outside Rust).
+//! athlete settings, pieces of program text, and structure edits against their
+//! JSON Schemas under `schemas/` (the schemas consumed by tooling outside Rust).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -10,8 +10,8 @@ use jsonschema::Validator;
 use serde_json::{Map, Value, json};
 use workload::model::Program;
 use workload::{
-    AthleteSettings, CompletedWorkout, Exercise, ExerciseList, ExerciseOrigin, ParseMode, resolve,
-    write_back,
+    AthleteSettings, CompletedWorkout, Exercise, ExerciseList, ExerciseOrigin, ParseMode,
+    StructureEdit, resolve, write_back,
 };
 
 struct Schema {
@@ -33,6 +33,7 @@ const SCHEMAS: [Schema; 2] = [PROGRAM, RESOLVED];
 
 const COMPLETED_WORKOUT: &str = "schemas/completed-workout.schema.json";
 const ATHLETE_SETTINGS: &str = "schemas/athlete-settings.schema.json";
+const BUILDER: &str = "schemas/builder.schema.json";
 
 fn schema_json(file: &str) -> Value {
     let path = repository().join(file);
@@ -118,11 +119,11 @@ fn failures(validator: &Validator, case: &str, instance: &Value) -> Vec<String> 
 
 #[test]
 fn each_schema_is_a_valid_draft_2020_12_schema() {
-    for file in SCHEMAS
-        .map(|schema| schema.file)
-        .into_iter()
-        .chain([COMPLETED_WORKOUT, ATHLETE_SETTINGS])
-    {
+    for file in SCHEMAS.map(|schema| schema.file).into_iter().chain([
+        COMPLETED_WORKOUT,
+        ATHLETE_SETTINGS,
+        BUILDER,
+    ]) {
         if let Err(error) = jsonschema::draft202012::meta::validate(&schema_json(file)) {
             panic!("{file}: at {:?}: {error}", error.instance_path().as_str());
         }
@@ -178,32 +179,34 @@ fn declared_kinds(schema: &Value) -> BTreeMap<SchemaLocation, Kind> {
     kinds
 }
 
-#[test]
-fn every_kind_each_schema_declares_appears_in_some_output() {
-    for schema in SCHEMAS {
-        let declared = declared_kinds(&schema.json());
-        assert!(!declared.is_empty(), "{} declares no kinds", schema.file);
-        let validator = schema.validator();
-        // A `oneOf` retains annotations only from its matching branch, so
-        // each `properties` annotation under a branch confirms that an output
-        // object matched it.
-        let mut seen = BTreeSet::new();
-        for (path, json) in schema.outputs() {
-            let evaluation = validator.evaluate(&json);
-            assert!(evaluation.flag().valid, "{}", shown(&path));
-            for annotation in evaluation.iter_annotations() {
-                if let Some(branch) = annotation.schema_location.strip_suffix("/properties") {
-                    if let Some(kind) = declared.get(branch) {
-                        seen.insert(kind.clone());
-                    }
+fn unseen_kinds(schema: &Value, instances: &[(PathBuf, Value)]) -> Vec<String> {
+    let declared = declared_kinds(schema);
+    assert!(!declared.is_empty(), "the schema declares no kinds");
+    let validator = jsonschema::draft202012::new(schema).expect("the schema compiles");
+    // A `oneOf` retains annotations only from its matching branch, so each
+    // `properties` annotation under a branch confirms that an object matched it.
+    let mut seen = BTreeSet::new();
+    for (path, json) in instances {
+        let evaluation = validator.evaluate(json);
+        assert!(evaluation.flag().valid, "{}", shown(path));
+        for annotation in evaluation.iter_annotations() {
+            if let Some(branch) = annotation.schema_location.strip_suffix("/properties") {
+                if let Some(kind) = declared.get(branch) {
+                    seen.insert(kind.clone());
                 }
             }
         }
-        let unseen: Vec<String> = declared
-            .values()
-            .filter(|kind| !seen.contains(kind))
-            .map(|Kind { definition, kind }| format!("{definition} {kind:?}"))
-            .collect();
+    }
+    (declared.values())
+        .filter(|kind| !seen.contains(kind))
+        .map(|Kind { definition, kind }| format!("{definition} {kind:?}"))
+        .collect()
+}
+
+#[test]
+fn every_kind_each_schema_declares_appears_in_some_output() {
+    for schema in SCHEMAS {
+        let unseen = unseen_kinds(&schema.json(), &schema.outputs());
         let fixtures: Vec<_> = fixtures().iter().map(|path| shown(path)).collect();
         assert!(
             unseen.is_empty(),
@@ -216,21 +219,59 @@ fn every_kind_each_schema_declares_appears_in_some_output() {
 }
 
 #[test]
-fn a_definition_both_schemas_have_is_the_same_in_both() {
-    let program = PROGRAM.json();
-    let resolved = RESOLVED.json();
-    let definitions = |schema: &Value| schema["$defs"].as_object().cloned().unwrap_or_default();
-    let (program, resolved) = (definitions(&program), definitions(&resolved));
-    let shared: Vec<_> = program
-        .keys()
-        .filter(|name| resolved.contains_key(*name))
-        .collect();
-    assert!(shared.len() > 5, "the schemas share {shared:?}");
-    let differ: Vec<_> = shared
+fn a_definition_that_two_schemas_have_is_the_same_in_both() {
+    let definitions = |file: &str| {
+        let definitions = schema_json(file)["$defs"].as_object().cloned();
+        definitions.unwrap_or_default()
+    };
+    let [program, resolved, builder] = [PROGRAM.file, RESOLVED.file, BUILDER].map(definitions);
+    for (one, other) in [
+        (&program, &resolved),
+        (&program, &builder),
+        (&resolved, &builder),
+    ] {
+        let shared: Vec<_> = one
+            .keys()
+            .filter(|name| other.contains_key(*name))
+            .collect();
+        assert!(shared.len() > 5, "the schemas share {shared:?}");
+        let differ: Vec<_> = shared
+            .into_iter()
+            .filter(|name| one[*name] != other[*name])
+            .collect();
+        assert!(differ.is_empty(), "these definitions differ: {differ:?}");
+    }
+}
+
+fn conformance_items(list: &str, key: &str) -> Vec<(PathBuf, Value)> {
+    let mut paths = Vec::new();
+    files_ending(&repository().join("conformance"), ".json", &mut paths);
+    let mut found = Vec::new();
+    for path in paths {
+        let case: Value = serde_json::from_str(&read(&path)).expect("the case is JSON");
+        let items = case[list].as_array().cloned().unwrap_or_default();
+        found.extend(items.iter().map(|item| (path.clone(), item[key].clone())));
+    }
+    found
+}
+
+#[test]
+fn the_builder_schema_has_the_shape_of_every_conformance_piece_and_edit() {
+    let schema = schema_json(BUILDER);
+    let (not_printed, mut shapes): (Vec<_>, Vec<_>) = conformance_items("print", "piece")
         .into_iter()
-        .filter(|name| program[*name] != resolved[*name])
-        .collect();
-    assert!(differ.is_empty(), "these definitions differ: {differ:?}");
+        .partition(|(path, _)| path.ends_with("print/shapes-that-are-not-printed.json"));
+    shapes.extend(conformance_items("edits", "edit"));
+    let unseen = unseen_kinds(&schema, &shapes);
+    assert!(unseen.is_empty(), "no case has {unseen:?}");
+    let validator = jsonschema::draft202012::new(&schema).expect("the schema compiles");
+    assert!(
+        !not_printed.is_empty(),
+        "no case has a shape that isn't printed"
+    );
+    for (_, piece) in not_printed {
+        assert!(!validator.is_valid(&piece), "the schema accepts {piece}");
+    }
 }
 
 fn addresses(output: &Value) -> Vec<(&'static str, Value)> {
@@ -350,6 +391,57 @@ fn change(instance: &mut Value, pointer: &str, change: Change) {
     }
 }
 
+fn object_pointers(value: &Value, pointer: &str, found: &mut Vec<String>) {
+    let children: Vec<(String, &Value)> = match value {
+        Value::Object(fields) => {
+            found.push(pointer.to_owned());
+            fields.iter().map(|(key, v)| (key.clone(), v)).collect()
+        }
+        Value::Array(items) => (items.iter().enumerate())
+            .map(|(index, v)| (index.to_string(), v))
+            .collect(),
+        _ => Vec::new(),
+    };
+    for (key, child) in children {
+        object_pointers(child, &format!("{pointer}/{key}"), found);
+    }
+}
+
+#[test]
+fn the_builder_schema_and_its_readers_reject_the_same_changed_shapes() {
+    let validator = jsonschema::draft202012::new(&schema_json(BUILDER)).expect("it compiles");
+    let is_read = |piece: &Value| {
+        let piece = workload::json::parse(&piece.to_string()).expect("the piece is JSON");
+        workload::print(&piece).is_ok() || StructureEdit::from_json(&piece).is_ok()
+    };
+    let mut accepted = Vec::new();
+    let pieces = conformance_items("print", "piece").into_iter();
+    for (_, piece) in pieces.chain(conformance_items("edits", "edit")) {
+        if !is_read(&piece) {
+            continue;
+        }
+        let mut pointers = Vec::new();
+        object_pointers(&piece, "", &mut pointers);
+        for parent in pointers {
+            let keys: Vec<_> = object(&mut piece.clone(), &parent)
+                .keys()
+                .cloned()
+                .collect();
+            let changes = keys
+                .iter()
+                .flat_map(|key| [(&**key, Remove), (&**key, Set(json!({})))]);
+            for (key, how) in changes.chain([("extra", Add(json!(null)))]) {
+                let mut changed = piece.clone();
+                change(&mut changed, &format!("{parent}/{key}"), how);
+                if validator.is_valid(&changed) || is_read(&changed) {
+                    accepted.push(changed.to_string());
+                }
+            }
+        }
+    }
+    assert!(accepted.is_empty(), "accepted:\n{}", accepted.join("\n"));
+}
+
 fn assert_rejects(schema: &Schema, source: &str, cases: Vec<(&str, &str, &str, Change)>) {
     let validator = schema.validator();
     let valid = schema.output(source);
@@ -454,6 +546,7 @@ fn the_resolved_schema_rejects_a_changed_shape() {
     let variation = &format!("{exercise}/setVariations/0");
     let set = &format!("{variation}/sets/0");
     let warmup = &format!("{exercise}/warmup");
+    let sources = &format!("{exercise}/sources");
     let entry = "/progressions/0";
     let cases = vec![
         ("a removed key", exercise, "variants/0/equipment", Remove),
@@ -527,6 +620,23 @@ fn the_resolved_schema_rejects_a_changed_shape() {
         ),
         ("no names", exercise, "exercise/names", Set(json!([]))),
         ("an unknown unit", set, "load/unit", Set(json!("st"))),
+        ("removed sources", exercise, "sources", Remove),
+        ("a removed null source", sources, "description", Remove),
+        ("an added source", sources, "superset", Add(json!(null))),
+        ("a source with no span", sources, "sets/span", Remove),
+        ("a null span", sources, "warmup/span", Set(json!(null))),
+        (
+            "an added key in a source",
+            sources,
+            "sets/line",
+            Add(json!(3)),
+        ),
+        (
+            "an unknown source kind",
+            sources,
+            "progression/kind",
+            Set(json!("template")),
+        ),
     ];
     let source = "# Base\n## Monday\nKeg Lift / 2x5 100kg @8 / warmup: 1x5 / progress: lp(2.5kg)";
     assert_rejects(&RESOLVED, source, cases);

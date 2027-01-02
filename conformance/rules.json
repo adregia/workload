@@ -863,5 +863,135 @@
     "id": "write-back.settings-hundredths",
     "rule": "A weight computed from the athlete's settings is written to the nearest hundredth.",
     "source": "observed, session 25"
+  },
+  {
+    "id": "sources.line",
+    "rule": "A resolved exercise records a source for its sets, warmup, progression, and description: the line that writes the value, never an intermediate line that inherits or copies it.",
+    "source": "workload extension (own choice)"
+  },
+  {
+    "id": "sources.own",
+    "rule": "A value that the exercise's own line writes has a source of kind `own`, both in the line's own week and in every week that it's repeated into. A line with both a reuse and its own set lists is the source of its sets, and a line that restates its exercise's progression is its own source. `warmup: none`, an empty description, and a description reuse that finds no target line all count as written values.",
+    "source": "workload extension (own choice)"
+  },
+  {
+    "id": "sources.exercise",
+    "rule": "A value that another line of the same exercise writes has a source of kind `exercise` when the exercise inherits it without a reuse.",
+    "source": "workload extension (own choice)"
+  },
+  {
+    "id": "sources.reuse",
+    "rule": "A value that a set reuse or a description reuse copies, at any point between its source line and the exercise, has a source of kind `reuse`. A reusing line that writes only section-wide values isn't the source of the sets that it reuses. The source of a copied progression is the first line that writes it for the exercise it's copied from, regardless of which line the reuse names.",
+    "source": "workload extension (own choice)"
+  },
+  {
+    "id": "sources.none",
+    "rule": "A value that no line writes has a null source: the sets of a line that neither writes nor reuses a set list, the default warmup, a missing progression (including one disabled by `progress: none`), a missing description, and a value lost to an error.",
+    "source": "workload extension (own choice)"
+  },
+  {
+    "id": "print.layout",
+    "rule": "A piece of program text prints in a single layout from the values that the program JSON gives it, omitting the keys that record source text: ` / ` between the parts of an exercise line, `, ` between set groups, a single space between modifiers, `// ` or `/// ` before each line of a description or note (`//` or `///` alone for a line with no text), and no line ending after the last line. A week or day heading with no name prints as its marker alone.",
+    "source": "workload extension (own choice)"
+  },
+  {
+    "id": "print.read-back",
+    "rule": "A piece prints only if its text parses without an error to the same values as the piece. Otherwise, printing it is an error at the first value that differs, where a header or section with a syntax error differs as a whole. An `lp` progression with a `null` argument before a later one that isn't `null` is an error at the first such `null`.",
+    "source": "workload extension (own choice)"
+  },
+  {
+    "id": "print.kinds",
+    "rule": "A piece of any other kind or shape is an error. `custom` progressions and `update`, `id`, and `used` properties aren't printed.",
+    "source": "workload extension (own choice)"
+  },
+  {
+    "id": "print.set-variations",
+    "rule": "The set variations of a resolved exercise print as one set list each: each contiguous run of equal sets prints as one group, `!` marks a current variation after the first, and a variation with no sets prints as `0x1`.",
+    "source": "workload extension (own choice)"
+  },
+  {
+    "id": "print.copied-lists",
+    "rule": "An exercise's resolved set variations, printed and written directly after the set reuse that supplies them, resolve to the same sets, while the reuse still supplies the warmup and progression.",
+    "source": "workload extension (own choice)"
+  },
+  {
+    "id": "print.copied-range",
+    "rule": "Set lists written beside a set reuse are the line's own, so one with a rep range changes which other `dp` the line's own `dp` equals.",
+    "source": "workload extension (own choice)"
+  },
+  {
+    "id": "edit.numbers",
+    "rule": "An edit identifies weeks and days by their numbers in the resolved program, and an inserted or moved week or day ends up at the number given in the edit. A number that matches no week, day, or position is an error, reported at the heading of the week that lacks it or at the end of the program.",
+    "source": "workload extension (own choice)"
+  },
+  {
+    "id": "edit.every-week",
+    "rule": "An edit to a day in every week applies to each week that has the day or, for an insertion, can take a day at its number. At least one week must qualify, and a moved day's new number must exist in each of them.",
+    "source": "workload extension (own choice)"
+  },
+  {
+    "id": "edit.inserted-week",
+    "rule": "An inserted week contains the days named in the edit, which have no lines of their own. A repeated line can still land on an inserted day.",
+    "source": "workload extension (own choice)"
+  },
+  {
+    "id": "edit.names",
+    "rule": "The name of an inserted week or day must parse back from its heading; otherwise, it's an error.",
+    "source": "workload extension (own choice)"
+  },
+  {
+    "id": "edit.blocks",
+    "rule": "A week or day starts at the first description or note above its heading and ends at its last non-blank line. The blank lines between weeks and days stay in place when these move: a removal drops the ones after the removed text (or before it, if it was last), and an insertion copies the ones between two others. Comments below the last line stay last.",
+    "source": "workload extension (own choice)"
+  },
+  {
+    "id": "edit.repeated-line",
+    "rule": "When an edit removes a repeated line's source day, or moves its week after one that it's repeated into, the line moves to the first remaining week in which it's placed, together with its descriptions and notes. A line that inherits a progression, warmup, or description doesn't move to a week that came before its own unless no other week remains, and lines that move to the same day keep their order. A repeated line must stay on the same day number in all of its weeks.",
+    "source": "workload extension (own choice)"
+  },
+  {
+    "id": "edit.week-range",
+    "rule": "A week range becomes the smallest range covering the same weeks, with any end past the last week shifting with the number of weeks and a start of 0 treated as 1. If this range would place the line on a day that didn't have it, the range leaves out the weeks whose day is removed or, if that isn't enough, every week in which the line isn't placed, such as one with its own line of the same exercise. The range is removed when the edit leaves only the line's own week. A line whose weeks no range can cover without placing it on another day is an error.",
+    "source": "workload extension (own choice)"
+  },
+  {
+    "id": "edit.largest-week-number",
+    "rule": "The largest week number that's stored, 4294967295, stays as written when the number of weeks changes, as does any larger number, which is stored as 4294967295.",
+    "source": "workload extension (own choice)"
+  },
+  {
+    "id": "edit.set-reuse",
+    "rule": "A set reuse is renumbered to its target's week and day after the edit. When the target line moves to another week, the reuse names it with a `[week:day]` selector. A reuse of a line that the edit removes is an error.",
+    "source": "workload extension (own choice)"
+  },
+  {
+    "id": "edit.description-reuse",
+    "rule": "A description reuse is renumbered to its target's week after the edit, and its second number to the target's place among the days of that week that have the exercise. When the target is no longer in the week where the reuse looks, the reuse names the target's own week with a `[week:number]` selector. A reuse of a line that the edit removes is an error.",
+    "source": "workload extension (own choice)"
+  },
+  {
+    "id": "edit.scripts",
+    "rule": "An edit neither checks nor changes a script body, even one that reads a week or day number.",
+    "source": "workload extension (own choice)"
+  },
+  {
+    "id": "edit.no-errors",
+    "rule": "A program with parse, structure, or resolution errors isn't edited.",
+    "source": "workload extension (own choice)"
+  },
+  {
+    "id": "edit.meaning",
+    "rule": "Each remaining week and day keeps its name, its description, and its exercises, in the same order and with the same resolved values (apart from `span` and `sources`). A line whose meaning would change is an error, and no text is returned.",
+    "source": "workload extension (own choice)"
+  },
+  {
+    "id": "edit.same-lines",
+    "rule": "Each exercise on a remaining day comes from the same line as before, and its set reuse and description reuse find the same lines as before, even when the line that a description reuse finds has no description. An equal line in place of any of them is an error.",
+    "source": "workload extension (own choice)"
+  },
+  {
+    "id": "edit.templates",
+    "rule": "An edit preserves a template like any other exercise in each week where it's placed: it keeps the same line, values, and set reuse target. Only its order within the day isn't compared.",
+    "source": "workload extension (own choice)"
   }
 ]

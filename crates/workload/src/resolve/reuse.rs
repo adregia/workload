@@ -73,6 +73,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::repeats::{Grid, Identity, Instance, InstanceIndex, LineIndex, PerInstance, PerLine};
+use super::sources::Origin;
 use super::{ExerciseKey, ExerciseList, ResolveExpected, fold, section_error, widen};
 use crate::diagnostic::Diagnostic;
 use crate::header::NOT_IN_LABEL;
@@ -85,6 +86,7 @@ pub(super) struct Reused {
     /// The instance whose sets it reuses, if it reuses any.
     pub(super) target: Option<InstanceIndex>,
     pub(super) set_lists: Arc<[SetList]>,
+    pub(super) origin: Option<Origin>,
 }
 
 pub(super) fn resolve(
@@ -124,16 +126,24 @@ pub(super) fn resolve(
             }
             _ => None,
         };
-        let set_lists = match target {
+        let own = line.origin(instance.line_index);
+        let (set_lists, origin) = match target {
             Some(target) => {
                 let target_line_index = grid.instances[target].line_index;
-                let with_target = || line.sets.reusing(&lines[target_line_index].sets).into();
+                let target_line = &lines[target_line_index];
+                let with_target = || line.sets.reusing(&target_line.sets).into();
                 let shared = combined.entry((instance.line_index, target_line_index));
-                Arc::clone(shared.or_insert_with(with_target))
+                let of_target = target_line.origin(target_line_index);
+                let origin = own.or(of_target.map(Origin::through_reuse));
+                (Arc::clone(shared.or_insert_with(with_target)), origin)
             }
-            None => Arc::clone(&line.set_lists),
+            None => (Arc::clone(&line.set_lists), own),
         };
-        Reused { target, set_lists }
+        Reused {
+            target,
+            set_lists,
+            origin,
+        }
     });
     resolved.collect()
 }
@@ -148,12 +158,17 @@ impl<'p> LineValues<'p> {
     fn new(entry: &'p Entry) -> Self {
         let sets = LineSets::of(entry.sections().iter().map(Section::kind));
         let first = reuses(entry).next().map(|(section, _)| section);
-        let last = reuses(entry).last().map(|(_, reuse)| reuse);
+        let in_effect = reuse_in_effect(entry.sections().iter().map(Section::kind));
         Self {
-            reuse: first.zip(last),
+            reuse: first.zip(in_effect.map(|(_, reuse)| reuse)),
             set_lists: sets.own().into(),
             sets,
         }
+    }
+
+    fn origin(&self, line_index: LineIndex) -> Option<Origin> {
+        let has_own = self.sets.has_own();
+        has_own.then(|| Origin::written_on(line_index))
     }
 }
 
@@ -485,6 +500,16 @@ pub(super) fn reuses(entry: &Entry) -> impl Iterator<Item = (&Section, &Reuse)> 
             SectionKind::Reuse(reuse) => Some((section, reuse)),
             _ => None,
         })
+}
+
+pub(crate) fn reuse_in_effect<'a>(
+    sections: impl Iterator<Item = &'a SectionKind>,
+) -> Option<(usize, &'a Reuse)> {
+    let reuses = sections.enumerate().filter_map(|(index, kind)| match kind {
+        SectionKind::Reuse(reuse) => Some((index, reuse)),
+        _ => None,
+    });
+    reuses.last()
 }
 
 #[cfg(test)]

@@ -1,0 +1,36 @@
+{
+  "rules": ["edit.set-reuse"],
+  "note": "Sled Push reuses the sets of Zercher Squat, which is written in week 1 and repeated into week 2.",
+  "diagnostics": [],
+  "exercises": ["Zercher Squat", "Dip", "Sled Push", "Face Pull"],
+  "resolution": [],
+  "edits": [
+    {
+      "edit": { "kind": "move-day", "week": 1, "day": 1, "to": 2 },
+      "text": null,
+      "errors": [
+        { "line": 3, "column": 0, "found": "Zercher Squat[1-2]", "expected": "edit.repeat-kept", "week": 2 }
+      ]
+    },
+    {
+      "edit": { "kind": "move-week", "week": 3, "to": 1 },
+      "text": "# Three\n## Main\nFace Pull / ...Zercher Squat[ 2 : 1 ]\n# One\n## Main\nZercher Squat[2-3] / 3x4\n## Extra\nDip / ...Zercher Squat[1] / 60s\n# Two\n## Main\n## Extra\nSled Push / ...Zercher Squat[3:1]\n",
+      "errors": []
+    },
+    {
+      "edit": { "kind": "remove-day", "week": 2, "day": 1 },
+      "text": "# One\n## Main\nZercher Squat / 3x4\n## Extra\nDip / ...Zercher Squat[1] / 60s\n# Two\n## Extra\nSled Push / ...Zercher Squat[1:1]\n# Three\n## Main\nFace Pull / ...Zercher Squat[ 1 : 1 ]\n",
+      "errors": []
+    },
+    {
+      "edit": { "kind": "remove-week", "week": 1 },
+      "text": "# Two\n## Main\nZercher Squat / 3x4\n## Extra\nSled Push / ...Zercher Squat[1:1]\n# Three\n## Main\nFace Pull / ...Zercher Squat[1:1]\n",
+      "errors": []
+    },
+    {
+      "edit": { "kind": "remove-day", "week": 1, "day": 1 },
+      "text": "# One\n## Extra\nDip / ...Zercher Squat[2:1] / 60s\n# Two\n## Main\nZercher Squat / 3x4\n## Extra\nSled Push / ...Zercher Squat[2:1]\n# Three\n## Main\nFace Pull / ...Zercher Squat[2:1]\n",
+      "errors": []
+    }
+  ]
+}

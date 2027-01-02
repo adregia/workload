@@ -1,0 +1,39 @@
+{
+  "rules": ["sources.own"],
+  "diagnostics": [],
+  "exercises": [{ "name": "Pull Up", "equipment": "bodyweight" }],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "days": [
+          {
+            "exercises": [
+              {
+                "exercise": { "names": ["pull up"] },
+                "sources": {
+                  "sets": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 4, "column": 0 },
+                      "end": { "line": 4, "column": 13 }
+                    }
+                  },
+                  "warmup": null,
+                  "progression": null,
+                  "description": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 4, "column": 0 },
+                      "end": { "line": 4, "column": 13 }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

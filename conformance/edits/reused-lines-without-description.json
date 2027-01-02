@@ -1,0 +1,21 @@
+{
+  "rules": ["edit.same-lines"],
+  "note": "The line that the description reuse finds has no description, so no value shows which line the reuse finds.",
+  "diagnostics": [],
+  "exercises": ["Zercher Squat", "Sled Push"],
+  "resolution": [],
+  "edits": [
+    {
+      "edit": { "kind": "remove-day", "week": 1, "day": 1 },
+      "text": null,
+      "errors": [
+        { "line": 8, "column": 3, "found": "...Zercher Squat[1:1]", "expected": "edit.reuse-target-kept" }
+      ]
+    },
+    {
+      "edit": { "kind": "move-day", "week": 1, "day": 1, "to": 2 },
+      "text": "# One\n## Extra\nZercher Squat / 2x6\n## Main\nZercher Squat / 3x4\n# Two\n## Main\n// ...Zercher Squat[1:2]\nSled Push / 2x3\n",
+      "errors": []
+    }
+  ]
+}

@@ -1,0 +1,181 @@
+{
+  "rules": ["print.layout"],
+  "diagnostics": [],
+  "print": [
+    {
+      "piece": {
+        "kind": "sets",
+        "current": true,
+        "groups": [
+          {
+            "count": 2,
+            "reps": { "min": 6, "max": 8, "amrap": true },
+            "second": null,
+            "modifiers": [
+              { "kind": "load", "amount": "40", "unit": "kg", "asks": true },
+              { "kind": "rpe", "value": "8", "logs": false },
+              { "kind": "rest", "seconds": 90 }
+            ]
+          },
+          {
+            "count": 1,
+            "reps": { "min": 12, "max": null, "amrap": false },
+            "second": {
+              "count": 1,
+              "marked": true,
+              "reps": { "min": 4, "max": null, "amrap": false }
+            },
+            "modifiers": [
+              { "kind": "timer", "seconds": 30, "countsUp": true, "rest": 15 },
+              { "kind": "label", "text": "burnout" }
+            ]
+          }
+        ],
+        "wide": [[{ "kind": "rpe", "value": null, "logs": true }]]
+      },
+      "text": "!2x6-8+ 40kg+ @8 90s, 1x12 1+x4 30s+|15s (burnout), @+"
+    },
+    {
+      "piece": {
+        "kind": "overrides",
+        "groups": [
+          [{ "kind": "ask-load" }, { "kind": "auto" }],
+          [{ "kind": "load", "amount": "2.5", "unit": "%", "asks": false }]
+        ]
+      },
+      "text": "?+ auto, 2.5%"
+    },
+    {
+      "piece": {
+        "kind": "property",
+        "key": "warmup",
+        "value": {
+          "kind": "warmup",
+          "sets": {
+            "current": false,
+            "groups": [
+              {
+                "count": 2,
+                "reps": { "min": 5, "max": null, "amrap": false },
+                "second": null,
+                "modifiers": [
+                  { "kind": "load", "amount": "50", "unit": "%", "asks": false }
+                ]
+              }
+            ],
+            "wide": []
+          }
+        }
+      },
+      "text": "warmup: 2x5 50%"
+    },
+    {
+      "piece": {
+        "kind": "property",
+        "key": "warmup",
+        "value": { "kind": "warmup", "sets": null }
+      },
+      "text": "warmup: none"
+    },
+    {
+      "piece": {
+        "kind": "property",
+        "key": "progress",
+        "value": {
+          "kind": "progress",
+          "progression": {
+            "kind": "lp",
+            "increase": { "amount": "2.5", "unit": "kg" },
+            "attemptsNeeded": 3,
+            "currentAttempt": 1,
+            "decrease": { "amount": "10", "unit": "%" },
+            "failedAttemptsNeeded": 2,
+            "currentFailedAttempt": 0
+          }
+        }
+      },
+      "text": "progress: lp(2.5kg, 3, 1, 10%, 2, 0)"
+    },
+    {
+      "piece": {
+        "kind": "property",
+        "key": "progress",
+        "value": {
+          "kind": "progress",
+          "progression": {
+            "kind": "dp",
+            "increase": { "amount": "2", "unit": "kg" },
+            "minReps": 6,
+            "maxReps": 9
+          }
+        }
+      },
+      "text": "progress: dp(2kg, 6, 9)"
+    },
+    {
+      "piece": {
+        "kind": "property",
+        "key": "progress",
+        "value": {
+          "kind": "progress",
+          "progression": {
+            "kind": "sum",
+            "repsThreshold": 27,
+            "increase": { "amount": "5", "unit": "lb" }
+          }
+        }
+      },
+      "text": "progress: sum(27, 5lb)"
+    },
+    {
+      "piece": {
+        "kind": "property",
+        "key": "progress",
+        "value": { "kind": "progress", "progression": { "kind": "none" } }
+      },
+      "text": "progress: none"
+    },
+    {
+      "piece": {
+        "kind": "property",
+        "key": "superset",
+        "value": { "kind": "superset", "name": "A 1" }
+      },
+      "text": "superset: A 1"
+    },
+    {
+      "piece": {
+        "kind": "reuse",
+        "label": null,
+        "name": "Row",
+        "equipment": null,
+        "week": 2,
+        "day": null
+      },
+      "text": "...Row[2:_]"
+    },
+    {
+      "piece": {
+        "kind": "sets",
+        "current": false,
+        "groups": [
+          {
+            "count": 3,
+            "reps": { "min": 1, "max": null, "amrap": false },
+            "second": null,
+            "modifiers": [
+              {
+                "kind": "timer",
+                "seconds": 40,
+                "countsUp": false,
+                "rest": null
+              }
+            ]
+          }
+        ],
+        "wide": []
+      },
+      "text": "3x1 40s|?"
+    }
+  ]
+}

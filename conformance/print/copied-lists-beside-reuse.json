@@ -1,0 +1,183 @@
+{
+  "rules": ["print.copied-lists"],
+  "note": "Curl is Row's line with Row's resolved sets written after the reuse.",
+  "diagnostics": [],
+  "exercises": ["Incline Press", "Row", "Curl"],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "days": [
+          {
+            "exercises": [
+              {},
+              {
+                "setVariations": [
+                  {
+                    "current": false,
+                    "sets": [
+                      {
+                        "reps": { "min": 5, "max": null, "amrap": false },
+                        "load": { "amount": "60", "unit": "kg" },
+                        "rpe": { "value": "9", "logs": false },
+                        "rest": 90
+                      }
+                    ]
+                  },
+                  {
+                    "current": true,
+                    "sets": [
+                      {
+                        "reps": { "min": 8, "max": 10, "amrap": false },
+                        "load": { "amount": "60", "unit": "kg" },
+                        "rest": 90
+                      }
+                    ]
+                  }
+                ],
+                "warmup": {
+                  "kind": "sets",
+                  "sets": [
+                    {
+                      "reps": { "min": 6, "max": null, "amrap": false },
+                      "load": { "amount": "20", "unit": "kg" }
+                    }
+                  ]
+                },
+                "sources": {
+                  "sets": {
+                    "kind": "reuse",
+                    "span": { "start": { "line": 3 } }
+                  },
+                  "warmup": {
+                    "kind": "reuse",
+                    "span": { "start": { "line": 3 } }
+                  },
+                  "progression": {
+                    "kind": "reuse",
+                    "span": { "start": { "line": 3 } }
+                  }
+                }
+              },
+              {
+                "setVariations": [
+                  {
+                    "current": false,
+                    "sets": [
+                      {
+                        "reps": { "min": 5, "max": null, "amrap": false },
+                        "load": { "amount": "60", "unit": "kg" },
+                        "rpe": { "value": "9", "logs": false },
+                        "rest": 90
+                      }
+                    ]
+                  },
+                  {
+                    "current": true,
+                    "sets": [
+                      {
+                        "reps": { "min": 8, "max": 10, "amrap": false },
+                        "load": { "amount": "60", "unit": "kg" },
+                        "rest": 90
+                      }
+                    ]
+                  }
+                ],
+                "warmup": {
+                  "kind": "sets",
+                  "sets": [
+                    {
+                      "reps": { "min": 6, "max": null, "amrap": false },
+                      "load": { "amount": "20", "unit": "kg" }
+                    }
+                  ]
+                },
+                "sources": {
+                  "sets": { "kind": "own", "span": { "start": { "line": 5 } } },
+                  "warmup": {
+                    "kind": "reuse",
+                    "span": { "start": { "line": 3 } }
+                  },
+                  "progression": {
+                    "kind": "reuse",
+                    "span": { "start": { "line": 3 } }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "progressions": [
+      {
+        "exercise": { "names": ["incline press"] },
+        "progression": {
+          "kind": "lp",
+          "increase": { "amount": "1", "unit": "kg" },
+          "attemptsNeeded": 2
+        }
+      },
+      {
+        "exercise": { "names": ["row"] },
+        "progression": {
+          "kind": "lp",
+          "increase": { "amount": "1", "unit": "kg" },
+          "attemptsNeeded": 2
+        }
+      },
+      {
+        "exercise": { "names": ["curl"] },
+        "progression": {
+          "kind": "lp",
+          "increase": { "amount": "1", "unit": "kg" },
+          "attemptsNeeded": 2
+        }
+      }
+    ]
+  },
+  "print": [
+    {
+      "piece": {
+        "kind": "set-variations",
+        "variations": [
+          {
+            "variation": 1,
+            "current": false,
+            "sets": [
+              {
+                "set": 1,
+                "reps": { "min": 5, "max": null, "amrap": false },
+                "load": { "amount": "60", "unit": "kg" },
+                "asksLoad": false,
+                "rpe": { "value": "9", "logs": false },
+                "timer": null,
+                "rest": 90,
+                "auto": false,
+                "label": null
+              }
+            ]
+          },
+          {
+            "variation": 2,
+            "current": true,
+            "sets": [
+              {
+                "set": 1,
+                "reps": { "min": 8, "max": 10, "amrap": false },
+                "load": { "amount": "60", "unit": "kg" },
+                "asksLoad": false,
+                "rpe": null,
+                "timer": null,
+                "rest": 90,
+                "auto": false,
+                "label": null
+              }
+            ]
+          }
+        ]
+      },
+      "text": "1x5 60kg @9 90s / !1x8-10 60kg 90s"
+    }
+  ]
+}

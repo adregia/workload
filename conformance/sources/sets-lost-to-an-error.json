@@ -1,0 +1,29 @@
+{
+  "rules": ["sources.none"],
+  "diagnostics": [],
+  "exercises": [{ "name": "Bent Over Row", "equipment": "barbell" }],
+  "resolution": [
+    { "line": 3, "column": 16, "expected": "resolve.reuse-target", "week": 1 }
+  ],
+  "resolved": {
+    "weeks": [
+      {
+        "days": [
+          {
+            "exercises": [
+              {
+                "exercise": { "names": ["bent over row"] },
+                "sources": {
+                  "sets": null,
+                  "warmup": null,
+                  "progression": null,
+                  "description": null
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

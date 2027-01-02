@@ -1,6 +1,6 @@
 //! The UniFFI exports behind the `workload-uniffi` npm package.
 //!
-//! Text goes in, and JSON text comes out. The package's `api.ts` wraps both
+//! Text goes in, and JSON text comes out. The package's `api.ts` wraps the
 //! functions so that TypeScript callers pass and receive plain objects.
 
 use std::error::Error;
@@ -8,28 +8,29 @@ use std::fmt;
 
 use workload::json::{self, Object, Value};
 use workload::model::Program;
-use workload::{Diagnostic, ExerciseList, ParseMode};
+use workload::{Diagnostic, ExerciseList, ParseMode, StructureEdit};
 
 uniffi::setup_scaffolding!();
 
-/// Why [`resolve`] can't use an exercise list.
+/// Why a function can't use an exercise list or an edit.
 #[derive(Debug, PartialEq, Eq, uniffi::Error)]
-pub enum ExerciseListError {
-    /// The list isn't JSON text in the format that [`ExerciseList::from_json`] reads.
+pub enum InputError {
+    /// The input isn't JSON text in the format that [`ExerciseList::from_json`]
+    /// or [`StructureEdit::from_json`] reads.
     Unusable {
         /// The position of the problem, what was expected, and what was found.
         message: String,
     },
 }
 
-impl fmt::Display for ExerciseListError {
+impl fmt::Display for InputError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Self::Unusable { message } = self;
         f.write_str(message)
     }
 }
 
-impl Error for ExerciseListError {}
+impl Error for InputError {}
 
 /// Parses a program and returns `{"program": Program, "errors": [Diagnostic]}`
 /// as JSON text.
@@ -53,16 +54,11 @@ pub fn parse(text: String, extended: bool) -> String {
 ///
 /// # Errors
 ///
-/// Returns [`ExerciseListError::Unusable`] when `exercises` isn't JSON text in
+/// Returns [`InputError::Unusable`] when `exercises` isn't JSON text in
 /// the format that [`ExerciseList::from_json`] reads.
 #[uniffi::export]
-pub fn resolve(
-    text: String,
-    exercises: String,
-    extended: bool,
-) -> Result<String, ExerciseListError> {
-    let exercises = json::parse(&exercises).map_err(|error| unusable(&error))?;
-    let exercises = ExerciseList::from_json(&exercises).map_err(|error| unusable(&error))?;
+pub fn resolve(text: String, exercises: String, extended: bool) -> Result<String, InputError> {
+    let exercises = exercise_list(&exercises)?;
     let (program, errors) = read(&text, extended);
     if !errors.is_empty() {
         return Ok(result("resolved", Value::Null, &errors));
@@ -71,19 +67,82 @@ pub fn resolve(
     Ok(result("resolved", resolved.to_json(), &resolved.errors))
 }
 
-fn unusable(error: &impl ToString) -> ExerciseListError {
-    ExerciseListError::Unusable {
+/// Prints one piece of program text and returns
+/// `{"text": string | null, "error": {"path": string, "message": string} | null}`
+/// as JSON text.
+///
+/// `piece` is JSON text in the format of `schemas/builder.schema.json`. When it
+/// can't be printed, `text` is `null` and `error` holds the JSON path of the
+/// problem (see [`workload::print`]). This isn't an `Err`, because a name that
+/// no program can contain is ordinary input for a form.
+#[uniffi::export]
+pub fn print(piece: String) -> String {
+    let printed = json::parse(&piece)
+        .map_err(|error| (String::new(), error.to_string()))
+        .and_then(|piece| workload::print(&piece).map_err(|error| (error.path, error.message)));
+    let (text, error) = match printed {
+        Ok(text) => (text.into(), Value::Null),
+        Err((path, message)) => {
+            let error = object([("path", path.into()), ("message", message.into())]);
+            (Value::Null, error)
+        }
+    };
+    object([("text", text), ("error", error)]).to_string()
+}
+
+/// Applies an edit to a program's weeks or days and returns
+/// `{"text": string | null, "errors": [Diagnostic]}` as JSON text.
+///
+/// `edit` is JSON text in the format of `StructureEdit` in
+/// `schemas/builder.schema.json`. `text` is the entire edited program. When the
+/// edit can't be made (including when the program has errors), `text` is `null`
+/// and `errors` holds the reasons (see [`workload::edit_structure`]).
+///
+/// # Errors
+///
+/// Returns [`InputError::Unusable`] when `exercises` isn't JSON text in the
+/// format that [`ExerciseList::from_json`] reads, or `edit` isn't in the format
+/// that [`StructureEdit::from_json`] reads.
+#[uniffi::export]
+pub fn edit_structure(
+    text: String,
+    exercises: String,
+    edit: String,
+    extended: bool,
+) -> Result<String, InputError> {
+    let exercises = exercise_list(&exercises)?;
+    let edit = json::parse(&edit).map_err(|error| unusable(&error))?;
+    let edit = StructureEdit::from_json(&edit).map_err(|error| unusable(&error))?;
+    let tree = workload::parse_with_mode(&text, mode(extended)).tree;
+    let program = Program::from_tree(&tree);
+    let resolved = workload::resolve(&program, &exercises);
+    Ok(match workload::edit_structure(&tree, &resolved, &edit) {
+        Ok(edited) => result("text", edited.into(), &[]),
+        Err(errors) => result("text", Value::Null, &errors),
+    })
+}
+
+fn exercise_list(text: &str) -> Result<ExerciseList, InputError> {
+    let list = json::parse(text).map_err(|error| unusable(&error))?;
+    ExerciseList::from_json(&list).map_err(|error| unusable(&error))
+}
+
+fn unusable(error: &impl ToString) -> InputError {
+    InputError::Unusable {
         message: error.to_string(),
     }
 }
 
-fn read(text: &str, extended: bool) -> (Program, Vec<Diagnostic>) {
-    let mode = if extended {
+fn mode(extended: bool) -> ParseMode {
+    if extended {
         ParseMode::Extended
     } else {
         ParseMode::Strict
-    };
-    let parse = workload::parse_with_mode(text, mode);
+    }
+}
+
+fn read(text: &str, extended: bool) -> (Program, Vec<Diagnostic>) {
+    let parse = workload::parse_with_mode(text, mode(extended));
     let program = Program::from_tree(&parse.tree);
     let mut errors = parse.errors;
     errors.extend(program.structure_errors());
@@ -194,6 +253,78 @@ mod tests {
         assert_eq!(program, Value::Null);
         assert_eq!(errors, parsed(text, false).1);
         assert!(!errors.contains("the exercise list"));
+    }
+
+    #[test]
+    fn print_gives_the_text_of_a_piece_or_an_error_with_its_path() {
+        for (piece, expected) in [
+            (
+                r##"{"kind": "day", "name": "Legs"}"##,
+                r###"{"text":"## Legs","error":null}"###,
+            ),
+            (
+                r#"{"kind": "day", "name": 2}"#,
+                r#"{"text":null,"error":{"path":"name","message":"expected a string, found a number"}}"#,
+            ),
+            (
+                "{",
+                r#"{"text":null,"error":{"path":"","message":"line 1, column 2: expected a key in double quotes, found the end of the input"}}"#,
+            ),
+        ] {
+            assert_eq!(print(piece.to_owned()), expected);
+        }
+    }
+
+    #[test]
+    fn edit_structure_gives_the_edited_text_or_the_errors() {
+        let text = "---\n---\n# Peak\n## Legs\nStep Up[1-2] / 3x12\n# Deload\n## Legs\n";
+        let first = r#"{"kind": "move-week", "week": 2, "to": 1}"#;
+        for (edit, extended, expected) in [
+            (
+                first,
+                true,
+                r###"{"text":"---\n---\n# Deload\n## Legs\nStep Up[1-2] / 3x12\n# Peak\n## Legs\n","errors":[]}"###,
+            ),
+            (
+                first,
+                false,
+                r#"{"text":null,"errors":[{"line":1,"column":0,"found":"","expected":"a program with no errors","week":null}]}"#,
+            ),
+            (
+                r#"{"kind": "move-day", "week": 2, "day": 1, "to": 2}"#,
+                true,
+                r#"{"text":null,"errors":[{"line":6,"column":0,"found":"2","expected":"a position that the week or day can have","week":2}]}"#,
+            ),
+        ] {
+            let edited = edit_structure(
+                text.to_owned(),
+                EXERCISES.to_owned(),
+                edit.to_owned(),
+                extended,
+            );
+            assert_eq!(edited.as_deref(), Ok(expected));
+        }
+    }
+
+    #[test]
+    fn edit_structure_refuses_an_exercise_list_or_an_edit_it_cannot_use() {
+        for (exercises, edit, message) in [
+            ("{}", "{}", "missing key `exercises`"),
+            (
+                EXERCISES,
+                "",
+                "line 1, column 1: expected a JSON value, found the end of the input",
+            ),
+            (
+                EXERCISES,
+                r#"{"kind": "remove-day", "week": "all", "day": 1}"#,
+                "week: expected a week number or `\"every\"`, found a string",
+            ),
+        ] {
+            let refused =
+                edit_structure(String::new(), exercises.to_owned(), edit.to_owned(), false);
+            assert_eq!(refused.expect_err(edit).to_string(), message);
+        }
     }
 
     #[test]

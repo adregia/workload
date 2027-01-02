@@ -1,0 +1,36 @@
+{
+  "rules": ["edit.every-week"],
+  "note": "Week 2 has no second day, so an edit to day 2 in every week skips it.",
+  "diagnostics": [],
+  "exercises": ["Zercher Squat", "Dip", "Sled Push"],
+  "resolution": [],
+  "edits": [
+    {
+      "edit": { "kind": "insert-day", "week": "every", "at": 3, "name": "Walk" },
+      "text": "# One\n## Legs\nZercher Squat[1-3] / 3x4\n## Arms\nDip / 2x12\n## Walk\n# Two\n## Legs\n# Three\n## Legs\n## Push\nSled Push / 2x3\n## Walk\n",
+      "errors": []
+    },
+    {
+      "edit": { "kind": "insert-day", "week": "every", "at": 1, "name": "Walk" },
+      "text": "# One\n## Walk\n## Legs\nZercher Squat[1-3] / 3x4\n## Arms\nDip / 2x12\n# Two\n## Walk\n## Legs\n# Three\n## Walk\n## Legs\n## Push\nSled Push / 2x3\n",
+      "errors": []
+    },
+    {
+      "edit": { "kind": "remove-day", "week": "every", "day": 2 },
+      "text": "# One\n## Legs\nZercher Squat[1-3] / 3x4\n# Two\n## Legs\n# Three\n## Legs\n",
+      "errors": []
+    },
+    {
+      "edit": { "kind": "move-day", "week": "every", "day": 1, "to": 2 },
+      "text": null,
+      "errors": [
+        { "line": 6, "column": 0, "found": "2", "expected": "edit.position-in-range", "week": 2 }
+      ]
+    },
+    {
+      "edit": { "kind": "remove-day", "week": "every", "day": 1 },
+      "text": "# One\n## Arms\nDip / 2x12\n# Two\n# Three\n## Push\nSled Push / 2x3\n",
+      "errors": []
+    }
+  ]
+}

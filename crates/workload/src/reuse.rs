@@ -33,8 +33,9 @@
 //!   **(observed)** Whitespace inside the bracket is ignored, matching header
 //!   brackets.
 //! - Formatting a reuse produces text that parses back to an equal value. (Our
-//!   own choice.) An empty name after a label, and a name that contains a `:`
-//!   with no label before it, print with `: ` before the name.
+//!   own choice.) When there's no label, both an empty name with no equipment
+//!   and a name or equipment that contains a `:` print with `: ` before the
+//!   name.
 
 use crate::header;
 use crate::scan::{Cursor, SyntaxError, Trimmed, is_space_or_continuation};
@@ -133,14 +134,13 @@ impl Reuse {
 
 impl fmt::Display for Reuse {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let label = (self.label.as_ref()).map_or(String::new(), |label| format!("{label}: "));
-        // An empty label is written before a name that contains a `:`, or that
-        // is empty with nothing after it, so that the text parses back to the
-        // same value.
-        let alone = self.name.is_empty() && self.equipment.is_none();
-        let label = match self.label {
-            None if alone || self.name.contains(':') => ": ".to_owned(),
-            _ => label,
+        let equipment =
+            (self.equipment.as_ref()).map_or(String::new(), |equipment| format!(", {equipment}"));
+        let target = format!("{}{equipment}", self.name);
+        let label = match &self.label {
+            Some(label) => format!("{label}: "),
+            None if target.is_empty() || target.contains(':') => ": ".to_owned(),
+            None => String::new(),
         };
         let bracket = match (self.week, self.day) {
             (None, None) => String::new(),
@@ -148,9 +148,7 @@ impl fmt::Display for Reuse {
             (Some(week), None) => format!("[{week}:_]"),
             (Some(week), Some(day)) => format!("[{week}:{day}]"),
         };
-        let equipment =
-            (self.equipment.as_ref()).map_or(String::new(), |equipment| format!(", {equipment}"));
-        write!(f, "...{label}{}{equipment}{bracket}", self.name)
+        write!(f, "...{label}{target}{bracket}")
     }
 }
 
@@ -399,6 +397,7 @@ mod tests {
                 ("Drag / ...::", &["Drag / reuse ...: :"]),
                 ("Drag / ..., band", &["Drag / reuse ..., band"]),
                 ("Drag / ...Sled, a, b", &["Drag / reuse ...Sled, a, b"]),
+                ("Drag / ...: Sled, a:b", &["Drag / reuse ...: Sled, a:b"]),
                 ("Drag / ...Sled,", &["Drag / reuse ...Sled, "]),
                 (
                     "Drag / ...",

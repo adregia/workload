@@ -1,6 +1,6 @@
 ---
 name: verify-write-back
-description: Exhaustively checks Workload's write-back (lp, dp, and sum evaluation, the edits to program text, and copied progressions) against an independent model of section 10 of docs/spec.md. Use before finishing any change to evaluate.rs, write_back.rs, write_back/, amount.rs, lift.rs, settings.rs, set or reuse or progression resolution, or section 10 of the spec, and when a write-back result looks wrong.
+description: Exhaustively checks Workload's write-back (lp, dp, and sum evaluation, the edits to program text, and copied progressions) against an independent model of section 10 of docs/spec.md. Use before finishing any change to evaluate.rs, write_back.rs, write_back/, print/sets.rs, meaning.rs, amount.rs, lift.rs, settings.rs, set or reuse or progression resolution, or section 10 of the spec, and when a write-back result looks wrong.
 ---
 
 # Verify write-back
@@ -49,7 +49,9 @@ Covered code, all under `crates/workload/src/`:
 | `write_back.rs` | `write_back`, `plan`, and every `Plan` step |
 | `write_back/target.rs` | `meaning`, `changed` |
 | `write_back/patch.rs` | every edit it makes |
+| `print/sets.rs` | the set lists that `write_back/patch.rs` writes |
 | `write_back/unfold.rs` | writing a repeated line (`[1-3]`) out in each week |
+| `meaning.rs` | the meaning that unfolding a repeated line must preserve |
 | `amount.rs` | sums, differences, and printing, up to two decimals |
 | `lift.rs` | percentages, conversion, loadable weights, and rounding to hundredths |
 | `resolve/{sets,reuse,repeats,progressions,properties}.rs` | only as the way both states are read: a mistake that affects the text before and after alike is invisible here |
@@ -59,7 +61,7 @@ Covered code, all under `crates/workload/src/`:
 that state. Once that change is committed, put its commit here. See what changed since, uncommitted changes included:
 
 ```sh
-git diff --stat a685383 -- crates/workload/src/evaluate.rs crates/workload/src/write_back.rs crates/workload/src/write_back crates/workload/src/amount.rs crates/workload/src/lift.rs crates/workload/src/settings.rs crates/workload/src/resolve docs/spec.md
+git diff --stat a685383 -- crates/workload/src/evaluate.rs crates/workload/src/write_back.rs crates/workload/src/write_back crates/workload/src/print/sets.rs crates/workload/src/meaning.rs crates/workload/src/amount.rs crates/workload/src/lift.rs crates/workload/src/settings.rs crates/workload/src/resolve docs/spec.md
 ```
 
 If that lists anything, read the diff before you trust a pass: new syntax or a

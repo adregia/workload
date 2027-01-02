@@ -468,7 +468,7 @@ fn moved(mut entry: Entry, origin: Location) -> Option<Entry> {
     Some(entry)
 }
 
-fn same(expected: &Value, actual: &Value, path: &Path<'_>) -> Result<(), JsonError> {
+pub(crate) fn same(expected: &Value, actual: &Value, path: &Path<'_>) -> Result<(), JsonError> {
     match (expected, actual) {
         (Value::Object(wanted), Value::Object(object)) => {
             for (key, want) in wanted.fields() {
@@ -481,7 +481,7 @@ fn same(expected: &Value, actual: &Value, path: &Path<'_>) -> Result<(), JsonErr
         }
         (Value::Array(wanted), Value::Array(items)) if wanted.len() != items.len() => {
             let (want, have) = (wanted.len(), items.len());
-            let message = format!("the entry's text gives {want} items here, not {have}");
+            let message = format!("the text gives {want} items here, not {have}");
             Err(path.error(message))
         }
         (Value::Array(wanted), Value::Array(items)) => {
@@ -490,7 +490,7 @@ fn same(expected: &Value, actual: &Value, path: &Path<'_>) -> Result<(), JsonErr
         }
         _ if expected == actual => Ok(()),
         _ => {
-            let message = format!("does not match the entry's text, which gives {expected}");
+            let message = format!("does not match the text, which gives {expected}");
             Err(path.error(message))
         }
     }
@@ -535,13 +535,7 @@ fn content(value: &Value, path: &Path<'_>) -> Result<DescriptionContent, JsonErr
             let [_, column, text, label, name, equipment, week, day] = object(value, path, keys)?;
             let column = whole(column, &path.key("column"))?;
             let text = string(text, &path.key("text"))?.to_owned();
-            let target = Reuse::new(
-                optional(label, &path.key("label"), string)?.map(str::to_owned),
-                string(name, &path.key("name"))?.to_owned(),
-                optional(equipment, &path.key("equipment"), string)?.map(str::to_owned),
-                optional(week, &path.key("week"), whole)?,
-                optional(day, &path.key("day"), whole)?,
-            );
+            let target = reuse([label, name, equipment, week, day], path)?;
             Ok(DescriptionContent::Reuse(DescriptionReuse::new(
                 target, text, column,
             )))
@@ -552,6 +546,19 @@ fn content(value: &Value, path: &Path<'_>) -> Result<DescriptionContent, JsonErr
             Err(kind_path.error(format!("unknown kind {kind:?}; expected {expected}")))
         }
     }
+}
+
+pub(crate) fn reuse(
+    [label, name, equipment, week, day]: [&Value; 5],
+    path: &Path<'_>,
+) -> Result<Reuse, JsonError> {
+    Ok(Reuse::new(
+        optional(label, &path.key("label"), string)?.map(str::to_owned),
+        string(name, &path.key("name"))?.to_owned(),
+        optional(equipment, &path.key("equipment"), string)?.map(str::to_owned),
+        optional(week, &path.key("week"), whole)?,
+        optional(day, &path.key("day"), whole)?,
+    ))
 }
 
 fn check_written_back(
@@ -713,7 +720,7 @@ pub(crate) fn string<'v>(value: &'v Value, path: &Path<'_>) -> Result<&'v str, J
     }
 }
 
-fn boolean(value: &Value, path: &Path<'_>) -> Result<bool, JsonError> {
+pub(crate) fn boolean(value: &Value, path: &Path<'_>) -> Result<bool, JsonError> {
     match value {
         Value::Bool(value) => Ok(*value),
         _ => Err(expected(path, "`true` or `false`", value)),
@@ -732,6 +739,27 @@ pub(crate) fn whole(value: &Value, path: &Path<'_>) -> Result<u32, JsonError> {
             number.as_str()
         );
         path.error(message)
+    })
+}
+
+pub(crate) fn ordinal(value: &Value, path: &Path<'_>) -> Result<u32, JsonError> {
+    match whole(value, path)? {
+        0 => Err(path.error("expected a number from 1, found 0")),
+        number => Ok(number),
+    }
+}
+
+pub(crate) fn signed(value: &Value, path: &Path<'_>) -> Result<i32, JsonError> {
+    let Value::Number(number) = value else {
+        return Err(expected(path, "a whole number", value));
+    };
+    let written = number.as_str();
+    let signed = written.parse().ok().filter(|_| written != "-0");
+    signed.ok_or_else(|| {
+        let (min, max) = (i32::MIN, i32::MAX);
+        path.error(format!(
+            "expected a whole number from {min} to {max}, found {written}"
+        ))
     })
 }
 
@@ -1465,13 +1493,13 @@ mod tests {
                 r#""name":"Bench Press""#,
                 r#""name":"Floor Press""#,
                 "header.variants[0].name",
-                r#"does not match the entry's text, which gives "Bench Press""#,
+                r#"does not match the text, which gives "Bench Press""#,
             ),
             (
                 r#""kind":"sets""#,
                 r#""kind":"overrides""#,
                 "sections[0].kind",
-                r#"does not match the entry's text, which gives "sets""#,
+                r#"does not match the text, which gives "sets""#,
             ),
             (
                 r#""equipment":"barbell""#,
@@ -1489,7 +1517,7 @@ mod tests {
                 r#""text":" 3x5 100kg""#,
                 r#""text":"3x5/ 100kg""#,
                 "sections",
-                "the entry's text gives 2 items here, not 1",
+                "the text gives 2 items here, not 1",
             ),
         ];
         for (from, to, path, message) in cases {
@@ -1579,7 +1607,7 @@ mod tests {
             error(&moved_alone),
             rejected(
                 "weeks[0].days[0].entries[0].span.end.line",
-                "does not match the entry's text, which gives 3"
+                "does not match the text, which gives 3"
             )
         );
     }

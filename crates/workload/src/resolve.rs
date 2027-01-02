@@ -5,8 +5,8 @@
 //! Submodules own individual passes: value validation (`validate`), repeat
 //! placement (`repeats`), reuse and section-wide overrides (`reuse`), per-line
 //! properties (`properties`), inheritance (`progressions`, `warmups`, and
-//! `descriptions`), set expansion (`sets`), and JSON serialization (`json`).
-//! `exercises` reads the exercise list from JSON.
+//! `descriptions`), value sources (`sources`), set expansion (`sets`), and JSON
+//! serialization (`json`). `exercises` reads the exercise list from JSON.
 //!
 //! # Rules
 //!
@@ -78,13 +78,16 @@ mod properties;
 mod repeats;
 mod reuse;
 mod sets;
+mod sources;
 mod validate;
 mod warmups;
 
+pub(crate) use json::{heading_description, set_variations};
 pub(crate) use progressions::Supplied;
-pub(crate) use reuse::LineSets;
+pub(crate) use reuse::{LineSets, reuse_in_effect};
 pub(crate) use sets::variations;
 pub use sets::{ResolvedSet, SetTimer, SetVariation};
+pub use sources::{Source, Sources};
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -95,10 +98,12 @@ use crate::diagnostic::Diagnostic;
 use crate::json::Value;
 use crate::model::json::{array, object};
 use crate::model::{Day, Entry, Heading, Location, Program, Section, Week};
-use crate::scan::{Trimmed, is_space_or_continuation, utf16_len};
+use crate::scan::{Trimmed, Uncompared, is_space_or_continuation, utf16_len};
 use crate::{CustomCall, Header, Progress, SectionKind, SetList, Variant};
+use descriptions::ResolvedDescription;
 use repeats::PerInstance;
 use reuse::Reused;
+use sources::Origin;
 
 /// Semantic constraints expected by the resolver when a diagnostic is reported.
 #[non_exhaustive]
@@ -332,6 +337,7 @@ impl<'p> ResolvedWeek<'p> {
 pub struct ResolvedDay<'p> {
     heading: &'p Heading,
     exercises: Vec<ResolvedExercise<'p>>,
+    templates: Uncompared<Vec<ResolvedExercise<'p>>>,
 }
 
 impl<'p> ResolvedDay<'p> {
@@ -344,6 +350,10 @@ impl<'p> ResolvedDay<'p> {
     /// documents. Template lines (`used: none`) are omitted.
     pub fn exercises(&self) -> &[ResolvedExercise<'p>] {
         &self.exercises
+    }
+
+    pub(crate) fn templates(&self) -> &[ResolvedExercise<'p>] {
+        &self.templates.0
     }
 
     /// The superset groups on this day, ordered by their first member.
@@ -442,7 +452,9 @@ pub struct ResolvedExercise<'p> {
     update: Option<Cow<'p, CustomCall>>,
     warmup: Warmup<'p>,
     description: Option<&'p str>,
+    description_reused_from: Option<&'p Entry>,
     superset: Option<&'p str>,
+    sources: Sources<'p>,
 }
 
 /// Provenance for an exercise that copies its progression through set reuse:
@@ -506,9 +518,22 @@ impl<'p> ResolvedExercise<'p> {
         self.description
     }
 
+    /// The entry that this exercise's description reuse finds, whether that
+    /// entry writes its description, inherits it, or has none. Returns `None`
+    /// if the description isn't a reuse, or if the reuse finds no entry.
+    pub fn description_reused_from(&self) -> Option<&'p Entry> {
+        self.description_reused_from
+    }
+
     /// The name of this exercise's superset group, if assigned.
     pub fn superset(&self) -> Option<&'p str> {
         self.superset
+    }
+
+    /// The sources of this exercise's sets, warmup, progression, and
+    /// description: the lines that write them.
+    pub fn sources(&self) -> &Sources<'p> {
+        &self.sources
     }
 
     pub(crate) fn identity(&self) -> &ExerciseKey {
@@ -550,11 +575,18 @@ pub fn resolve<'p>(program: &'p Program, exercises: &ExerciseList) -> Resolved<'
     let mut resolved: PerInstance<_> = (grid.instances.indexed().zip(outputs))
         .map(|((index, instance), (((own, progress), update), warmup))| {
             let line = &grid.lines[instance.line_index];
-            let Reused { target, set_lists } = own;
+            let Reused {
+                target,
+                set_lists,
+                origin: sets_origin,
+            } = own;
+            let (progress, progress_origin) = progress.unzip();
+            let (warmup, warmup_origin) = warmup.unzip();
+            let ResolvedDescription { text, reused_from } = descriptions[index];
+            let (description, description_origin) = text.unzip();
+            let source = |origin: Option<Origin>| Some(origin?.source(&grid, instance.line_index));
             let target_line = target.map(|target| grid.instances[target].line_index);
-            // An instance of a template exercise isn't shown.
-            let shown = !line.is_template_in(instance.week_index);
-            shown.then(|| ResolvedExercise {
+            Some(ResolvedExercise {
                 entry: line.entry,
                 header: line.header,
                 identity: ExerciseKey::of(line.header, exercises),
@@ -568,9 +600,16 @@ pub fn resolve<'p>(program: &'p Program, exercises: &ExerciseList) -> Resolved<'
                     here: copied.here,
                 }),
                 update,
-                warmup,
-                description: descriptions[index],
+                warmup: warmup.unwrap_or(Warmup::Default),
+                description,
+                description_reused_from: reused_from.map(|found| grid.lines[found].entry),
                 superset: lines[instance.line_index].superset,
+                sources: Sources {
+                    sets: source(sets_origin),
+                    warmup: source(warmup_origin),
+                    progression: source(progress_origin),
+                    description: source(description_origin),
+                },
             })
         })
         .collect();
@@ -578,10 +617,21 @@ pub fn resolve<'p>(program: &'p Program, exercises: &ExerciseList) -> Resolved<'
     for week in &grid.weeks {
         let mut days = Vec::with_capacity(week.days.len());
         for day in &week.days {
-            let shown = day.instances().filter_map(|index| resolved[index].take());
+            let (mut shown, mut templates) = (Vec::new(), Vec::new());
+            for index in day.instances() {
+                let instance = &grid.instances[index];
+                let line = &grid.lines[instance.line_index];
+                let placed = if line.is_template_in(instance.week_index) {
+                    &mut templates
+                } else {
+                    &mut shown
+                };
+                placed.extend(resolved[index].take());
+            }
             days.push(ResolvedDay {
                 heading: day.heading,
-                exercises: shown.collect(),
+                exercises: shown,
+                templates: Uncompared(templates),
             });
         }
         weeks.push(ResolvedWeek {
@@ -882,6 +932,35 @@ mod tests {
                 ),
             ],
         );
+    }
+
+    #[test]
+    fn a_day_keeps_its_templates_apart_from_what_it_shows() {
+        let source = "# Base\n## Heavy\nSquat / 1x1\nKeg Toss [1-2] / used: none / ...Squat[1:1]\n# Peak\n## Heavy\nLunge / 1x1\n";
+        let program = Program::from_tree(&parse(source).tree);
+        let resolved = resolve(&program, &known());
+        let names = |placed: &[ResolvedExercise<'_>]| -> Vec<_> {
+            let headers = placed.iter().map(|placed| placed.entry().header_text());
+            headers.map(|header| header.trim().to_owned()).collect()
+        };
+        let days = resolved.weeks().iter().flat_map(ResolvedWeek::days);
+        for (day, shown) in days.zip(["Squat", "Lunge"]) {
+            assert_eq!(names(day.exercises()), [shown]);
+            assert_eq!(names(day.templates()), ["Keg Toss [1-2]"]);
+            let reused = day.templates()[0].reused().map(Entry::header_text);
+            assert_eq!(reused, Some("Squat "));
+        }
+    }
+
+    #[test]
+    fn equal_days_can_keep_different_templates() {
+        let source = "# Base\n## Heavy\nSquat / 1x1\nKeg Toss / 1x1 / used: none\n";
+        let other = source.replace("Keg Toss / 1x1", "Keg Toss / 2x2");
+        let [program, other] = [source, &other].map(|text| Program::from_tree(&parse(text).tree));
+        let [resolved, other] = [&program, &other].map(|program| resolve(program, &known()));
+        let [day, other] = [&resolved, &other].map(|resolved| &resolved.weeks()[0].days()[0]);
+        assert_ne!(day.templates(), other.templates());
+        assert_eq!(day, other);
     }
 
     #[test]

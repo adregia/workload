@@ -1,0 +1,14 @@
+{
+  "rules": ["edit.repeated-line"],
+  "note": "Zercher Squat comes before Dip in every week, because each line keeps the place that it has in its own day.",
+  "diagnostics": [],
+  "exercises": ["Face Pull", "Dip", "Zercher Squat"],
+  "resolution": [],
+  "edits": [
+    {
+      "edit": { "kind": "move-week", "week": 3, "to": 1 },
+      "text": "# Three\n## Main\nZercher Squat[1-3] / 3x4\nDip[1-3] / 2x12\n# One\n## Main\nFace Pull / 2x20\n# Two\n## Main\n",
+      "errors": []
+    }
+  ]
+}

@@ -36,7 +36,7 @@ test:
 conformance:
     cargo test -p workload --test conformance --locked
 
-# Check program models, resolved programs, completed workouts, and athlete settings from the conformance cases and schema fixtures against `schemas/`.
+# Check program models, resolved programs, completed workouts, athlete settings, pieces of program text, and structure edits from the conformance cases and schema fixtures against `schemas/`.
 schema:
     cargo test -p workload --test schema --locked
 

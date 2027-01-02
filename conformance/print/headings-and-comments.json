@@ -1,0 +1,57 @@
+{
+  "rules": ["print.layout"],
+  "diagnostics": [],
+  "print": [
+    {
+      "piece": {
+        "kind": "description",
+        "above": "heading",
+        "current": false,
+        "content": { "kind": "text", "text": "Build up,\nthen rest." }
+      },
+      "text": "// Build up,\n// then rest."
+    },
+    { "piece": { "kind": "week", "name": "Block 1" }, "text": "# Block 1" },
+    { "piece": { "kind": "day", "name": "Upper" }, "text": "## Upper" },
+    { "piece": { "kind": "day", "name": "" }, "text": "##" },
+    {
+      "piece": { "kind": "note", "text": "Ask about the grip" },
+      "text": "/// Ask about the grip"
+    },
+    { "piece": { "kind": "note", "text": "" }, "text": "///" },
+    {
+      "piece": {
+        "kind": "description",
+        "above": "exercise",
+        "current": true,
+        "content": { "kind": "text", "text": "Elbows in.\n\n  Slow down." }
+      },
+      "text": "// ! Elbows in.\n//\n//   Slow down."
+    },
+    {
+      "piece": {
+        "kind": "description",
+        "above": "exercise",
+        "current": false,
+        "content": { "kind": "empty" }
+      },
+      "text": "//"
+    },
+    {
+      "piece": {
+        "kind": "description",
+        "above": "exercise",
+        "current": false,
+        "content": {
+          "kind": "reuse",
+          "label": null,
+          "name": "Row",
+          "equipment": null,
+          "week": null,
+          "day": 1
+        }
+      },
+      "text": "// ...Row[1]"
+    }
+  ]
+}

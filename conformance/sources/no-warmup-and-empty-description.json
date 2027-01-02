@@ -1,0 +1,80 @@
+{
+  "rules": ["sources.own"],
+  "diagnostics": [],
+  "exercises": [{ "name": "Deadlift", "equipment": "barbell" }],
+  "resolution": [],
+  "resolved": {
+    "weeks": [
+      {
+        "days": [
+          {
+            "exercises": [
+              {
+                "exercise": { "names": ["deadlift"] },
+                "sources": {
+                  "sets": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 4, "column": 0 },
+                      "end": { "line": 4, "column": 39 }
+                    }
+                  },
+                  "warmup": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 4, "column": 0 },
+                      "end": { "line": 4, "column": 39 }
+                    }
+                  },
+                  "progression": null,
+                  "description": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 4, "column": 0 },
+                      "end": { "line": 4, "column": 39 }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "days": [
+          {
+            "exercises": [
+              {
+                "exercise": { "names": ["deadlift"] },
+                "sources": {
+                  "sets": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 8, "column": 0 },
+                      "end": { "line": 8, "column": 34 }
+                    }
+                  },
+                  "warmup": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 8, "column": 0 },
+                      "end": { "line": 8, "column": 34 }
+                    }
+                  },
+                  "progression": null,
+                  "description": {
+                    "kind": "own",
+                    "span": {
+                      "start": { "line": 8, "column": 0 },
+                      "end": { "line": 8, "column": 34 }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

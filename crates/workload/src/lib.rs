@@ -11,13 +11,16 @@
 mod amount;
 mod annotation;
 mod diagnostic;
+mod edit;
 mod evaluate;
 mod exercise;
 mod header;
 pub mod json;
 mod lift;
 mod line;
+mod meaning;
 pub mod model;
+mod print;
 mod property;
 mod resolve;
 mod reuse;
@@ -31,6 +34,7 @@ mod write_back;
 
 pub use annotation::{Annotations, Description, DescriptionContent, DescriptionReuse, Note};
 pub use diagnostic::{Diagnostic, Expected};
+pub use edit::{EditExpected, StructureEdit, Weeks, edit_structure};
 pub use evaluate::{EvaluateError, EvaluateExpected};
 pub use exercise::{ExerciseExpected, ExerciseLine, Section, SectionKind};
 pub use header::{Header, HeaderExpected, Position, Variant, WeekRange};
@@ -38,6 +42,7 @@ pub use line::{
     Line, LineEnding, LineExpected, LineKind, Parse, ParseMode, Tree, parse, parse_with_mode,
 };
 pub use model::ProgramExpected;
+pub use print::print;
 pub use property::{
     CustomCall, CustomScript, DoubleProgression, Increment, LinearProgression, Progress, Property,
     PropertyExpected, PropertyValue, StateValue, StateVariable, SumProgression, SupersetGroup,
@@ -45,8 +50,8 @@ pub use property::{
 };
 pub use resolve::{
     Exercise, ExerciseList, ExerciseOrigin, ResolveExpected, Resolved, ResolvedDay,
-    ResolvedExercise, ResolvedSet, ResolvedWeek, SetTimer, SetVariation, Superset, Warmup,
-    WarmupLists, resolve,
+    ResolvedExercise, ResolvedSet, ResolvedWeek, SetTimer, SetVariation, Source, Sources, Superset,
+    Warmup, WarmupLists, resolve,
 };
 pub use reuse::{Reuse, ReuseExpected};
 pub use scan::NumberExpected;

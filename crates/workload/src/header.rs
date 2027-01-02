@@ -51,6 +51,10 @@
 //!   limit. Values exceeding 4294967295 (`u32::MAX`) are stored as that. (Our
 //!   own choice for the stored value. **(pending)** How upstream handles
 //!   them is open question 85.)
+//! - Formatting a header produces text that parses back to an equal value,
+//!   unless a label, name, or equipment starts with a `\`. (Our own choice.)
+//!   When there's no label, both an empty name and a name or equipment that
+//!   contains a `:` print with `: ` before the name.
 
 use crate::diagnostic::Expected;
 use crate::scan::{Cursor, NumberExpected, STANDALONE, SyntaxError, Trimmed};
@@ -89,9 +93,9 @@ impl fmt::Display for HeaderExpected {
 /// where it's placed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Header {
-    label: Option<String>,
-    variants: Vec<Variant>,
-    position: Option<Position>,
+    pub(crate) label: Option<String>,
+    pub(crate) variants: Vec<Variant>,
+    pub(crate) position: Option<Position>,
 }
 
 impl Header {
@@ -112,12 +116,39 @@ impl Header {
     }
 }
 
+impl fmt::Display for Header {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut label = self.label.as_deref();
+        let variants = self.variants.iter().map(|variant| {
+            let mark = if variant.current { "!" } else { "" };
+            let equipment = variant.equipment.as_ref();
+            let equipment = equipment.map_or(String::new(), |equipment| format!(", {equipment}"));
+            let exercise = format!("{}{equipment}", variant.name);
+            let label = match label.take() {
+                Some(label) => format!("{label}: "),
+                None if variant.name.is_empty() || exercise.contains(':') => ": ".to_owned(),
+                None => String::new(),
+            };
+            format!("{mark}{label}{exercise}")
+        });
+        let variants: Vec<_> = variants.collect();
+        let position = self.position.map_or(String::new(), |position| {
+            let order = position.order.map(|order| order.to_string());
+            let weeks = position.weeks;
+            let weeks = weeks.map(|weeks| format!("{}-{}", weeks.first, weeks.last));
+            let items: Vec<_> = [order, weeks].into_iter().flatten().collect();
+            format!(" [{}]", items.join(", "))
+        });
+        write!(f, "{}{position}", variants.join(" | "))
+    }
+}
+
 /// A single exercise variant within a header, as written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Variant {
-    name: String,
-    equipment: Option<String>,
-    current: bool,
+    pub(crate) name: String,
+    pub(crate) equipment: Option<String>,
+    pub(crate) current: bool,
 }
 
 impl Variant {
@@ -142,8 +173,8 @@ impl Variant {
 /// week range across which it repeats, or both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Position {
-    order: Option<u32>,
-    weeks: Option<WeekRange>,
+    pub(crate) order: Option<u32>,
+    pub(crate) weeks: Option<WeekRange>,
 }
 
 impl Position {
@@ -161,8 +192,8 @@ impl Position {
 /// An inclusive range of weeks, as written in a position bracket.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WeekRange {
-    first: u32,
-    last: u32,
+    pub(crate) first: u32,
+    pub(crate) last: u32,
 }
 
 impl WeekRange {
@@ -256,6 +287,8 @@ fn variant(text: &str, start: usize, end: usize) -> Result<(Option<String>, Vari
     };
     Ok((label, variant))
 }
+
+pub(crate) const SATURATED_NUMBER: u32 = u32::MAX;
 
 pub(crate) const NOT_IN_NAME: [char; 10] = ['/', '{', '}', '(', ')', '#', '[', ']', '|', '!'];
 
@@ -356,7 +389,7 @@ fn saturating(c: &mut Cursor<'_>, missing: impl Into<Expected>) -> Result<u32, S
     if !digits.bytes().all(|byte| byte.is_ascii_digit()) {
         return Err(c.error_at(start, NumberExpected::WholeNumber));
     }
-    Ok(digits.parse().unwrap_or(u32::MAX))
+    Ok(digits.parse().unwrap_or(SATURATED_NUMBER))
 }
 
 #[cfg(test)]
@@ -419,7 +452,7 @@ mod tests {
                     &["top, set: Row | Curl, band"],
                 ),
                 (": Hip Thrust", &["Hip Thrust"]),
-                (":", &[""]),
+                (":", &[": "]),
                 ("a: b: Row", &["a: b: Row"]),
                 (
                     "Row [1]: Curl",
@@ -663,8 +696,8 @@ mod tests {
                     "\u{a0}top\u{feff}:\u{b}Drag\u{2003},\u{a0}sled\u{feff}| Push\u{a0}[2] / 2x9",
                     &["top: Drag, sled | Push [2] / sets 2x9"],
                 ),
-                ("\u{a0}", &[""]),
-                ("\u{a0} / 2x9", &[" / sets 2x9"]),
+                ("\u{a0}", &[": "]),
+                ("\u{a0} / 2x9", &[":  / sets 2x9"]),
                 ("\u{85}Drag\u{85} / 2x9", &["\u{85}Drag\u{85} / sets 2x9"]),
                 (
                     "Drag [\u{a0}1] / 2x9",
@@ -690,10 +723,13 @@ mod tests {
             &[
                 (": Drag / 2x9", &["Drag / sets 2x9"]),
                 (" :Drag", &["Drag"]),
+                (": Drag, a:b", &[": Drag, a:b"]),
+                ("Drag | top: a: b", &["Drag | : a: b"]),
+                (": , band", &[": , band"]),
                 ("top: : Drag", &["top: : Drag"]),
                 ("top: / 2x9", &["top:  / sets 2x9"]),
                 ("top:", &["top: "]),
-                (":", &[""]),
+                (":", &[": "]),
                 ("Drag | : Sled / 2x9", &["Drag | Sled / sets 2x9"]),
             ],
         );
@@ -730,7 +766,7 @@ mod tests {
                     " / 2x9",
                     &["invalid / sets 2x9", "1:1 \"/\" => Header(ExerciseName)"],
                 ),
-                ("Drag |\u{a0}", &["Drag | "]),
+                ("Drag |\u{a0}", &["Drag | : "]),
             ],
         );
     }

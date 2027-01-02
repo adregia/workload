@@ -1065,6 +1065,23 @@ mod tests {
         );
     }
 
+    fn check_printed_header(source: &str, header: &Header) {
+        let exercises = header.variants().iter();
+        let exercises = exercises.flat_map(|variant| [Some(variant.name()), variant.equipment()]);
+        let mut texts = exercises.chain([header.label()]).flatten();
+        if texts.any(|text| text.starts_with('\\')) {
+            return;
+        }
+        let printed = header.to_string();
+        let parse = parse(&printed);
+        let line = parse.tree.lines()[0].exercise().unwrap();
+        assert_eq!(
+            line.header(),
+            Some(header),
+            "{source:?} printed {printed:?}"
+        );
+    }
+
     fn check_line(source: &str) {
         let parse = parse(source);
         let mut invalid = 0;
@@ -1079,6 +1096,9 @@ mod tests {
                 assert_each_backslash_ends_its_physical_line(source, sections);
             }
             invalid += usize::from(exercise.header().is_none());
+            if let Some(header) = exercise.header() {
+                check_printed_header(source, header);
+            }
             for section in exercise.sections() {
                 invalid += usize::from(section.kind() == &SectionKind::Invalid);
                 check_printed(source, section.kind());

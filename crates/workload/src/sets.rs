@@ -531,9 +531,9 @@ impl fmt::Display for SetGroup {
 /// The rep specification for each set in a group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Reps {
-    min: u32,
-    max: Option<u32>,
-    amrap: bool,
+    pub(crate) min: u32,
+    pub(crate) max: Option<u32>,
+    pub(crate) amrap: bool,
 }
 
 impl Reps {
@@ -653,7 +653,7 @@ pub enum LoadUnit {
 }
 
 impl LoadUnit {
-    const ALL: [Self; 3] = [Self::Pounds, Self::Kilograms, Self::Percent];
+    pub(crate) const ALL: [Self; 3] = [Self::Pounds, Self::Kilograms, Self::Percent];
 
     pub(crate) fn as_str(self) -> &'static str {
         match self {
@@ -673,8 +673,8 @@ impl fmt::Display for LoadUnit {
 /// A rate of perceived exertion (RPE).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rpe {
-    value: Option<Decimal>,
-    log: bool,
+    pub(crate) value: Option<Decimal>,
+    pub(crate) log: bool,
 }
 
 impl Rpe {
@@ -700,9 +700,9 @@ impl fmt::Display for Rpe {
 /// A set timer specifying set duration and post-set rest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Timer {
-    seconds: u32,
-    count_up: bool,
-    rest: Option<u32>,
+    pub(crate) seconds: u32,
+    pub(crate) count_up: bool,
+    pub(crate) rest: Option<u32>,
 }
 
 impl Timer {

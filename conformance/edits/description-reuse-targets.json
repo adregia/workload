@@ -1,0 +1,27 @@
+{
+  "rules": ["edit.description-reuse"],
+  "note": "Week 1 has two days with Zercher Squat, and the line of its second day repeats into week 2.",
+  "diagnostics": [],
+  "exercises": ["Zercher Squat", "Dip", "Face Pull", "Sled Push"],
+  "resolution": [],
+  "edits": [
+    {
+      "edit": { "kind": "move-day", "week": "every", "day": 1, "to": 2 },
+      "text": "# One\n## Extra\n// Sit back.\nZercher Squat[1-2] / 2x6\n## Main\nZercher Squat / 3x4\n## Last\n// ...Zercher Squat[2]\nDip / 2x12\n// ...Zercher Squat[1]\nFace Pull / 2x20\n# Two\n## Extra\n## Main\n## Last\n// ...Zercher Squat[1:2]\nSled Push / 2x3\n// ...Zercher Squat\nDip / 2x10\n",
+      "errors": []
+    },
+    {
+      "edit": { "kind": "remove-day", "week": 2, "day": 2 },
+      "text": "# One\n## Main\nZercher Squat / 3x4\n## Extra\n// Sit back.\nZercher Squat / 2x6\n## Last\n// ...Zercher Squat\nDip / 2x12\n// ...Zercher Squat[2]\nFace Pull / 2x20\n# Two\n## Main\n## Last\n// ...Zercher Squat[1:1]\nSled Push / 2x3\n// ...Zercher Squat[1:2]\nDip / 2x10\n",
+      "errors": []
+    },
+    {
+      "edit": { "kind": "remove-day", "week": "every", "day": 1 },
+      "text": null,
+      "errors": [
+        { "line": 8, "column": 3, "found": "...Zercher Squat", "expected": "edit.reuse-target-kept", "week": 1 },
+        { "line": 16, "column": 3, "found": "...Zercher Squat[1:1]", "expected": "edit.reuse-target-kept" }
+      ]
+    }
+  ]
+}
