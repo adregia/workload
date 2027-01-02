@@ -14,6 +14,7 @@ mod diagnostic;
 mod edit;
 mod evaluate;
 mod exercise;
+mod format;
 mod header;
 pub mod json;
 mod lift;
@@ -37,6 +38,7 @@ pub use diagnostic::{Diagnostic, Expected};
 pub use edit::{EditExpected, StructureEdit, Weeks, edit_structure};
 pub use evaluate::{EvaluateError, EvaluateExpected};
 pub use exercise::{ExerciseExpected, ExerciseLine, Section, SectionKind};
+pub use format::format;
 pub use header::{Header, HeaderExpected, Position, Variant, WeekRange};
 pub use line::{
     Line, LineEnding, LineExpected, LineKind, Parse, ParseMode, Tree, parse, parse_with_mode,

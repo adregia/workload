@@ -1,9 +1,10 @@
 # workload-uniffi
 
-The parser, resolver, printer, and structure editor of [Workload](https://github.com/adregia/workload), a language for training
-programs that's compatible with Liftoscript, for React Native and the Web. An app calls the same
-functions on every platform. iOS and Android run native code, and browsers and Node.js run
-WebAssembly. TypeScript types are included.
+The parser, resolver, printer, structure editor, formatter, and write-back engine of
+[Workload](https://github.com/adregia/workload), a language for training programs that's compatible
+with Liftoscript, for React Native and the Web. An app calls the same functions on every platform.
+iOS and Android run native code, and browsers and Node.js run WebAssembly. TypeScript types are
+included.
 
 Its [example app](https://github.com/adregia/workload/tree/main/crates/workload-uniffi/example)
 gets the same results on an Android emulator, on an iPhone simulator, and in Chromium as in Node.js.
@@ -22,13 +23,13 @@ An Expo app also needs the steps in [In an Expo app](#in-an-expo-app).
 ## Usage
 
 ```js
-import init, { editStructure, parse, print, resolve } from "workload-uniffi";
+import init, { editStructure, format, parse, print, resolve, writeBack } from "workload-uniffi";
 
 await init(); // Await it once, before the first call.
 
 const text = `# Deload
 ## Legs
-Step Up / 3x12 20kg
+Step Up / 3x12 20kg / progress: lp(2.5kg)
 `;
 
 const { program, errors } = parse(text);
@@ -45,6 +46,13 @@ console.log(print({ kind: "week", name: "Peak" }).text); // "# Peak"
 
 const peak = { kind: "insert-week", at: 2, name: "Peak", days: ["Legs"] };
 console.log(editStructure(text, exercises, peak).text); // The program with a second week
+
+console.log(format("#Deload\n##Legs\nStep Up/3x12").text); // "# Deload\n## Legs\nStep Up / 3x12\n"
+
+const [stepUp] = resolved.weeks[0].days[0].exercises;
+const sets = [1, 2, 3].map((set) => ({ variation: 1, set, reps: 12, weight: null, rpe: null }));
+const workout = { week: 1, day: 1, exercises: [{ exercise: stepUp.exercise, sets }] };
+console.log(writeBack(text, exercises, workout).text); // The program with 22.5kg in place of 20kg
 ```
 
 ### `init(source?)`
@@ -134,6 +142,79 @@ be edited. A script (`{~ ... ~}`) that reads a week or day number is neither che
 `editStructure` throws a `TypeError` only when the text isn't a string, or the exercise list or the edit
 doesn't fit its format.
 
+### `format(text, options?)`
+
+Lays out the entire program consistently, without changing what it means. Returns `{ text, errors }`, where
+`text` is the formatted program and `errors` is empty. When the program has syntax or structure errors, `text`
+is `null` and `errors` holds them, as [`parse`](#parsetext-options) returns them.
+
+```js
+format("#Deload\n\n\n##Legs\n  Step Up/3x12 20kg").text; // "# Deload\n\n## Legs\nStep Up / 3x12 20kg\n"
+```
+
+It follows the same [rules](https://github.com/adregia/workload#format-rules) as the `workload format`
+command, and formatting its result again returns the same text.
+
+### `writeBack(text, exercises, workout, settings?, options?)`
+
+Writes a completed workout back into the program: each performed exercise's progression (`lp`, `dp`, or
+`sum`) changes the weights, reps, and counters that the program gives the exercise. Returns
+`{ text, edits, errors }`. `text` is the entire rewritten program, and it's always present.
+
+`workout` holds what the athlete did in one session. It names its week, day, exercises, and sets as the
+resolved program does, so each `exercise` is the `exercise` of a resolved exercise:
+
+```js
+const text = "# Deload 🏔\n## Legs\nStep Up / 1x12 20kg / progress: lp(2.5kg)\n";
+const [stepUp] = resolve(text, exercises).resolved.weeks[0].days[0].exercises;
+const sets = [{ variation: 1, set: 1, reps: 12, weight: null, rpe: null }];
+const workout = { week: 1, day: 1, exercises: [{ exercise: stepUp.exercise, sets }] };
+
+const written = writeBack(text, exercises, workout);
+written.text; // "# Deload 🏔\n## Legs\nStep Up / 1x12 22.5kg / progress: lp(2.5kg)\n"
+written.edits; // [{ before: { start: 35, end: 39 }, after: { start: 35, end: 41 } }]
+text.slice(35, 39); // "20kg"
+written.text.slice(35, 41); // "22.5kg"
+```
+
+`edits` lists the changes in source order, so that an editor can apply or highlight them. `before` is a range
+of the original text, and `after` is the range of `text` that replaced it, both in UTF-16 code units.
+Everything outside these ranges stays as written.
+
+`settings` holds the athlete's unit, along with the one-rep max and the rounding increment of each exercise:
+
+```js
+const settings = {
+  unit: "kg",
+  exercises: [
+    {
+      name: "step up",
+      equipment: "dumbbell",
+      oneRepMax: { amount: "50", unit: "kg" },
+      rounding: "2.5",
+    },
+  ],
+};
+const percent = "# Deload\n## Legs\nStep Up / 1x12 80% / progress: lp(5kg)\n";
+writeBack(percent, exercises, workout, settings).text; // "# Deload\n## Legs\nStep Up / 1x12 45kg / progress: lp(5kg)\n"
+writeBack(percent, exercises, workout).errors[0].path; // "exercises[0]"
+```
+
+Pass the settings whenever the athlete has them, because they change what's written and not only what's
+possible. With a rounding increment, a progression works from the weights that the athlete can load, so the
+same workout can give a different weight with the settings than without them, and neither result has an error.
+Without the settings, a change that needs them (a percentage, a weight in another unit, or an increase or a
+decrease in `kg` that isn't a multiple of `0.5kg`) is an error, and its exercise stays unchanged.
+
+Each of `errors` is `{ path, expected }`, where `path` is the location in the workout, such as
+`exercises[0].sets[2].set`. An exercise with an error is skipped, and the others are still written back. A
+program that lacks the workout's week or day, or that has errors itself (reported as one error with an empty
+`path`), is returned unchanged.
+
+`writeBack` throws a `TypeError` only when the text isn't a string, or the exercise list, the workout, or the
+settings don't fit their format. The types `CompletedWorkout` and `AthleteSettings` describe the last two:
+every key is required, and `null` stands for an absent value.
+
 ### Options
 
 `{ mode: "extended" }` accepts front matter at the start of a program. The default mode is `"strict"`.
@@ -146,9 +227,10 @@ UTF-16 code units, which is how JavaScript indexes strings. `found` is empty at 
 
 ### Types
 
-The package exports the types `Program`, `Resolved`, `Piece`, `StructureEdit`, `PieceError`, `Diagnostic`,
-`ExerciseList`, and `Options`. The types nested in the first four are in `ProgramTypes`, `ResolvedTypes`,
-and `BuilderTypes`, such as `ProgramTypes.Section`.
+The package exports the types `Program`, `Resolved`, `Piece`, `StructureEdit`, `CompletedWorkout`,
+`AthleteSettings`, `PieceError`, `TextEdit`, `WorkoutError`, `Diagnostic`, `ExerciseList`, and `Options`. The
+types nested in the first six are in `ProgramTypes`, `ResolvedTypes`, `BuilderTypes`, `WorkoutTypes`, and
+`SettingsTypes`, such as `ProgramTypes.Section`.
 Every union of objects has a `kind` to narrow on, except `ResolvedTypes.Address`.
 
 ## In an Expo app
@@ -201,17 +283,17 @@ library.
 
 Git ignores everything that these commands generate:
 
-| Path                                                   | Contents                                                        |
-| ------------------------------------------------------ | --------------------------------------------------------------- |
-| `dist/web`                                             | The bindings for the Web, and the `.wasm` file                  |
-| `dist/native`                                          | The bindings for React Native, and the code that installs them  |
-| `android`, `ios`, `cpp`, `WorkloadUniffi.podspec`      | The Turbo Module that connects React Native to the Rust library |
-| `android/src/main/jniLibs`                             | The Rust library for Android                                    |
-| `WorkloadUniffiFramework.xcframework`                  | The Rust library for iOS                                        |
-| `dist/{program,resolved,builder}.d.ts`                 | The types generated from `schemas/`                             |
-| `api.js`, `index.js`, `api.d.ts`, `index.d.ts`         | `api.ts` and `index.ts` compiled, and their types               |
-| `LICENSE-APACHE`, `LICENSE-MIT`                        | Copies of the repository's license files                        |
-| `../workload-uniffi-web/src/workload_uniffi_module.rs` | The Rust code that the bindings for the Web call                |
+| Path                                                    | Contents                                                        |
+| ------------------------------------------------------- | --------------------------------------------------------------- |
+| `dist/web`                                              | The bindings for the Web, and the `.wasm` file                  |
+| `dist/native`                                           | The bindings for React Native, and the code that installs them  |
+| `android`, `ios`, `cpp`, `WorkloadUniffi.podspec`       | The Turbo Module that connects React Native to the Rust library |
+| `android/src/main/jniLibs`                              | The Rust library for Android                                    |
+| `WorkloadUniffiFramework.xcframework`                   | The Rust library for iOS                                        |
+| `dist/{program,resolved,builder,workout,settings}.d.ts` | The types generated from `schemas/`                             |
+| `api.js`, `index.js`, `api.d.ts`, `index.d.ts`          | `api.ts` and `index.ts` compiled, and their types               |
+| `LICENSE-APACHE`, `LICENSE-MIT`                         | Copies of the repository's license files                        |
+| `../workload-uniffi-web/src/workload_uniffi_module.rs`  | The Rust code that the bindings for the Web call                |
 
 ## License
 

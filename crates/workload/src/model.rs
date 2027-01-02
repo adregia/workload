@@ -81,8 +81,8 @@ use crate::annotation::Annotations;
 use crate::diagnostic::Locator;
 use crate::scan::{Trimmed, utf16_len};
 use crate::{
-    DescriptionContent, Diagnostic, ExerciseLine, Header, Line, LineEnding, LineKind, SectionKind,
-    Tree,
+    DescriptionContent, Diagnostic, ExerciseLine, Header, Line, LineEnding, LineKind, ParseMode,
+    SectionKind, Tree,
 };
 
 /// Structural elements expected by the program model when an error occurs.
@@ -194,6 +194,19 @@ impl Program {
             front_matter,
             weeks,
         }
+    }
+
+    /// Parses program text into its model, along with its syntax and structure
+    /// errors in source order. The model is returned even when there are errors.
+    /// Where a syntax error and a structure error share a position, the syntax
+    /// error comes first.
+    pub fn parse(source: &str, mode: ParseMode) -> (Self, Vec<Diagnostic>) {
+        let parse = crate::parse_with_mode(source, mode);
+        let program = Self::from_tree(&parse.tree);
+        let mut errors = parse.errors;
+        errors.extend(program.structure_errors());
+        errors.sort_by_key(|error| (error.line, error.column));
+        (program, errors)
     }
 
     /// Builds a program model from the lines of a parsed syntax tree. Syntax
@@ -1135,6 +1148,23 @@ mod tests {
             expected: ProgramExpected::DayLine.into(),
             week: None,
         }
+    }
+
+    #[test]
+    fn program_text_parses_into_its_model_with_syntax_errors_before_structure_errors() {
+        let source = "/ 3x8\n# Base\nSled Pull / 2x\n";
+        let (program, errors) = Program::parse(source, ParseMode::Strict);
+        assert_eq!(program, self::program(source));
+        let errors = errors.iter().map(ToString::to_string);
+        assert_eq!(
+            errors.collect::<Vec<_>>(),
+            [
+                "line 1, column 0: expected an exercise name, found `/`",
+                "line 1, column 0: expected a day line above the exercise line, in the same week, found `/ 3x8`",
+                "line 3, column 0: expected a day line above the exercise line, in the same week, found `Sled Pull / 2x`",
+                "line 3, column 14: expected a whole number, found the end of the line",
+            ]
+        );
     }
 
     #[test]

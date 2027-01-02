@@ -1,7 +1,7 @@
 # workload-uniffi example
 
 A throwaway Expo app that proves `workload-uniffi` on each platform. It isn't a starting point for a real app. It calls
-`parse` and `resolve` with the same code on every platform, then shows and prints what they return.
+every function of the package with the same code on every platform, then shows and prints what they return.
 
 `prove.mjs` installs the package from the tarball that `npm pack` makes, builds the app, and runs it. It
 fails unless the app prints exactly what the package returns in Node.js. Run it from the repository's root:

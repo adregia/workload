@@ -57,7 +57,8 @@ tool, and an npm package for React Native and the Web.
 >   each retaining its source span. `Program::structure_errors` reports
 >   structural violations (exercise lines without a preceding day line in their
 >   week, and day lines without a preceding week line) once for each run of
->   them.
+>   them. `Program::parse` builds the model directly from program text, and
+>   returns the syntax and structure errors together in source order.
 > - `Program::to_json` serializes the model to JSON, and `Program::from_json`
 >   deserializes and strictly validates it. The format is defined in
 >   `schemas/program.schema.json`.
@@ -123,6 +124,9 @@ tool, and an npm package for React Native and the Web.
 >   resolves the edited text and compares it with the original before returning
 >   it. If the meaning of anything that the edit keeps would change, it reports
 >   the reasons instead.
+> - `workload::format` lays out a program's text consistently without changing
+>   what it means (see [Format rules](#format-rules)). A program with syntax or
+>   structure errors isn't formatted; its errors are returned instead.
 > - `workload::json` provides `Value`, the model's JSON representation,
 >   along with `json::parse` for parsing JSON text.
 > - [docs/guide.md](docs/guide.md) provides an example-led, user-facing guide to
@@ -141,8 +145,8 @@ tool, and an npm package for React Native and the Web.
 > ["Oracle" runs](#oracle-runs)). The [command-line tool](#command-line-tool)
 > validates program files, formats them, and converts them to JSON. The
 > [React Native and Web package](#react-native-and-web-package) runs the
-> parser, the resolver, the printer, and the structure editor on iOS, Android,
-> and the Web.
+> parser, the resolver, the printer, the structure editor, the formatter, and
+> write-back on iOS, Android, and the Web.
 
 ## Command-line tool
 
@@ -266,12 +270,16 @@ equipment.
 `format --check` changes no files. It prints the path of each file that `format`
 would change, one per line.
 
+`workload::format` applies the same rules in the library, as does `format` in the
+[React Native and Web package](#react-native-and-web-package).
+
 ## React Native and Web package
 
 `crates/workload-uniffi` builds the npm package `workload-uniffi`: the parser,
-the resolver, the printer, and the structure editor for apps that run on iOS,
-Android, and the Web, with TypeScript types generated from `schemas/`. iOS and
-Android run native code, and browsers and Node.js run WebAssembly.
+the resolver, the printer, the structure editor, the formatter, and write-back
+for apps that run on iOS, Android, and the Web, with TypeScript types generated
+from `schemas/`. iOS and Android run native code, and browsers and Node.js run
+WebAssembly.
 [UniFFI](https://mozilla.github.io/uniffi-rs/) and
 [uniffi-bindgen-react-native](https://github.com/jhugman/uniffi-bindgen-react-native)
 generate its bindings. It isn't on npm yet, and `"private": true` in its

@@ -5,18 +5,24 @@
 
 use std::error::Error;
 use std::fmt;
+use std::ops::Range;
 
 use workload::json::{self, Object, Value};
 use workload::model::Program;
-use workload::{Diagnostic, ExerciseList, ParseMode, StructureEdit};
+use workload::{
+    AthleteSettings, CompletedWorkout, Diagnostic, EvaluateError, ExerciseList, ParseMode,
+    StructureEdit, WriteBack,
+};
 
 uniffi::setup_scaffolding!();
 
-/// Why a function can't use an exercise list or an edit.
+/// Why a function can't use an exercise list, an edit, a completed workout, or
+/// an athlete's settings.
 #[derive(Debug, PartialEq, Eq, uniffi::Error)]
 pub enum InputError {
-    /// The input isn't JSON text in the format that [`ExerciseList::from_json`]
-    /// or [`StructureEdit::from_json`] reads.
+    /// The input isn't JSON text in the format that [`ExerciseList::from_json`],
+    /// [`StructureEdit::from_json`], [`CompletedWorkout::from_json`], or
+    /// [`AthleteSettings::from_json`] reads.
     Unusable {
         /// The position of the problem, what was expected, and what was found.
         message: String,
@@ -40,7 +46,7 @@ impl Error for InputError {}
 /// partly written. `errors` holds the syntax and structure errors in source order.
 #[uniffi::export]
 pub fn parse(text: String, extended: bool) -> String {
-    let (program, errors) = read(&text, extended);
+    let (program, errors) = Program::parse(&text, mode(extended));
     result("program", program.to_json(), &errors)
 }
 
@@ -59,7 +65,7 @@ pub fn parse(text: String, extended: bool) -> String {
 #[uniffi::export]
 pub fn resolve(text: String, exercises: String, extended: bool) -> Result<String, InputError> {
     let exercises = exercise_list(&exercises)?;
-    let (program, errors) = read(&text, extended);
+    let (program, errors) = Program::parse(&text, mode(extended));
     if !errors.is_empty() {
         return Ok(result("resolved", Value::Null, &errors));
     }
@@ -116,10 +122,70 @@ pub fn edit_structure(
     let tree = workload::parse_with_mode(&text, mode(extended)).tree;
     let program = Program::from_tree(&tree);
     let resolved = workload::resolve(&program, &exercises);
-    Ok(match workload::edit_structure(&tree, &resolved, &edit) {
-        Ok(edited) => result("text", edited.into(), &[]),
-        Err(errors) => result("text", Value::Null, &errors),
-    })
+    let edited = workload::edit_structure(&tree, &resolved, &edit);
+    Ok(text_or_errors(edited))
+}
+
+/// Lays out a program's text consistently and returns
+/// `{"text": string | null, "errors": [Diagnostic]}` as JSON text.
+///
+/// `text` is the entire formatted program. When the program has syntax or
+/// structure errors, `text` is `null` and `errors` holds them in source order
+/// (see [`workload::format`]).
+#[uniffi::export]
+pub fn format(text: String, extended: bool) -> String {
+    let tree = workload::parse_with_mode(&text, mode(extended)).tree;
+    text_or_errors(workload::format(&tree))
+}
+
+/// Writes a completed workout back into a program's text and returns
+/// `{"text": string, "edits": [Edit], "errors": [{"path": string, "expected": string}]}`
+/// as JSON text.
+///
+/// `workout` is JSON text in the format of
+/// `schemas/completed-workout.schema.json`. `settings` is JSON text in the format
+/// of `schemas/athlete-settings.schema.json`, or `null` for no settings.
+///
+/// `text` is the entire rewritten program. It's present even when there are
+/// errors, because an exercise that can't be written back is skipped and leaves
+/// the program unchanged (see [`workload::write_back`]). Each of `errors` holds
+/// the JSON path of a problem in the workout.
+///
+/// Each edit is `{"before": {"start", "end"}, "after": {"start", "end"}}`: the
+/// replaced range of the original text and its replacement in the rewritten
+/// text, in source order and in UTF-16 code units.
+///
+/// # Errors
+///
+/// Returns [`InputError::Unusable`] when `exercises`, `workout`, or `settings`
+/// isn't JSON text in the format that [`ExerciseList::from_json`],
+/// [`CompletedWorkout::from_json`], or [`AthleteSettings::from_json`] reads.
+#[uniffi::export]
+pub fn write_back(
+    text: String,
+    exercises: String,
+    workout: String,
+    settings: String,
+    extended: bool,
+) -> Result<String, InputError> {
+    let exercises = exercise_list(&exercises)?;
+    let workout = json::parse(&workout).map_err(|error| unusable(&error))?;
+    let workout = CompletedWorkout::from_json(&workout).map_err(|error| unusable(&error))?;
+    let settings = match json::parse(&settings).map_err(|error| unusable(&error))? {
+        Value::Null => None,
+        settings => Some(AthleteSettings::from_json(&settings).map_err(|error| unusable(&error))?),
+    };
+    let tree = workload::parse_with_mode(&text, mode(extended)).tree;
+    let program = Program::from_tree(&tree);
+    let resolved = workload::resolve(&program, &exercises);
+    let written = workload::write_back(&tree, &resolved, &workout, settings.as_ref());
+    let errors = written.errors.iter().map(workout_error).collect();
+    Ok(object([
+        ("text", written.text().into()),
+        ("edits", edits(&text, &written)),
+        ("errors", Value::Array(errors)),
+    ])
+    .to_string())
 }
 
 fn exercise_list(text: &str) -> Result<ExerciseList, InputError> {
@@ -141,13 +207,11 @@ fn mode(extended: bool) -> ParseMode {
     }
 }
 
-fn read(text: &str, extended: bool) -> (Program, Vec<Diagnostic>) {
-    let parse = workload::parse_with_mode(text, mode(extended));
-    let program = Program::from_tree(&parse.tree);
-    let mut errors = parse.errors;
-    errors.extend(program.structure_errors());
-    errors.sort_by_key(|error| (error.line, error.column));
-    (program, errors)
+fn text_or_errors(outcome: Result<String, Vec<Diagnostic>>) -> String {
+    match outcome {
+        Ok(text) => result("text", text.into(), &[]),
+        Err(errors) => result("text", Value::Null, &errors),
+    }
 }
 
 fn result(key: &str, value: Value, errors: &[Diagnostic]) -> String {
@@ -163,6 +227,54 @@ fn diagnostic(error: &Diagnostic) -> Value {
         ("expected", error.expected.to_string().into()),
         ("week", error.week.into()),
     ])
+}
+
+fn workout_error(error: &EvaluateError) -> Value {
+    object([
+        ("path", error.path.as_str().into()),
+        ("expected", error.expected.to_string().into()),
+    ])
+}
+
+fn edits(original: &str, written: &WriteBack) -> Value {
+    let mut before = Utf16::new(original);
+    let mut after = Utf16::new(written.text());
+    let edits = written.edits().iter().map(|edit| {
+        object([
+            ("before", before.range(edit.before())),
+            ("after", after.range(edit.after())),
+        ])
+    });
+    Value::Array(edits.collect())
+}
+
+/// Converts byte offsets in a text to UTF-16 code units. The offsets must come
+/// in ascending order, as those of [`WriteBack::edits`] do, so that the text is
+/// counted only once.
+struct Utf16<'a> {
+    text: &'a str,
+    bytes: usize,
+    units: usize,
+}
+
+impl<'a> Utf16<'a> {
+    fn new(text: &'a str) -> Self {
+        Self {
+            text,
+            bytes: 0,
+            units: 0,
+        }
+    }
+
+    fn range(&mut self, range: Range<usize>) -> Value {
+        let mut offset = |bytes| {
+            let passed = &self.text[self.bytes..bytes];
+            self.units += passed.encode_utf16().count();
+            self.bytes = bytes;
+            Value::from(self.units)
+        };
+        object([("start", offset(range.start)), ("end", offset(range.end))])
+    }
 }
 
 fn object<const N: usize>(fields: [(&str, Value); N]) -> Value {
@@ -324,6 +436,81 @@ mod tests {
             let refused =
                 edit_structure(String::new(), exercises.to_owned(), edit.to_owned(), false);
             assert_eq!(refused.expect_err(edit).to_string(), message);
+        }
+    }
+
+    #[test]
+    fn format_gives_the_formatted_text_or_the_syntax_and_structure_errors() {
+        let text = "---\n---\n\n\n#Peak\n##Legs\nStep Up/3x12\n";
+        let formatted = format(text.to_owned(), true);
+        let expected =
+            r###"{"text":"---\n---\n\n# Peak\n## Legs\nStep Up / 3x12\n","errors":[]}"###;
+        assert_eq!(formatted, expected);
+        for refused in [text, "# Deload\nStep Up 🦵/2x\n## Legs\nStep Up/3x12 20q\n"] {
+            let result = parts(&format(refused.to_owned(), false), "text");
+            assert_eq!(result, (Value::Null, parsed(refused, false).1));
+        }
+    }
+
+    const WORKOUT: &str = r#"{"week": 1, "day": 1, "exercises": [{"exercise": {"label": null, "names": ["step up"], "equipment": ["dumbbell"]}, "sets": [{"variation": 1, "set": 1, "reps": 12, "weight": null, "rpe": null}]}]}"#;
+
+    fn written(text: &str, settings: &str) -> String {
+        let [exercises, workout, settings] = [EXERCISES, WORKOUT, settings].map(str::to_owned);
+        let written = write_back(text.to_owned(), exercises, workout, settings, false);
+        written.expect("the inputs are usable")
+    }
+
+    #[test]
+    fn write_back_gives_the_rewritten_text_with_its_edits_in_utf_16_code_units() {
+        let text = "// 🦵 é\n# Deload\n## Legs\nStep Up / 1x12 20kg / progress: lp(5kg, 1)\n# Peak\n## Legs 🏔\nStep Up / 1x10 7.5kg\n";
+        let expected = concat!(
+            r##"{"text":"// 🦵 é\n# Deload\n## Legs\nStep Up / 1x12 25kg / progress: lp(5kg, 1)\n# Peak\n## Legs 🏔\nStep Up / 1x10 12.5kg\n","##,
+            r#""edits":[{"before":{"start":40,"end":44},"after":{"start":40,"end":44}},"#,
+            r#"{"before":{"start":101,"end":106},"after":{"start":101,"end":107}}],"errors":[]}"#,
+        );
+        assert_eq!(written(text, "null"), expected);
+    }
+
+    #[test]
+    fn write_back_without_the_settings_it_needs_gives_the_text_unchanged_and_an_error() {
+        let text = "# Deload\n## Legs\nStep Up / 1x12 80% / progress: lp(5kg)\n";
+        let skipped = r##"{"text":"# Deload\n## Legs\nStep Up / 1x12 80% / progress: lp(5kg)\n","edits":[],"errors":[{"path":"exercises[0]","expected":"a weight, not a percentage, on a set whose weight changes"}]}"##;
+        assert_eq!(written(text, "null"), skipped);
+        let settings = r#"{"unit": "kg", "exercises": [{"name": "step up", "equipment": "dumbbell", "oneRepMax": {"amount": "50", "unit": "kg"}, "rounding": null}]}"#;
+        let expected = "# Deload\n## Legs\nStep Up / 1x12 45kg / progress: lp(5kg)\n";
+        assert_eq!(
+            parts(&written(text, settings), "text"),
+            (expected.into(), NO_ERRORS.to_owned())
+        );
+    }
+
+    #[test]
+    fn write_back_refuses_a_list_a_workout_or_settings_it_cannot_use() {
+        for (exercises, workout, settings, message) in [
+            ("{}", "{}", "{}", "missing key `exercises`"),
+            (
+                EXERCISES,
+                "",
+                "null",
+                "line 1, column 1: expected a JSON value, found the end of the input",
+            ),
+            (
+                EXERCISES,
+                r#"{"week": 0, "day": 1, "exercises": []}"#,
+                "null",
+                "week: expected a number from 1, found 0",
+            ),
+            (
+                EXERCISES,
+                WORKOUT,
+                "",
+                "line 1, column 1: expected a JSON value, found the end of the input",
+            ),
+            (EXERCISES, WORKOUT, "{}", "missing key `unit`"),
+        ] {
+            let [exercises, workout, settings] = [exercises, workout, settings].map(str::to_owned);
+            let refused = write_back(String::new(), exercises, workout, settings, false);
+            assert_eq!(refused.expect_err(message).to_string(), message);
         }
     }
 

@@ -1,8 +1,6 @@
 //! The `workload` command-line tool.
 
 mod args;
-mod format;
-mod program;
 
 use std::fmt::Display;
 use std::io::{self, Write};
@@ -11,7 +9,7 @@ use std::process::ExitCode;
 use std::{env, fs};
 
 use args::Command;
-use program::ValidProgram;
+use workload::model::Program;
 use workload::{Diagnostic, ExerciseList, Expected, ParseMode, ResolveExpected, json};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -49,7 +47,7 @@ fn run(command: Command) -> Result<(), Failure> {
         }
         Command::ToJson { file, mode } => {
             let program = read_valid_program(&file, mode)?;
-            print(format!("{}\n", program.model().to_json()).as_bytes())
+            print(format!("{}\n", program.to_json()).as_bytes())
         }
     }
 }
@@ -65,9 +63,9 @@ fn for_each(
 fn validate(file: &Path, exercises: Option<&ExerciseList>, mode: ParseMode) -> Result<(), Failure> {
     let program = read_valid_program(file, mode)?;
     let errors = match exercises {
-        Some(exercises) => workload::resolve(program.model(), exercises).errors,
+        Some(exercises) => workload::resolve(&program, exercises).errors,
         None => {
-            let mut errors = workload::resolve(program.model(), &ExerciseList::default()).errors;
+            let mut errors = workload::resolve(&program, &ExerciseList::default()).errors;
             let unknown = Expected::Resolve(ResolveExpected::KnownExercise);
             errors.retain(|error| error.expected != unknown);
             errors
@@ -81,9 +79,10 @@ fn validate(file: &Path, exercises: Option<&ExerciseList>, mode: ParseMode) -> R
 }
 
 fn format_file(file: &Path, check: bool, mode: ParseMode) -> Result<(), Failure> {
-    let program = read_valid_program(file, mode)?;
-    let formatted = format::format(&program);
-    if formatted == program.source() {
+    let source = read(file)?;
+    let tree = workload::parse_with_mode(&source, mode).tree;
+    let formatted = workload::format(&tree).map_err(|errors| report_errors(file, &errors))?;
+    if formatted == source {
         Ok(())
     } else if check {
         print(&[file.as_os_str().as_encoded_bytes(), b"\n"].concat())?;
@@ -93,8 +92,13 @@ fn format_file(file: &Path, check: bool, mode: ParseMode) -> Result<(), Failure>
     }
 }
 
-fn read_valid_program(file: &Path, mode: ParseMode) -> Result<ValidProgram, Failure> {
-    ValidProgram::parse(read(file)?, mode).map_err(|errors| report_errors(file, &errors))
+fn read_valid_program(file: &Path, mode: ParseMode) -> Result<Program, Failure> {
+    let (program, errors) = Program::parse(&read(file)?, mode);
+    if errors.is_empty() {
+        Ok(program)
+    } else {
+        Err(report_errors(file, &errors))
+    }
 }
 
 fn exercise_list(file: &Path) -> Result<ExerciseList, Failure> {
