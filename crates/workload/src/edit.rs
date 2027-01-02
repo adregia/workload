@@ -289,6 +289,22 @@ pub enum EditExpected {
     SameMeaning,
 }
 
+crate::diagnostic::codes! {
+    /// The stable code that [`Expected::code`](crate::Expected::code) returns
+    /// for this expectation, such as `edit.program-without-errors`.
+    EditExpected {
+        ProgramWithoutErrors => "edit.program-without-errors",
+        WeekInProgram => "edit.week-in-program",
+        DayInWeek => "edit.day-in-week",
+        PositionInRange => "edit.position-in-range",
+        HeadingName => "edit.heading-name",
+        ReuseTargetKept => "edit.reuse-target-kept",
+        RepeatKept => "edit.repeat-kept",
+        WeeksInOneRange => "edit.weeks-in-one-range",
+        SameMeaning => "edit.same-meaning",
+    }
+}
+
 impl fmt::Display for EditExpected {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {

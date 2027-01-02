@@ -1,0 +1,21 @@
+{
+  "rules": ["exercises.unknown-name", "exercises.one-error-per-name"],
+  "diagnostics": [],
+  "exercises": ["Pogo Hop"],
+  "resolution": [
+    {
+      "line": 3,
+      "column": 0,
+      "found": "Tire Flip",
+      "expected": "resolve.known-exercise",
+      "week": null
+    },
+    {
+      "line": 3,
+      "column": 0,
+      "found": "Crab Walk",
+      "expected": "resolve.known-exercise",
+      "week": null
+    }
+  ]
+}

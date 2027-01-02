@@ -56,7 +56,7 @@ function label(piece: Piece): string {
 
 function position(error: Diagnostic): string {
   const numbers: number[] = [error.line, error.column];
-  const texts: string[] = [error.found, error.expected];
+  const texts: string[] = [error.found, error.expected, error.code];
   const week: number | null = error.week;
   return [...numbers, ...texts, week].join(" ");
 }
@@ -64,7 +64,7 @@ function position(error: Diagnostic): string {
 function edited(text: string, edit: StructureEdit): string {
   const result = editStructure(text, exercises, edit);
   if (result.text === null) {
-    return result.errors.map(({ expected }) => expected).join(", ");
+    return result.errors.map(({ code, expected }) => `${code}: ${expected}`).join(", ");
   }
   // @ts-expect-error An edit that succeeds has no errors.
   result.errors[0].line;
@@ -119,7 +119,7 @@ function completed(text: string, day: ResolvedTypes.ResolvedDay): string[] {
     written.text.toUpperCase(),
     weight.amount,
     ...edits.map(({ before, after }) => `${before.start}-${before.end}: ${after.start}-${after.end}`),
-    ...errors.map(({ path, expected }) => `${path}: ${expected}`),
+    ...errors.map(({ path, expected, code }) => `${path}: ${expected} (${code})`),
   ];
 }
 

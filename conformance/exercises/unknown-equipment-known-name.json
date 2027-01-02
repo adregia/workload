@@ -1,0 +1,15 @@
+{
+  "rules": ["exercises.equipment-with-name", "exercises.one-error-per-name"],
+  "diagnostics": [],
+  "exercises": ["Pogo Hop", "Wall Sit"],
+  "equipment": ["sled"],
+  "resolution": [
+    {
+      "line": 3,
+      "column": 2,
+      "found": "jet pack",
+      "expected": "resolve.known-equipment",
+      "week": null
+    }
+  ]
+}

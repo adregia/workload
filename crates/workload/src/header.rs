@@ -77,6 +77,18 @@ pub enum HeaderExpected {
     HeaderEnd,
 }
 
+crate::diagnostic::codes! {
+    /// The stable code that [`Expected::code`](crate::Expected::code) returns
+    /// for this expectation, such as `header.exercise-name`.
+    HeaderExpected {
+        ExerciseName => "header.exercise-name",
+        NameText => "header.name-text",
+        Position => "header.position",
+        PositionEnd => "header.position-end",
+        HeaderEnd => "header.header-end",
+    }
+}
+
 impl fmt::Display for HeaderExpected {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {

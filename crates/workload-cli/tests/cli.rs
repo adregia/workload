@@ -338,10 +338,26 @@ fn validate_checks_names_only_against_a_given_exercise_list() {
     let with = |list: &str| result(&folder.run(["validate", "a.wkl", "--exercises", list]));
     assert_eq!(with("all.json"), silent(0));
     let unknown = "\
-a.wkl:4:1: error: expected an exercise and equipment from the exercise list, found `Lunge, sandbag`
-a.wkl:5:1: error: expected an exercise and equipment from the exercise list, found `Ring Dip`
+a.wkl:4:1: error: expected equipment from the exercise list, found `sandbag`
+a.wkl:5:1: error: expected an exercise from the exercise list, found `Ring Dip`
 ";
     assert_eq!(with("some.json"), errors(1, unknown));
+
+    folder.write("b.wkl", "# Base\n## Pull\nLunge, sandbag / 3x8\n");
+    assert_eq!(result(&folder.run(["validate", "b.wkl"])), silent(0));
+}
+
+#[test]
+fn validate_says_that_an_unknown_name_without_text_is_empty() {
+    let folder = Folder::new("empty-names");
+    folder.write("a.wkl", "# Base\n## Pull\nheavy: / 3x8\nRow, / 2x5\n");
+    folder.write("list.json", r#"{"exercises": ["Row"]}"#);
+    let unknown = "\
+a.wkl:3:1: error: expected an exercise from the exercise list, found an empty name
+a.wkl:4:1: error: expected equipment from the exercise list, found an empty name
+";
+    let with_list = folder.run(["validate", "a.wkl", "--exercises", "list.json"]);
+    assert_eq!(result(&with_list), errors(1, unknown));
 }
 
 #[test]

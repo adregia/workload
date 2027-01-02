@@ -9,7 +9,8 @@
     {
       "line": 3,
       "column": 0,
-      "expected": "resolve.known-exercise",
+      "found": "",
+      "expected": "resolve.known-equipment",
       "week": null
     }
   ]

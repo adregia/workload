@@ -4,7 +4,7 @@
   "diagnostics": [],
   "exercises": ["Sled Push"],
   "resolution": [
-    { "line": 3, "column": 0, "expected": "resolve.known-exercise" }
+    { "line": 3, "column": 0, "found": "Dip", "expected": "resolve.known-exercise" }
   ],
   "edits": [
     {

@@ -221,6 +221,35 @@ pub enum EvaluateExpected {
     CopiedProgressionOfOneKind,
 }
 
+crate::diagnostic::codes! {
+    /// The stable code of this constraint, in the form `evaluate.<variant>`
+    /// (such as `evaluate.week-in-program`). As with [`Expected::code`],
+    /// renaming or removing one, or changing what it covers, is a breaking
+    /// change, while the words may change in any version.
+    ///
+    /// [`Expected::code`]: crate::Expected::code
+    EvaluateExpected {
+        WeekInProgram => "evaluate.week-in-program",
+        DayInWeek => "evaluate.day-in-week",
+        ExerciseOnDay => "evaluate.exercise-on-day",
+        SetVariation => "evaluate.set-variation",
+        SetInVariation => "evaluate.set-in-variation",
+        WarmupSet => "evaluate.warmup-set",
+        OneSetVariation => "evaluate.one-set-variation",
+        ProgramWithoutErrors => "evaluate.program-without-errors",
+        IncreaseInWeight => "evaluate.increase-in-weight",
+        WeightNotPercentage => "evaluate.weight-not-percentage",
+        IncreaseInUnit => "evaluate.increase-in-unit",
+        WeightUsedInUnit => "evaluate.weight-used-in-unit",
+        IncreaseInHalves => "evaluate.increase-in-halves",
+        OneRepMax => "evaluate.one-rep-max",
+        WeightInRange => "evaluate.weight-in-range",
+        OneTextPerLine => "evaluate.one-text-per-line",
+        WritableChange => "evaluate.writable-change",
+        CopiedProgressionOfOneKind => "evaluate.copied-progression-of-one-kind",
+    }
+}
+
 impl fmt::Display for EvaluateExpected {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {

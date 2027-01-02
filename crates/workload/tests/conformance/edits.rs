@@ -14,7 +14,6 @@ use workload::{
     StructureEdit, Tree, WeekRange, Weeks, edit_structure,
 };
 
-use super::common::expected_id;
 use super::{cases, equipment_names, exercise_list, read_json, repo_relative, with_suffix};
 
 #[derive(Clone)]
@@ -73,8 +72,8 @@ impl Input {
         let edited = self.resolved(text, |tree, resolved| edit_structure(tree, resolved, edit));
         edited.expect("the text has no errors").map_err(|errors| {
             assert!(!errors.is_empty(), "{}: {edit:?}: no reason", self.name);
-            let ids = errors.iter().map(|error| expected_id(error.expected));
-            ids.collect()
+            let codes = errors.iter().map(|error| error.expected.code().to_owned());
+            codes.collect()
         })
     }
 

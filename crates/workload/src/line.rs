@@ -113,6 +113,16 @@ pub enum LineExpected {
     NoFrontMatter,
 }
 
+crate::diagnostic::codes! {
+    /// The stable code that [`Expected::code`](crate::Expected::code) returns
+    /// for this expectation, such as `line.script-block-close`.
+    LineExpected {
+        ScriptBlockClose => "line.script-block-close",
+        FrontMatterClose => "line.front-matter-close",
+        NoFrontMatter => "line.no-front-matter",
+    }
+}
+
 impl fmt::Display for LineExpected {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {

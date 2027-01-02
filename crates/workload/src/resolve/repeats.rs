@@ -546,7 +546,7 @@ mod tests {
                         "1.1 Keg Toss | 3x3",
                         "1.1 Keg Toss, barbell | 4x4",
                         "5:0 \"Keg Toss\" => Resolve(KnownExercise)",
-                        "6:0 \"Keg Toss, barbell\" => Resolve(KnownExercise)",
+                        "6:0 \"Keg Toss\" => Resolve(KnownExercise)",
                     ],
                 ),
             ],

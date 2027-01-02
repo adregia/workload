@@ -189,6 +189,31 @@ pub enum PropertyExpected {
     Value,
 }
 
+crate::diagnostic::codes! {
+    /// The stable code that [`Expected::code`](crate::Expected::code) returns
+    /// for this expectation, such as `property.progression`.
+    PropertyExpected {
+        Progression => "property.progression",
+        CustomCall => "property.custom-call",
+        UsedNone => "property.used-none",
+        Tags => "property.tags",
+        ArgumentValue => "property.argument-value",
+        ArgumentEnd => "property.argument-end",
+        ArgumentCount => "property.argument-count",
+        Increment => "property.increment",
+        VariableName => "property.variable-name",
+        VariableSeparator => "property.variable-separator",
+        VariableValue => "property.variable-value",
+        Script => "property.script",
+        NoStateVariables => "property.no-state-variables",
+        ScriptReuseEnd => "property.script-reuse-end",
+        SupersetName => "property.superset-name",
+        KeyColon => "property.key-colon",
+        KnownKey => "property.known-key",
+        Value => "property.value",
+    }
+}
+
 impl fmt::Display for PropertyExpected {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {

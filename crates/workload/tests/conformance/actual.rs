@@ -3,14 +3,12 @@
 //! emitted (using `null` for absent values) so cases can explicitly assert
 //! absence.
 
-use workload::{
-    CustomCall, CustomScript, Description, DescriptionContent, Diagnostic, Expected, Header,
-    Increment, Line, LineEnding, LineKind, LoadUnit, Modifier, Note, Parse, Position, Progress,
-    PropertyValue, Reps, Reuse, Section, SectionKind, SetGroup, SetList,
-};
-
-use crate::common::expected_id;
 use workload::json::{Object, Value};
+use workload::{
+    CustomCall, CustomScript, Description, DescriptionContent, Diagnostic, Header, Increment, Line,
+    LineEnding, LineKind, LoadUnit, Modifier, Note, Parse, Position, Progress, PropertyValue, Reps,
+    Reuse, Section, SectionKind, SetGroup, SetList,
+};
 
 type Fields = Vec<(&'static str, Value)>;
 
@@ -31,7 +29,7 @@ fn diagnostic(diagnostic: &Diagnostic) -> Value {
         ("line", diagnostic.line.into()),
         ("column", diagnostic.column.into()),
         ("found", diagnostic.found.as_str().into()),
-        ("expected", expected_id(diagnostic.expected).into()),
+        ("expected", diagnostic.expected.code().into()),
         ("week", diagnostic.week.into()),
     ])
 }
@@ -349,11 +347,6 @@ fn array<T>(items: &[T], item: impl Fn(&T) -> Value) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use workload::{
-        ExerciseExpected, HeaderExpected, LineExpected, NumberExpected, ProgramExpected,
-        PropertyExpected, ResolveExpected, ReuseExpected, SetsExpected,
-    };
-
     use super::*;
     use workload::json;
 
@@ -539,246 +532,5 @@ mod tests {
             ]}]}
         }"#;
         assert_output("//\n\n// ...Row\n\n// ...Row[1] now\nCurl", expected);
-    }
-
-    #[test]
-    fn a_diagnostic_id_is_the_group_and_the_variant_in_kebab_case() {
-        let ids = [
-            (
-                Expected::Line(LineExpected::ScriptBlockClose),
-                "line.script-block-close",
-            ),
-            (
-                Expected::Line(LineExpected::FrontMatterClose),
-                "line.front-matter-close",
-            ),
-            (
-                Expected::Line(LineExpected::NoFrontMatter),
-                "line.no-front-matter",
-            ),
-            (
-                Expected::Exercise(ExerciseExpected::SectionBeforeContinuation),
-                "exercise.section-before-continuation",
-            ),
-            (
-                Expected::Exercise(ExerciseExpected::LineBreakAfterContinuation),
-                "exercise.line-break-after-continuation",
-            ),
-            (
-                Expected::Exercise(ExerciseExpected::ContinuationOutsideBrackets),
-                "exercise.continuation-outside-brackets",
-            ),
-            (
-                Expected::Exercise(ExerciseExpected::SectionAfterContinuation),
-                "exercise.section-after-continuation",
-            ),
-            (
-                Expected::Exercise(ExerciseExpected::SectionEnd),
-                "exercise.section-end",
-            ),
-            (
-                Expected::Header(HeaderExpected::ExerciseName),
-                "header.exercise-name",
-            ),
-            (
-                Expected::Header(HeaderExpected::NameText),
-                "header.name-text",
-            ),
-            (
-                Expected::Header(HeaderExpected::Position),
-                "header.position",
-            ),
-            (
-                Expected::Header(HeaderExpected::PositionEnd),
-                "header.position-end",
-            ),
-            (
-                Expected::Header(HeaderExpected::HeaderEnd),
-                "header.header-end",
-            ),
-            (Expected::Sets(SetsExpected::SetItem), "sets.set-item"),
-            (
-                Expected::Sets(SetsExpected::CountOrUnit),
-                "sets.count-or-unit",
-            ),
-            (
-                Expected::Sets(SetsExpected::CountAndReps),
-                "sets.count-and-reps",
-            ),
-            (Expected::Sets(SetsExpected::RpeValue), "sets.rpe-value"),
-            (Expected::Sets(SetsExpected::AskLoad), "sets.ask-load"),
-            (
-                Expected::Sets(SetsExpected::SetLabelText),
-                "sets.set-label-text",
-            ),
-            (
-                Expected::Sets(SetsExpected::SetLabelEnd),
-                "sets.set-label-end",
-            ),
-            (
-                Expected::Sets(SetsExpected::RestAfterCountUp),
-                "sets.rest-after-count-up",
-            ),
-            (Expected::Sets(SetsExpected::TimerRest), "sets.timer-rest"),
-            (Expected::Sets(SetsExpected::WarmupItem), "sets.warmup-item"),
-            (Expected::Sets(SetsExpected::WarmupOnce), "sets.warmup-once"),
-            (
-                Expected::Sets(SetsExpected::SectionWideValue),
-                "sets.section-wide-value",
-            ),
-            (Expected::Sets(SetsExpected::Unit), "sets.unit"),
-            (Expected::Reuse(ReuseExpected::Start), "reuse.start"),
-            (
-                Expected::Reuse(ReuseExpected::ExerciseName),
-                "reuse.exercise-name",
-            ),
-            (Expected::Reuse(ReuseExpected::NameText), "reuse.name-text"),
-            (Expected::Reuse(ReuseExpected::Day), "reuse.day"),
-            (
-                Expected::Reuse(ReuseExpected::DayAfterWeek),
-                "reuse.day-after-week",
-            ),
-            (Expected::Reuse(ReuseExpected::DayEnd), "reuse.day-end"),
-            (
-                Expected::Program(ProgramExpected::DayLine),
-                "program.day-line",
-            ),
-            (
-                Expected::Program(ProgramExpected::WeekLine),
-                "program.week-line",
-            ),
-            (
-                Expected::Resolve(ResolveExpected::KnownExercise),
-                "resolve.known-exercise",
-            ),
-            (
-                Expected::Resolve(ResolveExpected::ExerciseOncePerDay),
-                "resolve.exercise-once-per-day",
-            ),
-            (
-                Expected::Resolve(ResolveExpected::ReuseTarget),
-                "resolve.reuse-target",
-            ),
-            (
-                Expected::Resolve(ResolveExpected::WeekInProgram),
-                "resolve.week-in-program",
-            ),
-            (
-                Expected::Resolve(ResolveExpected::DayInWeek),
-                "resolve.day-in-week",
-            ),
-            (
-                Expected::Resolve(ResolveExpected::TargetOnOneDay),
-                "resolve.target-on-one-day",
-            ),
-            (
-                Expected::Resolve(ResolveExpected::TargetOtherThanSelf),
-                "resolve.target-other-than-self",
-            ),
-            (
-                Expected::Resolve(ResolveExpected::TargetWithoutReuse),
-                "resolve.target-without-reuse",
-            ),
-            (
-                Expected::Resolve(ResolveExpected::TargetWithOwnProgression),
-                "resolve.target-with-own-progression",
-            ),
-            (
-                Expected::Resolve(ResolveExpected::OneProgressionPerExercise),
-                "resolve.one-progression-per-exercise",
-            ),
-            (
-                Expected::Resolve(ResolveExpected::OneUpdatePerExercise),
-                "resolve.one-update-per-exercise",
-            ),
-            (
-                Expected::Resolve(ResolveExpected::TargetWithScript),
-                "resolve.target-with-script",
-            ),
-            (
-                Expected::Resolve(ResolveExpected::TargetWithOwnScript),
-                "resolve.target-with-own-script",
-            ),
-            (
-                Expected::Resolve(ResolveExpected::DescriptionWithoutReuse),
-                "resolve.description-without-reuse",
-            ),
-            (
-                Expected::Resolve(ResolveExpected::ShorterSetLabel),
-                "resolve.shorter-set-label",
-            ),
-            (
-                Expected::Resolve(ResolveExpected::FewerSets),
-                "resolve.fewer-sets",
-            ),
-            (
-                Expected::Property(PropertyExpected::Progression),
-                "property.progression",
-            ),
-            (
-                Expected::Property(PropertyExpected::CustomCall),
-                "property.custom-call",
-            ),
-            (
-                Expected::Property(PropertyExpected::UsedNone),
-                "property.used-none",
-            ),
-            (Expected::Property(PropertyExpected::Tags), "property.tags"),
-            (
-                Expected::Property(PropertyExpected::ArgumentValue),
-                "property.argument-value",
-            ),
-            (
-                Expected::Property(PropertyExpected::ArgumentEnd),
-                "property.argument-end",
-            ),
-            (
-                Expected::Property(PropertyExpected::ArgumentCount),
-                "property.argument-count",
-            ),
-            (
-                Expected::Property(PropertyExpected::Increment),
-                "property.increment",
-            ),
-            (
-                Expected::Property(PropertyExpected::VariableName),
-                "property.variable-name",
-            ),
-            (
-                Expected::Property(PropertyExpected::VariableSeparator),
-                "property.variable-separator",
-            ),
-            (
-                Expected::Property(PropertyExpected::VariableValue),
-                "property.variable-value",
-            ),
-            (
-                Expected::Property(PropertyExpected::Script),
-                "property.script",
-            ),
-            (
-                Expected::Property(PropertyExpected::NoStateVariables),
-                "property.no-state-variables",
-            ),
-            (
-                Expected::Property(PropertyExpected::ScriptReuseEnd),
-                "property.script-reuse-end",
-            ),
-            (
-                Expected::Property(PropertyExpected::SupersetName),
-                "property.superset-name",
-            ),
-            (
-                Expected::Number(NumberExpected::WholeNumber),
-                "number.whole-number",
-            ),
-            (
-                Expected::Number(NumberExpected::SmallerNumber),
-                "number.smaller-number",
-            ),
-        ];
-        for (expected, id) in ids {
-            assert_eq!(expected_id(expected), id);
-        }
     }
 }

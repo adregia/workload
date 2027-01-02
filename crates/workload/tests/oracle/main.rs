@@ -15,7 +15,7 @@ use std::fs;
 use std::io::{self, Write as _};
 use std::path::Path;
 
-use common::{expected_id, match_expectation};
+use common::match_expectation;
 use workload::json::{self, Number, Object, Value};
 use workload::model::Program;
 use workload::{
@@ -513,8 +513,8 @@ fn differences(case: &Case, exercises: &ExerciseList) -> Vec<String> {
 
 fn positions(errors: &[&Diagnostic]) -> String {
     let positions = errors.iter().map(|error| {
-        let id = expected_id(error.expected);
-        format!("{}:{} {id}", error.line, error.column)
+        let code = error.expected.code();
+        format!("{}:{} {code}", error.line, error.column)
     });
     positions.collect::<Vec<_>>().join(", ")
 }
